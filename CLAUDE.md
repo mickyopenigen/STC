@@ -1,0 +1,63 @@
+# CLAUDE.md — STC repository conventions
+
+> **Thesis:** the model isn't a diagram; it's the source code for the data platform, and everything else is compiled from it. When in doubt, design features as compile targets of the model.
+
+You are building **STC (Schema Template Construct)**. `docs/SPEC.md` is the source of truth; `briefs/` holds the phase you are working on. Read both before writing code.
+
+**Current state:** the repo holds only `docs/SPEC.md`, `docs/ARCHITECTURE.md`, `briefs/`, `.claude/` (agents + ponytail skill) and this file. No code exists yet; the first job is scaffolding the monorepo per `briefs/P0-core-cli.md`. Update this line once P0 lands.
+
+**Brief order:** P0 → P1 → P2 → P3a → P3b. P1 and P2 need only P0; P3a needs P0; P3b needs P2 and P3a. `W1-forge-plugin.md` is Forge, built in a separate repo after P2, not here.
+
+**Spec status labels:** `LOCKED` = Mike decided, build to it. `DEFAULT` = build to it, but flag it if it fights you. `OPEN` / `DEFERRED` = do not build.
+
+## Golden rules
+
+1. **Work one brief at a time.** Don't build ahead into later phases; don't build anything marked OPEN or DEFERRED in docs/SPEC.md.
+2. **Core owns all logic.** `packages/schema`, `packages/core`, `packages/dq`, `packages/noosphere`, `packages/cogitator` and `packages/generators` are pure TypeScript (generators per D35): no `fs`, no `process`, no network, no `Date.now()`/`Math.random()` (inject clock and seeded RNG). I/O lives only in `cli/` and `vscode/`. This keeps a later Rust/WASM port possible (D26).
+3. **Only the serializer writes model files.** Every mutation is a typed operation → validate → apply → serialize. Never hand-build JSON output with string concatenation. The CLI and `stc mcp` share one command layer (MCP results equal `--json` output); the VS Code extension calls `core` directly and never shells out to `stc`.
+4. **Never write an invalid file.** Validation failure = file untouched, non-zero exit.
+5. **Determinism:** same input → byte-identical output. Sorted keys, fixed section order, stable IDs, 2-space indent, trailing newline, LF.
+6. **Physical layer is generated** (D23). No code path may let a user or agent edit a physical object directly.
+7. **Clean room.** No real bank data, schemas, names, or code/prompts from any prior POC or employer system anywhere in the repo, fixtures, tests or commit messages. Use the fictional retail-lending sample in `examples/`.
+8. **The workflow is not the product (D40).** It is the separate **Forge** plugin. No profiler, source-DB connectors, expert personas or loop orchestration in this repo. Build primitives the workflow plugin can call; STC must work without it.
+9. **Ask, don't invent.** If the spec doesn't answer a product question, stop and ask Mike. Engineering choices inside a brief are yours; product decisions are not.
+
+## Stack (DEFAULT)
+
+- Node 20+, TypeScript strict, pnpm workspaces monorepo.
+- Tests: Vitest. Golden-file snapshot tests for serializer, physicalization, DDL, diff.
+- JSON Schema draft 2020-12 in `packages/schema`; validators compiled at build time (Ajv standalone) so `core` has no runtime dependencies.
+- CLI: `commander` (or similar) in `packages/cli`; binary name `stc`.
+- Canvas: React + `@xyflow/react`, built with Vite, loaded in a VS Code webview.
+- Extension: VS Code Custom Text Editor API, `*.model.json`.
+- Query engine for oracle answers (CLI layer only): DuckDB Node API.
+
+## Layout
+
+```
+packages/schema  packages/core  packages/noosphere  packages/cogitator
+packages/dq  packages/generators  packages/cli  packages/vscode  packages/canvas
+examples/retail-lending   briefs/   docs/SPEC.md   docs/ARCHITECTURE.md
+```
+
+## Core conventions (from P0, used by every later brief)
+
+- **IDs:** `<prefix>_<slug>` with prefixes `obj_`, `att_`, `rel_`, `vvl_`, `dgm_`, `lnk_` (registry links), and generated `tbl_`/`col_` for physical objects (D47). Slug comes from the name at creation and is then **immutable**: renames change `name`, never `id`. Collisions get a numeric suffix. Cross-model refs: `<modelId>:<id>`, resolved via a registry object passed into core.
+- **Model file section order:** `$schema`, `formatVersion`, `model`, `settings`, `imports`, `vvls`, `objects`, `relationships`, `physical`, `diagrams`. Layout coordinates snap to a 20-unit integer grid.
+- **CLI exit codes:** 0 ok, 1 validation failure, 2 usage error, 3 I/O error. Writes are atomic (temp file + rename) and happen only after validation passes.
+- **Validator errors** carry `code`, `severity`, `path` (JSON pointer), `objectId`, `message`. Every error code has a failing fixture and a test.
+
+## Commands
+
+TODO after P0 scaffolding: fill in the real scripts for running a single package's tests, a single test file, and updating golden files deliberately.
+
+## Naming
+
+Product and CLI: **STC** / `stc`. Ontology layer: **Noosphere**. Oracle generator: **Cogitator**. Agents are "Servitors" internally only: never in user-facing strings, docs or the Marketplace listing.
+
+## Definition of done (every PR)
+
+- `pnpm -r build && pnpm -r test && pnpm -r lint` green.
+- New behaviour has tests; golden files updated deliberately, never blindly.
+- CLI commands documented in `packages/cli/README.md` with a `--json` output example.
+- No new runtime dependency in `core`, `dq`, `noosphere` or `cogitator` without asking.

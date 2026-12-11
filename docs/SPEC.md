@@ -1,0 +1,339 @@
+# STC (Schema Template Construct) — Working Spec
+
+> **Status:** v1.7 — BUILD-READY: product P0–P3b, Forge plugin W1 (adds competitive-gap items D29–D33; architecture review decisions D43–D57, see `ARCHITECTURE.md`). Phase briefs live in `briefs/`. Build agents work one brief at a time.
+> **Names:** **STC** = the product and CLI (`stc`). **Noosphere** = the ontology/context layer. **Cogitator** = the oracle/synthetic data generator. **Servitors** = the agents (internal joke only — never in user-facing text).
+> **How to read this:** `LOCKED` = Mike decided. `DEFAULT` = Claude proposed, Mike did not object when it was carried into v1.0 — build to it, but flag it if it fights you. `OPEN` = unresolved; do not build it.
+> **Build agents:** anything OPEN or DEFERRED is out of scope. If the spec is ambiguous, stop and ask; do not invent product decisions.
+
+---
+
+## 1. Vision and positioning
+
+> **The model isn't a diagram. It's the source code for the data platform, and everything else is compiled from it.**
+
+STC treats a model as a program: structure, valid value lists, rules, distributions, conditional applicability and semantics are the source, and DDL, semantic layers, tests, policies, contracts and synthetic data are **compile targets**. Competitors draw diagrams and export DDL; STC compiles the platform and **verifies** it (Cogitator oracle) before real data exists.
+
+
+**Machine-first, human-friendly.** We are building for a world where SQL is written by machines. The product's core is a structured, machine-readable model plus the canonical metadata and semantic context an LLM needs to query data correctly. **Humans need the canvas; machines don't.** The canvas is how people design and review the model; the CLI and the JSON are how agents use it.
+
+Pieces:
+- **Model file** (one JSON per model): structure across conceptual/logical/physical layers, with canonical metadata and layout.
+- **Meta model:** canonical metadata, including **valid value lists (VVLs)** assigned to columns.
+- **Physical layer generated** from logical + physicalization rules. No hand edits.
+- **Model registry** linking separate domain models (Customer, Product, …).
+- **Ontology** (sibling file): seeded from the model, grown by agents in the **lower environment** using generated business questions answered against an **oracle dataset** (synthetic data generated from the meta model).
+- **CLI** for agents, **VS Code canvas** for humans, **Git/GitHub** for versioning.
+
+## 2. Decisions
+
+| # | Decision | Status |
+|---|----------|--------|
+| D1 | Host: VS Code extension first; other IDEs later | LOCKED |
+| D2 | One JSON file per model; source of truth for the model | LOCKED |
+| D3 | Conceptual, logical and physical in the same file, told apart by `layers` tags (refined by D46: physical lives only in the generated `physical` section) | LOCKED |
+| D3a | `realizes` trace links between objects of different layers | LOCKED |
+| D4 | Visual canvas to create and edit tables, columns, relationships | LOCKED |
+| D5 | Git/GitHub for versioning and team workflow; no real-time collaboration in v1 | LOCKED |
+| D6 | Ontology is the LLM context layer, read and edited by LLMs | LOCKED |
+| D6a | Ontology lives in a sibling file `<model>.ontology.json` referencing model IDs | LOCKED |
+| D6b | Repo ontology is a seed, grown in lower env, later synced back from prod | LOCKED |
+| D7 | CLI ships with the tool and is the only write path for agents | LOCKED |
+| D8 | Commercial-grade; monetization decided after the product is built | LOCKED |
+| D9 | Successor to schema-forge, new name, no DSL | LOCKED |
+| D10 | Mapping scorer and conditional profiler not in base product | LOCKED |
+| D11 | v1 scope: canvas editing, validation, semantic diff, CLI, first DDL target (Databricks) | LOCKED |
+| D12 | Diagram layout lives in the model file | LOCKED |
+| D13 | Canonical metadata structure (meta model) is first-class | LOCKED |
+| D14 | Oracle dataset: synthetic data from the meta model gives a "what good looks like" baseline | LOCKED |
+| D15 | Ontology quality validated against metadata + oracle, not by per-element human review | LOCKED |
+| D16 | Separate models per domain, linked by a model registry file | LOCKED |
+| D17 | DDL generation is a separate, pluggable module | LOCKED |
+| D19 | **Positioning:** machine-first; the metadata + semantic layer is the wedge; the canvas is the human interface, not the headline | LOCKED |
+| D20 | **Build for the lower environment only.** Prod runtime store and sync-back are deferred | LOCKED |
+| D21 | (Superseded in part by D40.) The agentic layer ships as a **Claude Code plugin**. Built in TypeScript per D26 (Mike's earlier POC was Python) | LOCKED (split DEFAULT §9) |
+| D22 | **Enumerations are valid value lists (VVLs) in the meta model**, assigned to columns, not copied per column | LOCKED (location: D24) |
+| D23 | **Physical is generated from the model. No hand edits** (they cause discrepancies). Physical-only settings are expressed as parameters, not edits | LOCKED |
+| D18 | Keep core / extension / generators / plugin separable so licensing can be decided later | DEFAULT |
+| D24 | VVLs live in **both** places: shared lists (currency, country…) in a `reference` model imported through the registry; domain-only lists local to their model file | LOCKED |
+| D25 | Physical layer is **stored in the repo** (in the model file) and **regenerated by command** (`stc physicalize`) when a modeling change is complete; `--check` guards drift in CI | LOCKED |
+| D26 | Language: **TypeScript** everywhere for now (option c). `core` and `cogitator` stay **pure** (no Node APIs, no I/O, no globals) so they can be ported to Rust/WASM later if performance demands it | LOCKED |
+| D27 | Physical-only params list in §5.1 confirmed | LOCKED |
+| D29 | **Import** pulled forward to P3: Databricks DDL files and Unity Catalog (`information_schema` via a SQL warehouse, read-only). Imports land as **logical** objects with `1:1` physicalization params tuned so the regenerated physical layer matches the source (D23 holds: nothing is imported straight into physical). P3a. erwin/PowerDesigner/dbt-manifest import stay P4 | LOCKED |
+| D30 | **Semantic interop:** Noosphere exports Unity Catalog **metric view YAML** and **Apache Ossie** (formerly Open Semantic Interchange, released spec 0.1.x) in P3b, so STC feeds Genie and other tools instead of competing with them. OWL/Turtle stays as a secondary export | LOCKED |
+| D31 | **Publish for non-IDE users:** `stc publish` builds a static, read-only HTML site (diagrams, objects, VVLs, Noosphere terms, search) hostable on GitHub Pages or internally. P3b | LOCKED |
+| D32 | **Visual PR diff:** `stc diff --format html|markdown` renders a model diff (added/changed/removed, before/after diagram highlights) for PR comments; ships with a GitHub Action. P3b | LOCKED |
+| D33 | **MCP server** (`stc mcp`) moved to P2: a thin wrapper exposing the same operations as the CLI, so Copilot/Claude Code/other agents in VS Code get in-editor modeling help. Same rules: typed ops only, never writes invalid files | LOCKED |
+| D34 | Still later (P4): Collibra/Atlan connectors, more DDL targets, Liquibase output, erwin/PowerDesigner/dbt import | LOCKED |
+| D35 | **Compile targets:** generators are framed and built as compile targets, not "DDL generators". One plugin contract (`compile(model, registry, options) → artifacts[]`) covers DDL, semantic exports, and future targets (DQ tests, access policies, contracts, pipelines). Naming in code and CLI follows: `stc compile <target>`; `stc generate` remains as an alias | LOCKED |
+| D36 | **Cogitator stands alone:** usable without the canvas or extension (CLI + library), with a stable input contract, so it can later ship or be licensed separately as an evaluation harness for any NL-to-SQL agent | LOCKED |
+| D37 | **DQ comes before synthesis.** DQ expectations are authored from the model + meta store and then **drive Cogitator**: they set what the oracle must satisfy and which scenarios the synthetic data must cover. DQ is part of the core loop (P2), not a late compile target. Compiling DQ to Lakeflow/GE/dbt tests stays a later compile target | LOCKED |
+| D38 | **Expert panel:** domain expert agents (e.g. accounting, reporting) assess gaps and define how a product should behave before modeling, and later each produce business questions to test the model | LOCKED (configuration OPEN, Q29) |
+| D39 | The end-to-end loop follows Mike's proven workflow (§6.5): profile → rationalize → expert review → model + meta store → DQ → synthesize → load → expert questions → query → assess → improve | LOCKED |
+| D40 | **The workflow is not the product.** It ships separately as a **Claude Code workflow plugin** (W1) that orchestrates the loop by calling `stc`. Users edit their **expert panel** there. The **profiler lives in the plugin**, along with source-DB connectivity, so D10 holds for the product. STC must work fully without the plugin | LOCKED |
+| D42 | **Forge** is the workflow plugin's name. Profiler in **Python**, built clean-room (new code or existing open-source libraries; nothing ported from prior POCs). Expert panel fully user-defined, each expert with its own knowledge context. **Human in the loop:** every iteration ends in a PR and stops until a human approves | LOCKED |
+| D41 | STC's job in the loop is to provide **primitives**: model + meta store, DQ artifact, scenario-driven Cogitator with a ground-truth ledger, query, context, Noosphere, diff, ops. Orchestration, experts, profiling and judgement live in the plugin | LOCKED |
+| D43 | **FK attributes are derived.** Logical objects never list foreign-key attributes; physicalization creates FK columns from relationships, named by the naming standard, with names pinnable via relationship `physicalization` params. Import maps FK columns back to relationships | LOCKED |
+| D44 | **Cross-model links are physicalized.** Registry links carry `physicalization { owner, pattern, … }`; the owner model's physical layer gets the bridge table or FK columns. Physicalization therefore takes the registry view; drift checks run across the registry; `stc physicalize --registry` regenerates every affected model | LOCKED |
+| D45 | **One target per model in v1.** `settings.targets` is an array with at most one entry; multi-target is designed in P4 | LOCKED |
+| D46 | **`objects[].layers` ⊆ {conceptual, logical}.** Physical exists only in the generated `physical` section (D23) | LOCKED |
+| D47 | **ID prefixes** add `tbl_` (physical tables), `col_` (physical columns) and `lnk_` (registry links). Physical IDs derive from immutable logical IDs: `tbl_<logical-or-rel-or-link-slug>`, `col_<table-slug>__<att-slug or role>` | LOCKED |
+| D48 | **Naming standard governs physical names only**, as a structured setting: `{ case, maxLength, abbreviations, reservedWords, tablePrefix, tableSuffix }`. Logical names are free text | LOCKED |
+| D49 | **Closed `logicalType` set in v1:** string(length?), integer, bigint, decimal(p,s), boolean, date, timestamp, timestamp_tz, binary, uuid. Additions are minor format versions | LOCKED |
+| D50 | **VVL values keep author order** (order can be meaningful, e.g. ordinal grades); reorders are ops and show in diffs | LOCKED |
+| D51 | **Rules and conditions are a structured JSON expression tree** (`Expr`): `applicableWhen`, cross-attribute rules, derivations and DQ predicates. No SQL strings in model files | LOCKED |
+| D52 | **The canvas autosaves after each op batch**, so CLI/MCP writes rarely collide with unsaved canvas edits; undo stays on VS Code's stack | LOCKED |
+| D53 | **Distribution (interim):** `$schema` uses the placeholder host `https://schemas.stc.invalid/`; packages are private `@stc/*` until a public name is chosen before release; the VS Code extension bundles the CLI and registers `stc mcp` itself (per-platform builds) | LOCKED |
+| D54 | **`packages/publish`** is added in P3b for `stc publish` (renders canvas components statically); markdown/JSON diff renderers stay in `generators` | LOCKED |
+| D55 | **`generatedBy.engineVersion` mismatch alone is a warning**, not drift; CI fails only when generated content differs | LOCKED |
+| D56 | **Format versioning:** additive optional fields bump the minor `formatVersion` (1.x readers accept them); breaking changes bump the major and require a `migrate` step on load | LOCKED |
+| D57 | **CLI additions:** `stc apply --dry-run`, `stc schema <name>` (also an MCP resource), and a `FMT_NOT_CANONICAL` warning in `stc validate` (error with `--strict`) | LOCKED |
+| D28 | Names: STC (product, CLI `stc`), Noosphere (ontology layer), Cogitator (oracle generator), Servitors (agents, internal only). Trademark check before any commercial release | LOCKED |
+
+## 3. Architecture (DEFAULT)
+
+```
+packages/
+  schema/        # JSON Schemas: model, meta model/VVL, ontology, registry — the contracts
+  core/          # pure TS, no runtime deps beyond @stc/schema: graph, ops, validation, physicalization engine, semantic diff/merge, registry resolution
+  generators/    # compile targets (D35): ddl-databricks first; ontology exports (TTL, JSON-LD)
+  cogitator/     # deterministic synthetic oracle data from the meta model (§9)
+  noosphere/     # ontology model, seed, ops, validation, exports
+  dq/            # DQ artifact: expectations + scenarios (D37)
+  cli/           # `stc` — thin Node wrapper; JSON in/out
+  vscode/        # Custom Text Editor provider + webview host
+  canvas/        # webview UI (React + React Flow or similar)
+  publish/       # P3b: static site for `stc publish` (D54)
+# Forge — the workflow plugin (profiler, expert panel, loop) — lives in its own repo (D40, D42, brief W1)
+```
+
+Rules:
+- Core owns all logic. Canvas, CLI and plugin call core (the plugin through the CLI). Only core's serializer writes files.
+- Typed op → validate → apply → serialize. Undo/redo, CLI parity, agent safety.
+- Deterministic serialization: stable IDs, sorted keys, fixed section order, one property per line.
+- Custom Text Editor API: `*.model.json` opens as a canvas; text and canvas stay in sync through the VS Code document.
+- Compile-target plugin interface (D35): `compile(model, registry, options) → artifacts[]`, pure functions.
+
+## 4. Repository layout (DEFAULT)
+
+```
+models/
+  registry.json
+  reference/                      # if VVLs are shared (Q21)
+    reference.model.json
+  customer/
+    customer.model.json
+    customer.ontology.json
+  product/
+    product.model.json
+    product.ontology.json
+oracle/                           # generated; git-ignored or LFS (Q24)
+.gitattributes                    # *.model.json merge=stc ; *.ontology.json merge=stc
+```
+
+## 5. Model file (DEFAULT, illustrative)
+
+```jsonc
+{
+  "$schema": "https://schemas.stc.invalid/model.schema.v1.json",
+  "formatVersion": "1.0",
+  "model":    { "id": "customer", "name": "Customer", "description": "…" },
+  "settings": { "namingStandard": { "case": "snake", "maxLength": 64 }, "targets": ["databricks"] },  // one target in v1 (D45, D48)
+  "imports":  [ { "model": "reference", "vvls": ["vvl_currency", "vvl_country"] } ],
+  "vvls":     [ /* local valid value lists — §6 */ ],
+  "objects":  [ /* conceptual/logical only (D46): attributes + metadata + physicalization; no FK attributes (D43) */ ],
+  "relationships": [ … ],
+  "physical": [ /* GENERATED, read-only — §5.1 */ ],
+  "diagrams": [ /* LAST: layout only */ ]
+}
+```
+
+Cross-model references use `<modelId>:<objectId>`, resolved through `registry.json`. Imported objects appear on the canvas as read-only ghost nodes.
+
+Layout churn: `diagrams` last, keyed by ID, sorted; positions snap to a grid with integer coordinates; `stc merge` semantic 3-way merge driver auto-resolves layout conflicts.
+
+### 5.1 Physicalization (D23)
+
+- Physical objects are **always generated** by the physicalization engine from logical objects + `physicalization` params + target settings. Nothing in the physical layer is hand-edited.
+- Patterns: `1:1`, `bridge` (M:N), `scd2`, `subtype.rollup`, `subtype.split`, `dv2.hub_sat` (later).
+- Physical-only concerns are **parameters**, not edits: naming standard, partitioning, clustering/Z-order, Delta table properties, audit columns, surrogate key strategy, physical type mapping per target.
+- Every physical object carries `realizes` and `generatedBy: { pattern, engineVersion }`.
+- The canvas shows the physical layer **read-only**; edit attempts point users to the logical object or the parameter that drives it.
+- `stc physicalize --check` fails CI if the stored physical section differs from what the engine would generate (catches hand edits to the JSON).
+- Stored in the model file, regenerated by `stc physicalize` (D25).
+- **Foreign keys** are derived from relationships (D43). Relationships may carry `physicalization` (e.g. `bridge` for M:N, pinned FK column names).
+- **Cross-model links** in the registry may carry `physicalization { owner }`; the owner model's physical layer gets the bridge/FK columns, so physicalization reads other models through the registry (D44). `stc physicalize --registry` regenerates every affected model; `--check` over the registry catches cross-model drift.
+- Physical IDs use `tbl_` / `col_` derived from logical IDs (D47). A difference only in `generatedBy.engineVersion` is a warning, not drift (D55).
+
+## 6. Meta model / canonical metadata (D13, D22 — field list DEFAULT)
+
+**Valid value list (VVL):** `id`, `name`, `description`, values in author order (D50) [`code`, `label`, `description`, `status` active/deprecated, `effectiveFrom/To`, optional `parent` (hierarchy), optional `weight` (for synthesis)]. Columns reference VVLs; they never copy them.
+
+**Attribute:** identity (`id`, `name`, `businessName`, `description`, `synonyms`); type (`logicalType` from the closed set in D49, length/precision/scale, `nullable`, key role); value rules (`vvlRef`, min/max, format/regex, unique, default); distribution hints (cardinality, null rate, skew, date range, correlations); conditional applicability (`applicableWhen`, e.g. only populated for `product_type = SWAP`); derivation rule; governance (classification, owner, steward, source lineage).
+
+**Object:** grain statement, business key, volume estimate, temporal pattern (snapshot / SCD2 / event), cross-attribute rules (`maturity_date > start_date`).
+
+**Expressions (D51):** `applicableWhen`, cross-attribute rules, derivations and DQ predicates are stored as a structured JSON `Expr` tree, e.g. `{ "op": "gt", "left": { "attr": "att_maturity_date" }, "right": { "attr": "att_start_date" } }`. Text forms above are shorthand.
+
+## 6.5 The end-to-end loop (D39 — Mike's proven workflow)
+
+| # | Step | Actor | STC piece | Status |
+|---|------|-------|-----------|--------|
+| 1 | Plug into an existing database | Forge (W1) | Plugin connectors (+ `stc import` for Databricks) | Plugin |
+| 2 | Profile the data | Forge (W1) | Profiler lives in the plugin (D40) | Plugin |
+| 3 | Rationalize the model | Modeler agent + human | Core ops | — |
+| 4 | Expert review: gaps and expected product behaviour | Expert agents (accounting, reporting, …) | Forge (W1), user-editable expert panel | Plugin |
+| 5 | Generate the model and meta store | Data modeler (agent/human) | Model file + meta model | Built in P0/P1 |
+| 6 | Write DQ expectations | DQ agent / human | **DQ artifact** `<model>.dq.json` (`stc dq`) | P2, DEFAULT |
+| 7 | Generate synthetic data shaped by DQ (scenario coverage) | Cogitator | `stc cogitator` + ledger | P2, DEFAULT |
+| 8 | Load data | Tool | Local DuckDB via `stc query` (product); Databricks lower env via plugin | DEFAULT |
+| 9 | Each expert produces ~6 business questions | Expert agents | Question set | — |
+| 10 | Queries written against the model using the meta store | Query agent | `stc context` + `stc query` | — |
+| 11 | Assess queries and model for improvement | Assessor | Forge (W1); proposals as ops → PR | Plugin |
+| 12 | Iterate from step 3 | — | PR per iteration | — |
+
+**Ownership (D40, D41):** steps 1–4, 9 and 11–12 (profiling, rationalizing, expert panel, questions, assessment, iteration) belong to the **Forge plugin (W1)**. Steps 5–8 and 10 use **STC primitives** (model + meta, DQ artifact, Cogitator, load/query, context). Every change the plugin makes goes through `stc apply` / `stc noosphere` / `stc dq` ops and lands as a PR.
+
+## 7. Noosphere — ontology (D6, D6a, D15, D20)
+
+**File:** `<model>.ontology.json`; JSON is the source of truth; OWL/Turtle and JSON-LD are exports.
+
+**Contents:** concepts → objects, properties → attributes, relations, business terms and synonyms, metric definitions, business rules, validated join paths (including cross-model, via registry), example question → query pairs.
+
+**Lower-environment loop (v1 target):**
+1. `stc noosphere seed` — generated from conceptual/logical layers + meta model.
+2. `stc cogitator` — oracle dataset from the meta model.
+3. Plugin generates realistic business questions for the domain, with expected answers computed from the oracle.
+4. An LLM answers each question using only `stc context`, and records the terms, rules and join paths it needed via `stc noosphere add-*`.
+5. `stc noosphere validate` — an assertion becomes `validated` if it is consistent with the meta model and the questions relying on it match the oracle answer; otherwise `contested`.
+6. The result is committed through a PR; reviewers only look at contested items.
+
+**Provenance on every assertion:** `source` (generated/agent/human), `env`, agent/session, timestamp, evidence (question + query).
+
+**Deferred (D20):** prod runtime store, sync-back.
+
+## 8. Model registry (D16 — DEFAULT shape)
+
+```jsonc
+{
+  "formatVersion": "1.0",
+  "models": [
+    { "id": "reference", "path": "reference/reference.model.json" },
+    { "id": "customer",  "path": "customer/customer.model.json", "ontology": "customer/customer.ontology.json" },
+    { "id": "product",   "path": "product/product.model.json",   "ontology": "product/product.ontology.json" }
+  ],
+  "links": [
+    { "id": "lnk_holds", "from": "customer:obj_customer", "to": "product:obj_account",
+      "relationship": "holds", "cardinality": "M:N",
+      "physicalization": { "owner": "customer", "pattern": "bridge" } }   // D44
+  ]
+}
+```
+Cross-model links live only in the registry. `stc validate --registry` checks that every reference resolves. Links with `physicalization` are realized in the owner model's physical layer (D44). The canvas has a landscape view of models as clusters.
+
+## 9. Cogitator (synthetic oracle) + Servitors (agent layer) (D14, D21 — split DEFAULT)
+
+| Part | Nature | Where | Why |
+|------|--------|-------|-----|
+| Synthetic data generation (respects VVLs, rules, distributions, SCD2 history, `applicableWhen`, referential integrity across the registry) | Deterministic, seeded, reproducible | `packages/cogitator`, exposed as `stc cogitator` | Same seed → same oracle; testable; no LLM cost; usable in CI |
+| Expected-answer computation | Deterministic (queries over oracle data) | `stc cogitator answer` | The oracle must be trustworthy |
+| Question generation, answering, ontology growth | Agentic | Forge plugin (W1, D40/D42) calling `stc` | Where LLM judgment is needed |
+
+Synth output: Parquet (default) / CSV / Delta, plus a manifest (seed, model version hash).
+
+**Oracle independence (DEFAULT):** Cogitator generates questions from deterministic **templates** over the metadata (counts by VVL, filtered sums, top-N, SCD2 as-of, cross-model joins), and computes each reference query and expected answer from the template itself. LLMs only rephrase questions and attempt answers. An LLM never writes the answer key it is graded against.
+
+## 10. CLI `stc` (DEFAULT)
+
+```
+stc init <name>
+stc validate <file|--registry> [--strict] --json   # --strict: FMT_NOT_CANONICAL is an error (D57)
+stc show <file> [--object id] --json
+stc context [--question "…"] --json
+stc apply <file> <ops.json> [--dry-run]                     # D57
+stc add entity|attribute|vvl|rel …
+stc physicalize <file|--registry> [--check]                 # --registry: D44
+stc registry add|link|list
+stc noosphere seed|add-term|add-synonym|add-rule|add-join-path|validate …
+stc dq seed|add-expectation|add-scenario|check …
+stc cogitator <file|--registry> --rows N --seed S [--include-violations] --out …
+stc cogitator answer <questions.json>
+stc compile ddl-databricks <file> [--mode create|alter --from <ref>]   # stc compile <targetId> (D35)
+stc compile noosphere-metric-view|noosphere-ossie|noosphere-ttl|noosphere-jsonld <file>
+stc import ddl <file.sql> | stc import unity-catalog --warehouse <id> --catalog <c> --schema <s>
+stc publish --registry --out site/
+stc diff <a> <b> --format json|markdown|html
+stc schema <name>                           # print a published JSON Schema (D57)
+stc mcp                                     # MCP server over stdio (P2)
+stc merge <base> <ours> <theirs> --path <path> [--layout ours|theirs]   # git: stc merge %O %A %B --path %P
+```
+Every command: `--json`, non-zero exit on failure, never writes an invalid file.
+
+## 11. Phasing (DEFAULT)
+
+- **P0 — Contracts + core + CLI:** JSON Schemas (model, VVL, registry, ontology), ops, serializer, validator, registry resolution, physicalization engine (`1:1`, `bridge`, `scd2`), `stc` core commands.
+- **P1 — Canvas:** edit conceptual/logical objects, attributes, VVL assignment, relationships; read-only physical view; layers toggle; ghost nodes; layout; Custom Editor sync.
+- **P2 — Semantic layer (lower env):** `stc cogitator`, `stc cogitator answer`, ontology seed/ops/validate, `stc context`, **MCP server** (D33). The agentic workflow is Forge (W1), not part of P2 (D40).
+- **P3a — DDL, import, merge:** generator interface, Databricks DDL (create/alter), **DDL and Unity Catalog import** (D29), semantic merge driver, subtype patterns.
+- **P3b — Exports, publish, review:** **metric view + Ossie + TTL/JSON-LD exports** (D30), **HTML publish** (D31), **visual PR diff + GitHub Action** (D32).
+- **P4 — Later:** prod runtime + sync-back, erwin/PowerDesigner/dbt import, Collibra/Atlan connectors, Liquibase, DV2/dimensional templates, more DDL targets.
+
+### 11.1 Roadmap beyond P4 (vision — not briefed, do not build)
+
+Compile targets that follow from the thesis:
+- **Data quality:** VVLs, min/max, formats, `applicableWhen` and cross-attribute rules → Lakeflow/DLT expectations, Great Expectations / dbt tests. A model change ships with its own tests.
+- **Access policy:** attribute classification → Unity Catalog tags, column masks, row filters. Governance generated, auditable (SR 11-7 friendly).
+- **Data contracts:** producer-facing contracts (ODCS or similar) per object.
+- **Pipelines:** bronze → silver mappings with the STC silver layer as the target contract; mapping logic compiled into transforms (revisits the mapping work deliberately left out of base, D10).
+- **Test fixtures:** Cogitator datasets as pipeline unit-test inputs.
+- **More semantic targets:** dbt MetricFlow, Snowflake semantic views, LookML.
+
+**Cogitator as a product:** domain-faithful synthetic data + question set + LLM-independent answer key = an accuracy benchmark for Genie, Cortex Analyst or any in-house text-to-SQL agent, before it is trusted with real data.
+
+**Strategic position:** cross-platform, design-time source of truth that compiles *into* platform features (Unity Catalog, Genie, etc.) and verifies them, rather than competing with platform-native semantic layers.
+
+## 12. Out of scope for v1
+
+Real-time collaboration; mapping scorer/profiler; DSL; monetization; prod ontology runtime; hand-edited physical objects.
+
+## 13. Draft acceptance criteria for P0 (DEFAULT — for build agents)
+
+- A golden **sample domain** (fictional retail lending: Customer, Product, Reference models + registry) ships in `examples/` and is used by all tests. **No real bank data or schemas.**
+- `stc validate` catches: schema errors, dangling IDs, cross-model refs that don't resolve, VVL refs that don't exist, physical drift (`--check`).
+- Serialization round-trip is byte-identical; key ordering is deterministic.
+- `stc apply` is atomic: on any failed op, the file is unchanged.
+- Physicalization of `bridge` and `scd2` matches golden snapshots.
+- `stc diff` reports added/removed/changed objects, attributes, relationships and VVL values by ID, not by line.
+
+## 14. How to build
+
+Product: `briefs/P0-core-cli.md` → `P1-canvas.md` → `P2-dq-cogitator-noosphere.md` → `P3a-ddl-import-merge.md` → `P3b-exports-publish-review.md`, in order. Forge plugin: `briefs/W1-forge-plugin.md` (separate repo; starts after P2). Each brief has scope, deliverables, acceptance criteria and explicit non-goals. A phase is done only when all of its acceptance criteria pass in CI. P4 items are not briefed yet.
+
+## 15. Open questions log
+
+| # | Question | Status | Answer |
+|---|----------|--------|--------|
+| Q1–Q6, Q8, Q11–Q13 | Earlier rounds | ANSWERED | See D-table |
+| Q7 | MCP server wrapper | ANSWERED | P2 (D33) |
+| Q9 | Reverse engineering | ANSWERED | DDL + Unity Catalog in P3a (D29); others P4 |
+| Q10 | Monetization | DEFERRED | D8 |
+| Q14 | Physicalization approach | ANSWERED | Generated only, no hand edits (D23) |
+| Q15 | Product name | ANSWERED | D28 |
+| — | Shortlist was: **STC** ("Schema Template Construct", CLI `stc`), **Noosphere**, **Cogitator** (`cog`), **Machine Spirit**, **Binharic**. Candidate family: STC = product, Noosphere = ontology layer, Cogitator = oracle/synth, Servitors = agents (internal names only). Trademark check required before any commercial release | CLOSED | |
+| Q16 | Prod ontology runtime + sync-back | DEFERRED | D20 |
+| Q17 | Meta model field list | DEFAULT | §6 list; VVLs per D22/D24 |
+| Q18 | Oracle generator scope | ANSWERED | Claude Code plugin for agentic part (D21); split DEFAULT §9 |
+| Q19 | Registry across repos | DEFAULT | One registry per repo for v1 |
+| Q20 | Canvas vs. semantic layer as wedge | ANSWERED | D19 |
+| Q21 | VVL location | ANSWERED | Both (D24) |
+| Q22 | Physical stored vs computed | ANSWERED | Stored, regenerated by command (D25) |
+| Q23 | Synth language | ANSWERED | TypeScript (D26) |
+| Q24 | Oracle data in Git? | DEFAULT | Git-ignored; regenerated from seed + model hash |
+| Q25 | Physical-only params | ANSWERED | D27 |
+| Q26 | Rust | ANSWERED | Option (c): TS now, pure core, port later if needed (D26) |
+| Q27 | Profiler / brownfield entry | ANSWERED | Lives in the Forge (W1) (D40) |
+| Q28 | DQ artifact: where does it live (meta model rules vs. a sibling `<model>.dq.json`)? Does it name **scenarios** with coverage targets? Should Cogitator also generate deliberately failing rows? | DEFAULT | Sibling `<model>.dq.json`; named scenarios with coverage targets; optional labelled violation rows (`--include-violations`) |
+| Q29 | Expert panel: fixed or configurable per domain? Defined as files in the repo (role, mandate, knowledge sources)? Who are the default experts? | ANSWERED | User-editable in the Forge (W1) (D40); default panel OPEN in W1 |
+| Q30 | Answer key: expert questions are LLM-written. Who decides the correct answer: expert-stated expectations, the Cogitator ledger from DQ scenarios, or both? Must stay independent of the query agent | DEFAULT | Cogitator ledger is the answer key; experts state expected behaviour, not numbers; plugin maps questions to scenarios |
+| Q31 | Load target | DEFAULT | Product: local Parquet/Delta files + DuckDB. Loading into Databricks lower env: plugin |
+| Q33–Q46 | Architecture review questions (ARCHITECTURE.md Q1–Q14, answered 2026-12-10) | ANSWERED | D43–D57 |
+| Q32 | Assessment output: findings only, or proposed ops (model/meta/DQ/Noosphere) opened as a PR? Human gate before applying? | ANSWERED | Plugin concern (D40); all changes land as PRs |
