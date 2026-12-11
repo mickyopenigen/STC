@@ -1,0 +1,118 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.stc.invalid/registry.schema.v1.json",
+  "title": "RegistryDoc",
+  "description": "registry.json: the models in a repo and the cross-model links between them (SPEC §8).",
+  "type": "object",
+  "properties": {
+    "$schema": {
+      "type": "string",
+      "pattern": "/registry\\.schema\\.v1\\.json$"
+    },
+    "formatVersion": {
+      "$ref": "model.schema.v1.json#/$defs/formatVersion"
+    },
+    "models": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/registryModel"
+      }
+    },
+    "links": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/link"
+      }
+    }
+  },
+  "required": [
+    "formatVersion",
+    "models",
+    "links"
+  ],
+  "additionalProperties": false,
+  "$defs": {
+    "relativePath": {
+      "description": "POSIX path relative to registry.json.",
+      "type": "string",
+      "minLength": 1,
+      "pattern": "^[^/\\\\]"
+    },
+    "registryModel": {
+      "title": "RegistryModel",
+      "type": "object",
+      "properties": {
+        "id": {
+          "$ref": "model.schema.v1.json#/$defs/modelId"
+        },
+        "path": {
+          "$ref": "#/$defs/relativePath"
+        },
+        "ontology": {
+          "$ref": "#/$defs/relativePath"
+        }
+      },
+      "required": [
+        "id",
+        "path"
+      ],
+      "additionalProperties": false
+    },
+    "linkPhysicalization": {
+      "title": "LinkPhysicalization",
+      "description": "The owner model's physical layer gets the bridge table or FK columns (D44).",
+      "type": "object",
+      "properties": {
+        "owner": {
+          "$ref": "model.schema.v1.json#/$defs/modelId"
+        },
+        "pattern": {
+          "enum": [
+            "bridge",
+            "fk"
+          ]
+        },
+        "params": {
+          "$ref": "model.schema.v1.json#/$defs/relationshipPhysicalizationParams"
+        }
+      },
+      "required": [
+        "owner",
+        "pattern"
+      ],
+      "additionalProperties": false
+    },
+    "link": {
+      "title": "RegistryLink",
+      "type": "object",
+      "properties": {
+        "id": {
+          "$ref": "model.schema.v1.json#/$defs/linkId"
+        },
+        "from": {
+          "$ref": "model.schema.v1.json#/$defs/qualifiedObjectRef"
+        },
+        "to": {
+          "$ref": "model.schema.v1.json#/$defs/qualifiedObjectRef"
+        },
+        "relationship": {
+          "$ref": "model.schema.v1.json#/$defs/name"
+        },
+        "cardinality": {
+          "$ref": "model.schema.v1.json#/$defs/cardinality"
+        },
+        "physicalization": {
+          "$ref": "#/$defs/linkPhysicalization"
+        }
+      },
+      "required": [
+        "id",
+        "from",
+        "to",
+        "relationship",
+        "cardinality"
+      ],
+      "additionalProperties": false
+    }
+  }
+}

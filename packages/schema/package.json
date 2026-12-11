@@ -3,18 +3,25 @@
   "version": "0.0.0",
   "private": true,
   "type": "module",
-  "main": "dist/index.js",
-  "types": "dist/index.d.ts",
+  "main": "dist/validators.js",
+  "types": "dist/validators.d.ts",
   "exports": {
     ".": {
-      "types": "./dist/index.d.ts",
-      "default": "./dist/index.js"
+      "types": "./dist/validators.d.ts",
+      "default": "./dist/validators.js"
     }
   },
-  "files": ["dist"],
+  "files": [
+    "dist"
+  ],
   "scripts": {
-    "build": "tsc -p tsconfig.json",
-    "test": "vitest run --passWithNoTests",
+    "build": "node build/build.mjs && tsc -p tsconfig.json",
+    "test": "vitest run",
     "lint": "eslint ."
+  },
+  "devDependencies": {
+    "ajv": "^8.20.0",
+    "esbuild": "^0.28.2",
+    "json-schema-to-typescript": "^16.0.0"
   }
 }

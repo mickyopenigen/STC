@@ -1,0 +1,956 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.stc.invalid/ops.schema.v1.json",
+  "title": "OpBatch",
+  "description": "Typed op batches for stc apply. Ops on physical elements do not exist (D23).",
+  "anyOf": [
+    {
+      "$ref": "#/$defs/modelOpBatch"
+    },
+    {
+      "$ref": "#/$defs/registryOpBatch"
+    }
+  ],
+  "$defs": {
+    "addObjectOp": {
+      "title": "AddObjectOp",
+      "type": "object",
+      "description": "Optional; assigned from the name slug when omitted (numeric suffix on collision).",
+      "properties": {
+        "op": {
+          "const": "addObject"
+        },
+        "id": {
+          "$ref": "model.schema.v1.json#/$defs/objectId"
+        },
+        "name": {
+          "$ref": "model.schema.v1.json#/$defs/name"
+        },
+        "layers": {
+          "$ref": "model.schema.v1.json#/$defs/layers"
+        },
+        "fields": {
+          "type": "object",
+          "unevaluatedProperties": false,
+          "allOf": [
+            {
+              "$ref": "model.schema.v1.json#/$defs/objectFields"
+            }
+          ]
+        }
+      },
+      "required": [
+        "op",
+        "name",
+        "layers"
+      ],
+      "additionalProperties": false
+    },
+    "updateObjectOp": {
+      "title": "UpdateObjectOp",
+      "type": "object",
+      "properties": {
+        "op": {
+          "const": "updateObject"
+        },
+        "id": {
+          "$ref": "model.schema.v1.json#/$defs/objectId"
+        },
+        "set": {
+          "title": "ObjectUpdate",
+          "type": "object",
+          "properties": {
+            "name": {
+              "$ref": "model.schema.v1.json#/$defs/name"
+            }
+          },
+          "unevaluatedProperties": false,
+          "allOf": [
+            {
+              "$ref": "model.schema.v1.json#/$defs/objectFields"
+            }
+          ]
+        },
+        "unset": {
+          "type": "array",
+          "items": {
+            "enum": [
+              "businessKey",
+              "description",
+              "grain",
+              "realizes",
+              "rules",
+              "temporalPattern",
+              "volumeEstimate"
+            ]
+          },
+          "uniqueItems": true,
+          "minItems": 1
+        }
+      },
+      "required": [
+        "op",
+        "id"
+      ],
+      "additionalProperties": false
+    },
+    "removeObjectOp": {
+      "title": "RemoveObjectOp",
+      "type": "object",
+      "description": "Rejected while the object is referenced.",
+      "properties": {
+        "op": {
+          "const": "removeObject"
+        },
+        "id": {
+          "$ref": "model.schema.v1.json#/$defs/objectId"
+        }
+      },
+      "required": [
+        "op",
+        "id"
+      ],
+      "additionalProperties": false
+    },
+    "addAttributeOp": {
+      "title": "AddAttributeOp",
+      "type": "object",
+      "description": "Optional; assigned from the name slug when omitted (numeric suffix on collision).",
+      "properties": {
+        "op": {
+          "const": "addAttribute"
+        },
+        "objectId": {
+          "$ref": "model.schema.v1.json#/$defs/objectId"
+        },
+        "id": {
+          "$ref": "model.schema.v1.json#/$defs/attributeId"
+        },
+        "index": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "name": {
+          "$ref": "model.schema.v1.json#/$defs/name"
+        },
+        "logicalType": {
+          "$ref": "model.schema.v1.json#/$defs/logicalType"
+        },
+        "fields": {
+          "type": "object",
+          "unevaluatedProperties": false,
+          "allOf": [
+            {
+              "$ref": "model.schema.v1.json#/$defs/attributeFields"
+            }
+          ]
+        }
+      },
+      "required": [
+        "op",
+        "objectId",
+        "name",
+        "logicalType"
+      ],
+      "additionalProperties": false
+    },
+    "updateAttributeOp": {
+      "title": "UpdateAttributeOp",
+      "type": "object",
+      "properties": {
+        "op": {
+          "const": "updateAttribute"
+        },
+        "id": {
+          "$ref": "model.schema.v1.json#/$defs/attributeId"
+        },
+        "set": {
+          "title": "AttributeUpdate",
+          "type": "object",
+          "properties": {
+            "name": {
+              "$ref": "model.schema.v1.json#/$defs/name"
+            },
+            "logicalType": {
+              "$ref": "model.schema.v1.json#/$defs/logicalType"
+            }
+          },
+          "unevaluatedProperties": false,
+          "allOf": [
+            {
+              "$ref": "model.schema.v1.json#/$defs/attributeFields"
+            }
+          ]
+        },
+        "unset": {
+          "type": "array",
+          "items": {
+            "enum": [
+              "applicableWhen",
+              "businessName",
+              "classification",
+              "default",
+              "derivation",
+              "description",
+              "distribution",
+              "keyRole",
+              "length",
+              "max",
+              "min",
+              "nullable",
+              "owner",
+              "pattern",
+              "precision",
+              "scale",
+              "sourceLineage",
+              "steward",
+              "synonyms",
+              "unique",
+              "vvlRef"
+            ]
+          },
+          "uniqueItems": true,
+          "minItems": 1
+        }
+      },
+      "required": [
+        "op",
+        "id"
+      ],
+      "additionalProperties": false
+    },
+    "removeAttributeOp": {
+      "title": "RemoveAttributeOp",
+      "type": "object",
+      "properties": {
+        "op": {
+          "const": "removeAttribute"
+        },
+        "id": {
+          "$ref": "model.schema.v1.json#/$defs/attributeId"
+        }
+      },
+      "required": [
+        "op",
+        "id"
+      ],
+      "additionalProperties": false
+    },
+    "moveAttributeOp": {
+      "title": "MoveAttributeOp",
+      "type": "object",
+      "properties": {
+        "op": {
+          "const": "moveAttribute"
+        },
+        "id": {
+          "$ref": "model.schema.v1.json#/$defs/attributeId"
+        },
+        "toObjectId": {
+          "$ref": "model.schema.v1.json#/$defs/objectId"
+        },
+        "index": {
+          "type": "integer",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "op",
+        "id",
+        "toObjectId",
+        "index"
+      ],
+      "additionalProperties": false
+    },
+    "addRelationshipOp": {
+      "title": "AddRelationshipOp",
+      "type": "object",
+      "description": "Optional; assigned from the name slug when omitted (numeric suffix on collision).",
+      "properties": {
+        "op": {
+          "const": "addRelationship"
+        },
+        "id": {
+          "$ref": "model.schema.v1.json#/$defs/relationshipId"
+        },
+        "name": {
+          "$ref": "model.schema.v1.json#/$defs/name"
+        },
+        "description": {
+          "type": "string"
+        },
+        "from": {
+          "$ref": "model.schema.v1.json#/$defs/objectId"
+        },
+        "to": {
+          "$ref": "model.schema.v1.json#/$defs/objectId"
+        },
+        "cardinality": {
+          "$ref": "model.schema.v1.json#/$defs/cardinality"
+        }
+      },
+      "required": [
+        "op",
+        "name",
+        "from",
+        "to",
+        "cardinality"
+      ],
+      "additionalProperties": false
+    },
+    "updateRelationshipOp": {
+      "title": "UpdateRelationshipOp",
+      "type": "object",
+      "properties": {
+        "op": {
+          "const": "updateRelationship"
+        },
+        "id": {
+          "$ref": "model.schema.v1.json#/$defs/relationshipId"
+        },
+        "set": {
+          "title": "RelationshipUpdate",
+          "type": "object",
+          "properties": {
+            "name": {
+              "$ref": "model.schema.v1.json#/$defs/name"
+            },
+            "description": {
+              "type": "string"
+            },
+            "from": {
+              "$ref": "model.schema.v1.json#/$defs/objectId"
+            },
+            "to": {
+              "$ref": "model.schema.v1.json#/$defs/objectId"
+            },
+            "cardinality": {
+              "$ref": "model.schema.v1.json#/$defs/cardinality"
+            }
+          },
+          "additionalProperties": false
+        },
+        "unset": {
+          "type": "array",
+          "items": {
+            "enum": [
+              "description"
+            ]
+          },
+          "uniqueItems": true,
+          "minItems": 1
+        }
+      },
+      "required": [
+        "op",
+        "id"
+      ],
+      "additionalProperties": false
+    },
+    "removeRelationshipOp": {
+      "title": "RemoveRelationshipOp",
+      "type": "object",
+      "properties": {
+        "op": {
+          "const": "removeRelationship"
+        },
+        "id": {
+          "$ref": "model.schema.v1.json#/$defs/relationshipId"
+        }
+      },
+      "required": [
+        "op",
+        "id"
+      ],
+      "additionalProperties": false
+    },
+    "addVvlOp": {
+      "title": "AddVvlOp",
+      "type": "object",
+      "description": "Optional; assigned from the name slug when omitted (numeric suffix on collision).",
+      "properties": {
+        "op": {
+          "const": "addVvl"
+        },
+        "id": {
+          "$ref": "model.schema.v1.json#/$defs/vvlId"
+        },
+        "name": {
+          "$ref": "model.schema.v1.json#/$defs/name"
+        },
+        "description": {
+          "type": "string"
+        },
+        "values": {
+          "type": "array",
+          "items": {
+            "$ref": "model.schema.v1.json#/$defs/vvlValue"
+          }
+        }
+      },
+      "required": [
+        "op",
+        "name"
+      ],
+      "additionalProperties": false
+    },
+    "updateVvlOp": {
+      "title": "UpdateVvlOp",
+      "type": "object",
+      "properties": {
+        "op": {
+          "const": "updateVvl"
+        },
+        "id": {
+          "$ref": "model.schema.v1.json#/$defs/vvlId"
+        },
+        "set": {
+          "title": "VvlUpdate",
+          "type": "object",
+          "properties": {
+            "name": {
+              "$ref": "model.schema.v1.json#/$defs/name"
+            },
+            "description": {
+              "type": "string"
+            }
+          },
+          "additionalProperties": false
+        },
+        "unset": {
+          "type": "array",
+          "items": {
+            "enum": [
+              "description"
+            ]
+          },
+          "uniqueItems": true,
+          "minItems": 1
+        }
+      },
+      "required": [
+        "op",
+        "id"
+      ],
+      "additionalProperties": false
+    },
+    "addVvlValueOp": {
+      "title": "AddVvlValueOp",
+      "type": "object",
+      "description": "Appends unless index is given.",
+      "properties": {
+        "op": {
+          "const": "addVvlValue"
+        },
+        "vvlId": {
+          "$ref": "model.schema.v1.json#/$defs/vvlId"
+        },
+        "code": {
+          "type": "string",
+          "minLength": 1
+        },
+        "index": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "fields": {
+          "type": "object",
+          "unevaluatedProperties": false,
+          "allOf": [
+            {
+              "$ref": "model.schema.v1.json#/$defs/vvlValueFields"
+            }
+          ]
+        }
+      },
+      "required": [
+        "op",
+        "vvlId",
+        "code"
+      ],
+      "additionalProperties": false
+    },
+    "updateVvlValueOp": {
+      "title": "UpdateVvlValueOp",
+      "type": "object",
+      "properties": {
+        "op": {
+          "const": "updateVvlValue"
+        },
+        "vvlId": {
+          "$ref": "model.schema.v1.json#/$defs/vvlId"
+        },
+        "code": {
+          "type": "string",
+          "minLength": 1
+        },
+        "set": {
+          "title": "VvlValueUpdate",
+          "type": "object",
+          "unevaluatedProperties": false,
+          "allOf": [
+            {
+              "$ref": "model.schema.v1.json#/$defs/vvlValueFields"
+            }
+          ]
+        },
+        "unset": {
+          "type": "array",
+          "items": {
+            "enum": [
+              "description",
+              "effectiveFrom",
+              "effectiveTo",
+              "label",
+              "parent",
+              "status",
+              "weight"
+            ]
+          },
+          "uniqueItems": true,
+          "minItems": 1
+        }
+      },
+      "required": [
+        "op",
+        "vvlId",
+        "code"
+      ],
+      "additionalProperties": false
+    },
+    "moveVvlValueOp": {
+      "title": "MoveVvlValueOp",
+      "type": "object",
+      "description": "Reorders a value; author order is meaningful (D50).",
+      "properties": {
+        "op": {
+          "const": "moveVvlValue"
+        },
+        "vvlId": {
+          "$ref": "model.schema.v1.json#/$defs/vvlId"
+        },
+        "code": {
+          "type": "string",
+          "minLength": 1
+        },
+        "index": {
+          "type": "integer",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "op",
+        "vvlId",
+        "code",
+        "index"
+      ],
+      "additionalProperties": false
+    },
+    "deprecateVvlValueOp": {
+      "title": "DeprecateVvlValueOp",
+      "type": "object",
+      "properties": {
+        "op": {
+          "const": "deprecateVvlValue"
+        },
+        "vvlId": {
+          "$ref": "model.schema.v1.json#/$defs/vvlId"
+        },
+        "code": {
+          "type": "string",
+          "minLength": 1
+        },
+        "effectiveTo": {
+          "$ref": "model.schema.v1.json#/$defs/isoDate"
+        }
+      },
+      "required": [
+        "op",
+        "vvlId",
+        "code"
+      ],
+      "additionalProperties": false
+    },
+    "assignVvlOp": {
+      "title": "AssignVvlOp",
+      "type": "object",
+      "description": "null unassigns.",
+      "properties": {
+        "op": {
+          "const": "assignVvl"
+        },
+        "attributeId": {
+          "$ref": "model.schema.v1.json#/$defs/attributeId"
+        },
+        "vvlRef": {
+          "anyOf": [
+            {
+              "$ref": "model.schema.v1.json#/$defs/vvlRef"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "op",
+        "attributeId",
+        "vvlRef"
+      ],
+      "additionalProperties": false
+    },
+    "setPhysicalizationOp": {
+      "title": "SetPhysicalizationOp",
+      "type": "object",
+      "description": "null removes it. The shape must match the target kind.",
+      "properties": {
+        "op": {
+          "const": "setPhysicalization"
+        },
+        "target": {
+          "anyOf": [
+            {
+              "$ref": "model.schema.v1.json#/$defs/objectId"
+            },
+            {
+              "$ref": "model.schema.v1.json#/$defs/relationshipId"
+            }
+          ]
+        },
+        "physicalization": {
+          "anyOf": [
+            {
+              "$ref": "model.schema.v1.json#/$defs/objectPhysicalization"
+            },
+            {
+              "$ref": "model.schema.v1.json#/$defs/relationshipPhysicalization"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "op",
+        "target",
+        "physicalization"
+      ],
+      "additionalProperties": false,
+      "if": {
+        "properties": {
+          "target": {
+            "$ref": "model.schema.v1.json#/$defs/objectId"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "physicalization": {
+            "anyOf": [
+              {
+                "$ref": "model.schema.v1.json#/$defs/objectPhysicalization"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
+      "else": {
+        "properties": {
+          "physicalization": {
+            "anyOf": [
+              {
+                "$ref": "model.schema.v1.json#/$defs/relationshipPhysicalization"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      }
+    },
+    "setLayersOp": {
+      "title": "SetLayersOp",
+      "type": "object",
+      "properties": {
+        "op": {
+          "const": "setLayers"
+        },
+        "id": {
+          "$ref": "model.schema.v1.json#/$defs/objectId"
+        },
+        "layers": {
+          "$ref": "model.schema.v1.json#/$defs/layers"
+        }
+      },
+      "required": [
+        "op",
+        "id",
+        "layers"
+      ],
+      "additionalProperties": false
+    },
+    "setLayoutOp": {
+      "title": "SetLayoutOp",
+      "type": "object",
+      "properties": {
+        "op": {
+          "const": "setLayout"
+        },
+        "diagramId": {
+          "$ref": "model.schema.v1.json#/$defs/diagramId"
+        },
+        "nodes": {
+          "type": "array",
+          "items": {
+            "$ref": "model.schema.v1.json#/$defs/diagramNode"
+          }
+        }
+      },
+      "required": [
+        "op",
+        "diagramId",
+        "nodes"
+      ],
+      "additionalProperties": false
+    },
+    "addImportOp": {
+      "title": "AddImportOp",
+      "type": "object",
+      "properties": {
+        "op": {
+          "const": "addImport"
+        },
+        "model": {
+          "$ref": "model.schema.v1.json#/$defs/modelId"
+        },
+        "vvls": {
+          "type": "array",
+          "items": {
+            "$ref": "model.schema.v1.json#/$defs/vvlId"
+          },
+          "uniqueItems": true
+        }
+      },
+      "required": [
+        "op",
+        "model",
+        "vvls"
+      ],
+      "additionalProperties": false
+    },
+    "removeImportOp": {
+      "title": "RemoveImportOp",
+      "type": "object",
+      "properties": {
+        "op": {
+          "const": "removeImport"
+        },
+        "model": {
+          "$ref": "model.schema.v1.json#/$defs/modelId"
+        }
+      },
+      "required": [
+        "op",
+        "model"
+      ],
+      "additionalProperties": false
+    },
+    "addModelOp": {
+      "title": "AddModelOp",
+      "type": "object",
+      "properties": {
+        "op": {
+          "const": "addModel"
+        },
+        "id": {
+          "$ref": "model.schema.v1.json#/$defs/modelId"
+        },
+        "path": {
+          "$ref": "registry.schema.v1.json#/$defs/relativePath"
+        },
+        "ontology": {
+          "$ref": "registry.schema.v1.json#/$defs/relativePath"
+        }
+      },
+      "required": [
+        "op",
+        "id",
+        "path"
+      ],
+      "additionalProperties": false
+    },
+    "addLinkOp": {
+      "title": "AddLinkOp",
+      "type": "object",
+      "description": "Optional; assigned from the name slug when omitted (numeric suffix on collision).",
+      "properties": {
+        "op": {
+          "const": "addLink"
+        },
+        "id": {
+          "$ref": "model.schema.v1.json#/$defs/linkId"
+        },
+        "from": {
+          "$ref": "model.schema.v1.json#/$defs/qualifiedObjectRef"
+        },
+        "to": {
+          "$ref": "model.schema.v1.json#/$defs/qualifiedObjectRef"
+        },
+        "relationship": {
+          "$ref": "model.schema.v1.json#/$defs/name"
+        },
+        "cardinality": {
+          "$ref": "model.schema.v1.json#/$defs/cardinality"
+        },
+        "physicalization": {
+          "$ref": "registry.schema.v1.json#/$defs/linkPhysicalization"
+        }
+      },
+      "required": [
+        "op",
+        "from",
+        "to",
+        "relationship",
+        "cardinality"
+      ],
+      "additionalProperties": false
+    },
+    "removeLinkOp": {
+      "title": "RemoveLinkOp",
+      "type": "object",
+      "properties": {
+        "op": {
+          "const": "removeLink"
+        },
+        "id": {
+          "$ref": "model.schema.v1.json#/$defs/linkId"
+        }
+      },
+      "required": [
+        "op",
+        "id"
+      ],
+      "additionalProperties": false
+    },
+    "modelOp": {
+      "title": "ModelOp",
+      "type": "object",
+      "discriminator": {
+        "propertyName": "op"
+      },
+      "required": [
+        "op"
+      ],
+      "oneOf": [
+        {
+          "$ref": "#/$defs/addObjectOp"
+        },
+        {
+          "$ref": "#/$defs/updateObjectOp"
+        },
+        {
+          "$ref": "#/$defs/removeObjectOp"
+        },
+        {
+          "$ref": "#/$defs/addAttributeOp"
+        },
+        {
+          "$ref": "#/$defs/updateAttributeOp"
+        },
+        {
+          "$ref": "#/$defs/removeAttributeOp"
+        },
+        {
+          "$ref": "#/$defs/moveAttributeOp"
+        },
+        {
+          "$ref": "#/$defs/addRelationshipOp"
+        },
+        {
+          "$ref": "#/$defs/updateRelationshipOp"
+        },
+        {
+          "$ref": "#/$defs/removeRelationshipOp"
+        },
+        {
+          "$ref": "#/$defs/addVvlOp"
+        },
+        {
+          "$ref": "#/$defs/updateVvlOp"
+        },
+        {
+          "$ref": "#/$defs/addVvlValueOp"
+        },
+        {
+          "$ref": "#/$defs/updateVvlValueOp"
+        },
+        {
+          "$ref": "#/$defs/moveVvlValueOp"
+        },
+        {
+          "$ref": "#/$defs/deprecateVvlValueOp"
+        },
+        {
+          "$ref": "#/$defs/assignVvlOp"
+        },
+        {
+          "$ref": "#/$defs/setPhysicalizationOp"
+        },
+        {
+          "$ref": "#/$defs/setLayersOp"
+        },
+        {
+          "$ref": "#/$defs/setLayoutOp"
+        },
+        {
+          "$ref": "#/$defs/addImportOp"
+        },
+        {
+          "$ref": "#/$defs/removeImportOp"
+        }
+      ]
+    },
+    "registryOp": {
+      "title": "RegistryOp",
+      "type": "object",
+      "discriminator": {
+        "propertyName": "op"
+      },
+      "required": [
+        "op"
+      ],
+      "oneOf": [
+        {
+          "$ref": "#/$defs/addModelOp"
+        },
+        {
+          "$ref": "#/$defs/addLinkOp"
+        },
+        {
+          "$ref": "#/$defs/removeLinkOp"
+        }
+      ]
+    },
+    "modelOpBatch": {
+      "title": "ModelOpBatch",
+      "description": "Applied all-or-nothing, in order.",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/modelOp"
+      }
+    },
+    "registryOpBatch": {
+      "title": "RegistryOpBatch",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/registryOp"
+      }
+    }
+  }
+}

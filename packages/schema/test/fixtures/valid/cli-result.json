@@ -1,0 +1,10 @@
+{
+  "data": { "id": "obj_loan" },
+  "diagnostics": [
+    { "code": "REF_DANGLING", "message": "Unknown attribute att_rate.", "objectId": "obj_loan", "opIndex": 6, "path": "/objects/0/rules/0/expr/left/attr", "severity": "error" },
+    { "code": "FMT_NOT_CANONICAL", "file": "customer/customer.model.json", "message": "File is not in canonical form.", "objectId": null, "path": "", "severity": "warning" }
+  ],
+  "exitCode": 1,
+  "ok": false,
+  "writes": []
+}

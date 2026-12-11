@@ -1,11 +1,12 @@
 {
   "extends": "../../tsconfig.base.json",
   "compilerOptions": {
-    // Pure package: no host globals, so process/Buffer/setTimeout fail to compile.
+    // Typecheck only: proves the generated declarations compile and fit real documents.
     "lib": ["ES2022"],
     "types": [],
-    "rootDir": "src",
-    "outDir": "dist"
+    "noEmit": true,
+    "skipLibCheck": false,
+    "resolveJsonModule": true
   },
-  "include": ["src"]
+  "include": ["dist/*.d.ts", "test/types-check.ts"]
 }
