@@ -49,7 +49,15 @@ examples/retail-lending   briefs/   docs/SPEC.md   docs/ARCHITECTURE.md
 
 ## Commands
 
-TODO after P0 scaffolding: fill in the real scripts for running a single package's tests, a single test file, and updating golden files deliberately.
+Node >= 22.12 and pnpm (version pinned in root `package.json` `packageManager`; without a global pnpm use `npx pnpm@<that version>`).
+
+- Install: `pnpm install`
+- Everything (the Definition of done): `pnpm -r build && pnpm -r test && pnpm -r lint`
+- One package: `pnpm --filter @stc/core test` (likewise `build`, `lint`)
+- One test file: `pnpm --filter @stc/core exec vitest run test/golden.test.ts` (add `-t "<name>"` for one test)
+- Update golden files deliberately: `STC_UPDATE_GOLDEN=1 pnpm --filter @stc/core exec vitest run <test file>`, then review `git diff` on the `__golden__/` files before committing. CI never sets this.
+- Golden helper: `expectGolden(import.meta.url, '<name>', text)` from `tools/golden.ts`; files live in `__golden__/` next to the test and are compared byte-for-byte.
+- Purity: `packages/{schema,core}` compile with `lib: ES2022, types: []` (no `process`/`Buffer`), and `eslint.config.js` bans `Date.now`, `new Date()`, `Math.random`, `Intl`, `localeCompare`, `toLocale*`, timers and `crypto` in their `src/`.
 
 ## Naming
 
