@@ -1,0 +1,470 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.stc.invalid/commands.schema.v1.json",
+  "title": "CommandInput",
+  "description": "inputSchema for each stc command, shared by the argv adapter and (P2) MCP tools. --json is an output mode, not an input.",
+  "anyOf": [
+    {
+      "$ref": "#/$defs/init"
+    },
+    {
+      "$ref": "#/$defs/validate"
+    },
+    {
+      "$ref": "#/$defs/show"
+    },
+    {
+      "$ref": "#/$defs/apply"
+    },
+    {
+      "$ref": "#/$defs/add"
+    },
+    {
+      "$ref": "#/$defs/physicalize"
+    },
+    {
+      "$ref": "#/$defs/registryAdd"
+    },
+    {
+      "$ref": "#/$defs/registryLink"
+    },
+    {
+      "$ref": "#/$defs/registryList"
+    },
+    {
+      "$ref": "#/$defs/diff"
+    },
+    {
+      "$ref": "#/$defs/schema"
+    }
+  ],
+  "$defs": {
+    "init": {
+      "title": "InitInput",
+      "description": "stc init <name>",
+      "type": "object",
+      "properties": {
+        "name": {
+          "$ref": "model.schema.v1.json#/$defs/name"
+        },
+        "dir": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "required": [
+        "name"
+      ],
+      "additionalProperties": false
+    },
+    "validate": {
+      "title": "ValidateInput",
+      "description": "stc validate <file|--registry> [--strict]",
+      "type": "object",
+      "properties": {
+        "file": {
+          "type": "string",
+          "minLength": 1
+        },
+        "registry": {
+          "description": "true: find registry.json by walking up; a string: path to it.",
+          "type": [
+            "boolean",
+            "string"
+          ]
+        },
+        "strict": {
+          "type": "boolean"
+        }
+      },
+      "required": [],
+      "additionalProperties": false,
+      "anyOf": [
+        {
+          "required": [
+            "file"
+          ]
+        },
+        {
+          "required": [
+            "registry"
+          ]
+        }
+      ]
+    },
+    "show": {
+      "title": "ShowInput",
+      "description": "stc show <file> [--object id]",
+      "type": "object",
+      "properties": {
+        "file": {
+          "type": "string",
+          "minLength": 1
+        },
+        "object": {
+          "$ref": "model.schema.v1.json#/$defs/objectId"
+        }
+      },
+      "required": [
+        "file"
+      ],
+      "additionalProperties": false
+    },
+    "apply": {
+      "title": "ApplyInput",
+      "description": "stc apply <file> <ops.json> [--dry-run]",
+      "type": "object",
+      "properties": {
+        "file": {
+          "type": "string",
+          "minLength": 1
+        },
+        "ops": {
+          "description": "Path to the op batch JSON.",
+          "type": "string",
+          "minLength": 1
+        },
+        "dryRun": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "file",
+        "ops"
+      ],
+      "additionalProperties": false
+    },
+    "add": {
+      "title": "AddInput",
+      "description": "stc add entity|attribute|vvl|rel: sugar that builds one op and applies it.",
+      "type": "object",
+      "discriminator": {
+        "propertyName": "kind"
+      },
+      "required": [
+        "kind"
+      ],
+      "oneOf": [
+        {
+          "title": "AddEntityInput",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "entity"
+            },
+            "file": {
+              "type": "string",
+              "minLength": 1
+            },
+            "name": {
+              "$ref": "model.schema.v1.json#/$defs/name"
+            },
+            "id": {
+              "$ref": "model.schema.v1.json#/$defs/objectId"
+            },
+            "layers": {
+              "$ref": "model.schema.v1.json#/$defs/layers"
+            }
+          },
+          "required": [
+            "kind",
+            "file",
+            "name"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "title": "AddAttributeInput",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "attribute"
+            },
+            "file": {
+              "type": "string",
+              "minLength": 1
+            },
+            "object": {
+              "$ref": "model.schema.v1.json#/$defs/objectId"
+            },
+            "name": {
+              "$ref": "model.schema.v1.json#/$defs/name"
+            },
+            "id": {
+              "$ref": "model.schema.v1.json#/$defs/attributeId"
+            },
+            "logicalType": {
+              "$ref": "model.schema.v1.json#/$defs/logicalType"
+            },
+            "length": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "precision": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "scale": {
+              "type": "integer",
+              "minimum": 0
+            }
+          },
+          "required": [
+            "kind",
+            "file",
+            "object",
+            "name",
+            "logicalType"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "title": "AddVvlInput",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "vvl"
+            },
+            "file": {
+              "type": "string",
+              "minLength": 1
+            },
+            "name": {
+              "$ref": "model.schema.v1.json#/$defs/name"
+            },
+            "id": {
+              "$ref": "model.schema.v1.json#/$defs/vvlId"
+            },
+            "values": {
+              "description": "Codes, in author order.",
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1
+              }
+            }
+          },
+          "required": [
+            "kind",
+            "file",
+            "name"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "title": "AddRelInput",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "rel"
+            },
+            "file": {
+              "type": "string",
+              "minLength": 1
+            },
+            "name": {
+              "$ref": "model.schema.v1.json#/$defs/name"
+            },
+            "id": {
+              "$ref": "model.schema.v1.json#/$defs/relationshipId"
+            },
+            "from": {
+              "$ref": "model.schema.v1.json#/$defs/objectId"
+            },
+            "to": {
+              "$ref": "model.schema.v1.json#/$defs/objectId"
+            },
+            "cardinality": {
+              "$ref": "model.schema.v1.json#/$defs/cardinality"
+            }
+          },
+          "required": [
+            "kind",
+            "file",
+            "name",
+            "from",
+            "to",
+            "cardinality"
+          ],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "physicalize": {
+      "title": "PhysicalizeInput",
+      "description": "stc physicalize <file|--registry> [--check]",
+      "type": "object",
+      "properties": {
+        "file": {
+          "type": "string",
+          "minLength": 1
+        },
+        "registry": {
+          "description": "true: find registry.json by walking up; a string: path to it.",
+          "type": [
+            "boolean",
+            "string"
+          ]
+        },
+        "check": {
+          "type": "boolean"
+        }
+      },
+      "required": [],
+      "additionalProperties": false,
+      "anyOf": [
+        {
+          "required": [
+            "file"
+          ]
+        },
+        {
+          "required": [
+            "registry"
+          ]
+        }
+      ]
+    },
+    "registryAdd": {
+      "title": "RegistryAddInput",
+      "description": "stc registry add",
+      "type": "object",
+      "properties": {
+        "registry": {
+          "description": "Path to registry.json; found by walking up when omitted.",
+          "type": "string",
+          "minLength": 1
+        },
+        "id": {
+          "$ref": "model.schema.v1.json#/$defs/modelId"
+        },
+        "path": {
+          "$ref": "registry.schema.v1.json#/$defs/relativePath"
+        },
+        "ontology": {
+          "$ref": "registry.schema.v1.json#/$defs/relativePath"
+        }
+      },
+      "required": [
+        "id",
+        "path"
+      ],
+      "additionalProperties": false
+    },
+    "registryLink": {
+      "title": "RegistryLinkInput",
+      "description": "stc registry link",
+      "type": "object",
+      "properties": {
+        "registry": {
+          "description": "Path to registry.json; found by walking up when omitted.",
+          "type": "string",
+          "minLength": 1
+        },
+        "id": {
+          "$ref": "model.schema.v1.json#/$defs/linkId"
+        },
+        "from": {
+          "$ref": "model.schema.v1.json#/$defs/qualifiedObjectRef"
+        },
+        "to": {
+          "$ref": "model.schema.v1.json#/$defs/qualifiedObjectRef"
+        },
+        "relationship": {
+          "$ref": "model.schema.v1.json#/$defs/name"
+        },
+        "cardinality": {
+          "$ref": "model.schema.v1.json#/$defs/cardinality"
+        },
+        "owner": {
+          "$ref": "model.schema.v1.json#/$defs/modelId"
+        },
+        "pattern": {
+          "enum": [
+            "bridge",
+            "fk"
+          ]
+        }
+      },
+      "required": [
+        "from",
+        "to",
+        "relationship",
+        "cardinality"
+      ],
+      "additionalProperties": false,
+      "dependentRequired": {
+        "owner": [
+          "pattern"
+        ],
+        "pattern": [
+          "owner"
+        ]
+      }
+    },
+    "registryList": {
+      "title": "RegistryListInput",
+      "description": "stc registry list",
+      "type": "object",
+      "properties": {
+        "registry": {
+          "description": "Path to registry.json; found by walking up when omitted.",
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "required": [],
+      "additionalProperties": false
+    },
+    "diff": {
+      "title": "DiffInput",
+      "description": "stc diff <a> <b>",
+      "type": "object",
+      "properties": {
+        "a": {
+          "type": "string",
+          "minLength": 1
+        },
+        "b": {
+          "type": "string",
+          "minLength": 1
+        },
+        "format": {
+          "description": "markdown and html arrive in P3b.",
+          "enum": [
+            "json"
+          ]
+        },
+        "includeLayout": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "a",
+        "b"
+      ],
+      "additionalProperties": false
+    },
+    "schema": {
+      "title": "SchemaInput",
+      "description": "stc schema <name>",
+      "type": "object",
+      "properties": {
+        "name": {
+          "enum": [
+            "model",
+            "registry",
+            "ontology",
+            "ops",
+            "cli-result",
+            "commands"
+          ]
+        }
+      },
+      "required": [
+        "name"
+      ],
+      "additionalProperties": false
+    }
+  }
+}

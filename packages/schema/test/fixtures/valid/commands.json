@@ -1,0 +1,13 @@
+{
+  "init": { "name": "Customer" },
+  "validate": { "registry": true, "strict": true },
+  "show": { "file": "customer/customer.model.json", "object": "obj_customer" },
+  "apply": { "dryRun": true, "file": "customer/customer.model.json", "ops": "ops.json" },
+  "add": { "cardinality": "M:N", "file": "customer/customer.model.json", "from": "obj_customer", "kind": "rel", "name": "lives at", "to": "obj_address" },
+  "physicalize": { "check": true, "file": "customer/customer.model.json" },
+  "registryAdd": { "id": "product", "path": "product/product.model.json" },
+  "registryLink": { "cardinality": "M:N", "from": "customer:obj_customer", "owner": "customer", "pattern": "bridge", "relationship": "holds", "to": "product:obj_account" },
+  "registryList": {},
+  "diff": { "a": "v1/customer.model.json", "b": "v2/customer.model.json", "format": "json" },
+  "schema": { "name": "model" }
+}

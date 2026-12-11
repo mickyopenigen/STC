@@ -1,0 +1,23 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.stc.invalid/ontology.schema.v1.json",
+  "title": "OntologyDoc",
+  "description": "STUB (P0): accepts an empty Noosphere file. Any section must be an empty array; the full shape lands in P2.",
+  "type": "object",
+  "properties": {
+    "$schema": {
+      "type": "string",
+      "pattern": "/ontology\\.schema\\.v1\\.json$"
+    },
+    "formatVersion": {
+      "$ref": "model.schema.v1.json#/$defs/formatVersion"
+    }
+  },
+  "required": [
+    "formatVersion"
+  ],
+  "additionalProperties": {
+    "type": "array",
+    "maxItems": 0
+  }
+}

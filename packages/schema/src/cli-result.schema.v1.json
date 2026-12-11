@@ -1,0 +1,96 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.stc.invalid/cli-result.schema.v1.json",
+  "title": "CliResult",
+  "description": "Envelope printed by every stc command with --json (and returned by MCP tools, byte-identical).",
+  "type": "object",
+  "properties": {
+    "ok": {
+      "type": "boolean"
+    },
+    "exitCode": {
+      "description": "0 ok, 1 validation failure, 2 usage error, 3 I/O error.",
+      "enum": [
+        0,
+        1,
+        2,
+        3
+      ]
+    },
+    "data": {
+      "description": "Command-specific payload.",
+      "type": "object",
+      "additionalProperties": true
+    },
+    "diagnostics": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/diagnostic"
+      }
+    },
+    "writes": {
+      "description": "Paths written, in write order.",
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    }
+  },
+  "required": [
+    "ok",
+    "exitCode",
+    "diagnostics",
+    "writes"
+  ],
+  "additionalProperties": false,
+  "$defs": {
+    "diagnostic": {
+      "title": "Diagnostic",
+      "type": "object",
+      "properties": {
+        "code": {
+          "description": "From the core error-code catalogue.",
+          "type": "string",
+          "pattern": "^[A-Z][A-Z0-9]*(_[A-Z0-9]+)*$"
+        },
+        "severity": {
+          "enum": [
+            "error",
+            "warning",
+            "info"
+          ]
+        },
+        "path": {
+          "description": "JSON pointer into the document ('' = root).",
+          "type": "string",
+          "pattern": "^(/.*)?$"
+        },
+        "objectId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "message": {
+          "type": "string"
+        },
+        "opIndex": {
+          "description": "apply only: index of the op in the batch.",
+          "type": "integer",
+          "minimum": 0
+        },
+        "file": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "code",
+        "severity",
+        "path",
+        "objectId",
+        "message"
+      ],
+      "additionalProperties": false
+    }
+  }
+}
