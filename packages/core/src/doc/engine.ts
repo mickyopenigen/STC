@@ -1,0 +1,96 @@
+import type { SchemaError } from '@stc/schema';
+import { parseJson } from '../json/parse.js';
+import { serialize } from '../json/serialize.js';
+import { diag, fromPointer, type Diagnostic } from '../validate/codes.js';
+import type { DocumentKind, OpContext, OpDef } from './kind.js';
+
+export type LoadResult<D> = { ok: true; doc: D } | { ok: false; errors: Diagnostic[] };
+export type ApplyResult<D, O> = { ok: true; doc: D; applied: O[]; inverse: O[] } | { ok: false; errors: Diagnostic[] };
+
+const VERSION = /^(\d+)\.\d+$/;
+
+/** text -> strict parse -> formatVersion gate -> schema. The doc is returned as parsed (not normalized). */
+export function load<D>(text: string, kind: DocumentKind<D, never>): LoadResult<D> {
+  const parsed = parseJson(text);
+  if (!parsed.ok) return parsed;
+  const v = parsed.value;
+  const fv = isRecord(v) ? v.formatVersion : undefined;
+  const major = typeof fv === 'string' ? VERSION.exec(fv)?.[1] : undefined;
+  if (major !== undefined && !kind.formatVersions.includes(major)) {
+    const supported = kind.formatVersions.map((m) => `${m}.x`).join(', ');
+    return {
+      ok: false,
+      errors: [diag('FORMAT_VERSION_UNSUPPORTED', '/formatVersion', null, `formatVersion ${fv} is not supported (reads ${supported}).`)],
+    };
+  }
+  const errors = kind.validateSchema(v);
+  return errors.length ? { ok: false, errors } : { ok: true, doc: v as D };
+}
+
+/** FMT_NOT_CANONICAL when `text` differs from the canonical serialization of its loaded `doc` (D57). */
+export function checkCanonical<D>(text: string, doc: D, kind: DocumentKind<D, never>): Diagnostic[] {
+  const canonical = serialize(doc, kind);
+  if (canonical === text) return [];
+  const a = text.split('\n');
+  const b = canonical.split('\n');
+  let line = 0;
+  while (a[line] === b[line]) line++;
+  return [diag('FMT_NOT_CANONICAL', '', null, `Not in canonical form from line ${line + 1}; re-serialize with stc to fix.`)];
+}
+
+/**
+ * All-or-nothing: per op resolve -> validate (errors carry opIndex) -> inverse -> apply -> normalize;
+ * then schema and `apply`-gated rules on the final state. `doc` is never mutated.
+ */
+export function applyOps<D, O extends { op: string }>(
+  doc: D,
+  ops: readonly O[],
+  kind: DocumentKind<D, O>,
+  ctx: OpContext = {},
+): ApplyResult<D, O> {
+  let cur = doc;
+  const applied: O[] = [];
+  const inverses: O[][] = [];
+  for (const [opIndex, raw] of ops.entries()) {
+    const def = (kind.ops as Readonly<Record<string, OpDef<D, O> | undefined>>)[raw.op];
+    // Batches are schema-validated before they reach the engine, so this is a programming error.
+    if (!def) throw new Error(`No op "${raw.op}" in the ${kind.kind} op family`);
+    const op = def.resolve ? def.resolve(cur, raw, ctx) : raw;
+    const errors = def.validate(cur, op, ctx).filter((d) => d.severity === 'error');
+    if (errors.length) return { ok: false, errors: errors.map((d) => ({ ...d, opIndex })) };
+    inverses.push(def.inverse(cur, op, ctx));
+    cur = kind.normalize(def.apply(cur, op, ctx));
+    applied.push(op);
+  }
+  // shortcut: final-state errors carry no opIndex; attributing them to the last touching op needs ops to report touched IDs (#9).
+  const errors = [
+    ...kind.validateSchema(cur),
+    ...kind.rules.filter((r) => r.gates.includes('apply')).flatMap((r) => r.check(cur, ctx)),
+  ].filter((d) => d.severity === 'error');
+  if (errors.length) return { ok: false, errors };
+  return { ok: true, doc: cur, applied, inverse: inverses.reverse().flat() };
+}
+
+/** Wraps an Ajv standalone validator: SCHEMA_INVALID per error, objectId = nearest enclosing `id`. */
+export function schemaDiagnostics(validate: { (v: unknown): boolean; errors?: SchemaError[] | null }, value: unknown): Diagnostic[] {
+  if (validate(value)) return [];
+  return (validate.errors ?? []).map((e) => {
+    const extra = e.keyword === 'additionalProperties' ? ` (${String(e.params.additionalProperty)})` : '';
+    return diag('SCHEMA_INVALID', e.instancePath, nearestId(value, e.instancePath), `${e.message ?? e.keyword}${extra}`);
+  });
+}
+
+function nearestId(root: unknown, pointer: string): string | null {
+  const idOf = (n: unknown): string | null => (isRecord(n) && typeof n.id === 'string' ? n.id : null);
+  let node = root;
+  let id = idOf(root);
+  for (const seg of fromPointer(pointer)) {
+    node = typeof node === 'object' && node !== null && Object.hasOwn(node, seg) ? (node as Record<string, unknown>)[seg] : undefined;
+    id = idOf(node) ?? id;
+  }
+  return id;
+}
+
+function isRecord(v: unknown): v is Record<string, unknown> {
+  return typeof v === 'object' && v !== null && !Array.isArray(v);
+}

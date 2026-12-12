@@ -1,0 +1,19 @@
+{
+  "$schema": "https://schemas.stc.invalid/model.schema.v1.json",
+  "formatVersion": "1.0",
+  "model": {
+    "id": "fixture",
+    "name": "Fixture"
+  },
+  "settings": {},
+  "model": {
+    "id": "fixture",
+    "name": "Fixture"
+  },
+  "imports": [],
+  "vvls": [],
+  "objects": [],
+  "relationships": [],
+  "physical": [],
+  "diagrams": []
+}
