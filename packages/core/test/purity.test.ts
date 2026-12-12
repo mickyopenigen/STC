@@ -19,7 +19,7 @@ describe('@stc/core dependencies', () => {
     expect(files).toContain('index.js');
     for (const f of files) {
       const code = readFileSync(new URL(f, dist), 'utf8');
-      const specifiers = [...code.matchAll(/(?:\bfrom|\bimport)\s*\(?\s*['"]([^'"]+)['"]/g)].map((m) => m[1]);
+      const specifiers = [...code.matchAll(/(?<![\w$.'"])(?:from|import)\s*\(?\s*['"]([^'"]+)['"]/g)].map((m) => m[1]);
       expect(specifiers.filter((s) => !s?.startsWith('./') && !s?.startsWith('../') && s !== '@stc/schema'), f).toEqual([]);
     }
   });

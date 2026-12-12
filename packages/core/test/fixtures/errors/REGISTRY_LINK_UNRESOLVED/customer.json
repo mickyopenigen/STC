@@ -1,0 +1,24 @@
+{
+  "$schema": "https://schemas.stc.invalid/model.schema.v1.json",
+  "formatVersion": "1.0",
+  "model": {
+    "id": "customer",
+    "name": "customer"
+  },
+  "settings": {},
+  "imports": [],
+  "vvls": [],
+  "objects": [
+    {
+      "attributes": [],
+      "id": "obj_customer",
+      "layers": [
+        "logical"
+      ],
+      "name": "obj_customer"
+    }
+  ],
+  "relationships": [],
+  "physical": [],
+  "diagrams": []
+}

@@ -1,0 +1,35 @@
+{
+  "$schema": "https://schemas.stc.invalid/model.schema.v1.json",
+  "formatVersion": "1.0",
+  "model": {
+    "id": "fixture",
+    "name": "fixture"
+  },
+  "settings": {},
+  "imports": [],
+  "vvls": [],
+  "objects": [
+    {
+      "attributes": [],
+      "id": "obj_customer",
+      "layers": [
+        "logical"
+      ],
+      "name": "obj_customer",
+      "realizes": [
+        "obj_party"
+      ]
+    },
+    {
+      "attributes": [],
+      "id": "obj_party",
+      "layers": [
+        "logical"
+      ],
+      "name": "obj_party"
+    }
+  ],
+  "relationships": [],
+  "physical": [],
+  "diagrams": []
+}

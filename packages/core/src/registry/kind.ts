@@ -1,8 +1,9 @@
 import { validateRegistry, type RegistryDoc } from '@stc/schema';
 import { schemaDiagnostics } from '../doc/engine.js';
 import type { DocumentKind } from '../doc/kind.js';
+import { registryRules } from './rules.js';
 
-// shortcut: no ops or rules yet; registry ops land in #9, registry rules in #10.
+// shortcut: no ops yet; registry ops land in #9.
 export const registryKind: DocumentKind<RegistryDoc, never> = {
   kind: 'registry',
   formatVersions: ['1'],
@@ -14,5 +15,5 @@ export const registryKind: DocumentKind<RegistryDoc, never> = {
   ],
   normalize: (doc) => doc,
   ops: {},
-  rules: [],
+  rules: registryRules,
 };

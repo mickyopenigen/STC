@@ -1,0 +1,31 @@
+{
+  "$schema": "https://schemas.stc.invalid/model.schema.v1.json",
+  "formatVersion": "1.0",
+  "model": {
+    "id": "customer",
+    "name": "customer"
+  },
+  "settings": {},
+  "imports": [],
+  "vvls": [],
+  "objects": [
+    {
+      "attributes": [
+        {
+          "id": "att_country",
+          "logicalType": "string",
+          "name": "att_country",
+          "vvlRef": "reference:vvl_country"
+        }
+      ],
+      "id": "obj_address",
+      "layers": [
+        "logical"
+      ],
+      "name": "obj_address"
+    }
+  ],
+  "relationships": [],
+  "physical": [],
+  "diagrams": []
+}

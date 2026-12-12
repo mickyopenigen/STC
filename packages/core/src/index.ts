@@ -1,4 +1,6 @@
 export * from './validate/codes.js';
+export * from './validate/validate.js';
+export * from './registry/view.js';
 export * from './json/parse.js';
 export * from './json/serialize.js';
 export * from './doc/kind.js';

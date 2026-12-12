@@ -1,0 +1,58 @@
+{
+  "$schema": "https://schemas.stc.invalid/model.schema.v1.json",
+  "formatVersion": "1.0",
+  "model": {
+    "id": "fixture",
+    "name": "fixture"
+  },
+  "settings": {},
+  "imports": [],
+  "vvls": [
+    {
+      "id": "vvl_status",
+      "name": "vvl_status",
+      "values": [
+        {
+          "code": "ACTIVE"
+        },
+        {
+          "code": "CLOSED"
+        }
+      ]
+    }
+  ],
+  "objects": [
+    {
+      "attributes": [
+        {
+          "id": "att_status",
+          "logicalType": "string",
+          "name": "att_status",
+          "vvlRef": "vvl_status"
+        },
+        {
+          "applicableWhen": {
+            "left": {
+              "attr": "att_status"
+            },
+            "op": "eq",
+            "right": {
+              "value": "GONE"
+            }
+          },
+          "id": "att_closed_reason",
+          "logicalType": "string",
+          "name": "att_closed_reason"
+        }
+      ],
+      "id": "obj_customer",
+      "layers": [
+        "logical"
+      ],
+      "name": "obj_customer"
+    }
+  ],
+  "relationships": [],
+  "physical": [],
+  "diagrams": []
+}

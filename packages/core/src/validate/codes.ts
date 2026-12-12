@@ -22,6 +22,53 @@ export const CODES = {
     description: 'formatVersion has a major version this engine cannot read (D56).',
   },
   SCHEMA_INVALID: { severity: 'error', gates: ALL, description: 'The document does not match its JSON Schema.' },
+  ID_FORMAT: { severity: 'error', gates: ALL, description: 'An ID or reference is not <prefix>_<slug> (or <modelId>:<prefix>_<slug>).' },
+  ID_DUPLICATE: { severity: 'error', gates: ALL, description: 'The same ID is used twice in one document.' },
+  REF_DANGLING: {
+    severity: 'error',
+    gates: ALL,
+    description: 'A local reference (attribute, diagram node, VVL parent code) points at nothing.',
+  },
+  REF_CROSS_UNRESOLVED: {
+    severity: 'error',
+    gates: ALL,
+    description: 'A <modelId>:<id> reference names a model or ID the registry does not have.',
+  },
+  REF_CROSS_NOT_IMPORTED: {
+    severity: 'error',
+    gates: ALL,
+    description: 'A cross-model VVL reference is not listed in the model imports.',
+  },
+  REF_CROSS_UNCHECKED: {
+    severity: 'warning',
+    gates: ALL,
+    description: 'A cross-model reference could not be checked because no registry was given.',
+  },
+  VVL_UNKNOWN: { severity: 'error', gates: ALL, description: 'A vvlRef names a VVL that does not exist.' },
+  VVL_CODE_DUPLICATE: { severity: 'error', gates: ALL, description: 'A VVL lists the same value code twice.' },
+  VVL_CODE_UNKNOWN: {
+    severity: 'error',
+    gates: ALL,
+    description: 'An Expr compares a VVL-backed attribute with a code that is not in the VVL.',
+  },
+  REL_ENDPOINT_MISSING: { severity: 'error', gates: ALL, description: 'A relationship from/to names an object that does not exist.' },
+  REALIZES_TARGET_MISSING: { severity: 'error', gates: ALL, description: 'An object realizes an object that does not exist.' },
+  REALIZES_LAYER_INVALID: {
+    severity: 'error',
+    gates: ALL,
+    description: 'realizes must link a logical object to a conceptual object (D3a).',
+  },
+  LAYER_PHYSICAL_IN_OBJECTS: {
+    severity: 'error',
+    gates: ALL,
+    description: 'objects[].layers contains physical; physical exists only in the generated physical section (D46).',
+  },
+  REGISTRY_MODEL_MISSING: { severity: 'error', gates: ALL, description: 'A registry link names a model that is not registered.' },
+  REGISTRY_LINK_UNRESOLVED: {
+    severity: 'error',
+    gates: ALL,
+    description: 'A registry link endpoint names an object its model does not have.',
+  },
   FMT_NOT_CANONICAL: {
     severity: 'warning',
     gates: ['validate'],

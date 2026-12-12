@@ -1,15 +1,33 @@
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import type { ModelDoc } from '@stc/schema';
 import { describe, expect, it } from 'vitest';
-import { CODES, checkCanonical, load, modelKind, type Diagnostic } from '../src/index.js';
+import { CODES, createRegistryView, load, modelKind, registryKind, validateText, type Diagnostic, type RegistryView } from '../src/index.js';
 
-// One failing fixture per catalogue code: fixtures/errors/<CODE>/{input.json, expected.json}.
+// One failing fixture per catalogue code: fixtures/errors/<CODE>/{input.json, expected.json}. A registry-kind input
+// is detected by its $schema; a model input gets a registry when the fixture has registry.json. Registry model
+// paths resolve against the fixture directory, and only files that exist are loaded.
 const dir = new URL('./fixtures/errors/', import.meta.url);
 const codes = Object.keys(CODES);
 
-// shortcut: runs load + canonical check only; #10 swaps this for validateText once the rules exist.
-function diagnose(text: string): Diagnostic[] {
-  const r = load(text, modelKind);
-  return r.ok ? checkCanonical(text, r.doc, modelKind) : r.errors;
+function viewFrom(text: string, at: URL): RegistryView {
+  const reg = load(text, registryKind);
+  if (!reg.ok) throw new Error(`fixture registry does not load: ${JSON.stringify(reg.errors)}`);
+  const models = new Map<string, ModelDoc>();
+  for (const m of reg.doc.models) {
+    const file = new URL(m.path, at);
+    if (!existsSync(file)) continue;
+    const r = load(readFileSync(file, 'utf8'), modelKind);
+    if (r.ok) models.set(m.id, r.doc);
+  }
+  return createRegistryView(reg.doc, models);
+}
+
+function diagnose(at: URL): Diagnostic[] {
+  const input = readFileSync(new URL('input.json', at), 'utf8');
+  const kind = /registry\.schema\.v1\.json/.test(input) ? 'registry' : 'model';
+  const regFile = new URL('registry.json', at);
+  const regText = kind === 'registry' ? input : existsSync(regFile) ? readFileSync(regFile, 'utf8') : undefined;
+  return validateText(kind, input, { gate: 'validate', registry: regText === undefined ? undefined : viewFrom(regText, at) });
 }
 
 describe('error-code catalogue', () => {
@@ -20,10 +38,34 @@ describe('error-code catalogue', () => {
   it.each(codes)('%s fixture produces exactly that code', (code) => {
     const at = new URL(`${code}/`, dir);
     expect(existsSync(new URL('input.json', at))).toBe(true);
-    const got = diagnose(readFileSync(new URL('input.json', at), 'utf8'));
+    const got = diagnose(at);
     expect(got.map(({ code, path, objectId }) => ({ code, path, objectId }))).toEqual(
       JSON.parse(readFileSync(new URL('expected.json', at), 'utf8')),
     );
     for (const d of got) expect(d.severity).toBe(CODES[d.code].severity);
+  });
+});
+
+describe('validateText', () => {
+  const docs = new URL('./fixtures/docs/', import.meta.url);
+  const sample = readFileSync(new URL('model.json', docs), 'utf8');
+
+  it('reports no errors on the sample model, only unchecked cross-model warnings', () => {
+    const got = validateText('model', sample, { gate: 'apply' });
+    expect(new Set(got.map((d) => d.code))).toEqual(new Set(['REF_CROSS_UNCHECKED']));
+  });
+
+  it('skips FMT_NOT_CANONICAL outside the validate gate', () => {
+    const text = readFileSync(new URL('FMT_NOT_CANONICAL/input.json', dir), 'utf8');
+    expect(validateText('model', text, { gate: 'validate' }).map((d) => d.code)).toEqual(['FMT_NOT_CANONICAL']);
+    expect(validateText('model', text, { gate: 'check' })).toEqual([]);
+  });
+
+  it('checks attribute refs inside Expr trees', () => {
+    const text = sample.replace('"attr": "att_closed_date"', '"attr": "att_gone"');
+    const got = validateText('model', text, { gate: 'apply' }).filter((d) => d.severity === 'error');
+    expect(got.map(({ code, path }) => ({ code, path }))).toEqual([
+      { code: 'REF_DANGLING', path: '/objects/1/rules/0/expr/args/0/arg/attr' },
+    ]);
   });
 });

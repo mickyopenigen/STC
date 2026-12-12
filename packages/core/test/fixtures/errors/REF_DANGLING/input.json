@@ -1,0 +1,27 @@
+{
+  "$schema": "https://schemas.stc.invalid/model.schema.v1.json",
+  "formatVersion": "1.0",
+  "model": {
+    "id": "fixture",
+    "name": "fixture"
+  },
+  "settings": {},
+  "imports": [],
+  "vvls": [],
+  "objects": [],
+  "relationships": [],
+  "physical": [],
+  "diagrams": [
+    {
+      "id": "dgm_main",
+      "name": "Main",
+      "nodes": [
+        {
+          "ref": "obj_missing",
+          "x": 0,
+          "y": 0
+        }
+      ]
+    }
+  ]
+}
