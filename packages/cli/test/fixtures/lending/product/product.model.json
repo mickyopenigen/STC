@@ -1,0 +1,31 @@
+{
+  "$schema": "https://schemas.stc.invalid/model.schema.v1.json",
+  "formatVersion": "1.0",
+  "model": {
+    "id": "product",
+    "name": "Product"
+  },
+  "settings": {},
+  "imports": [],
+  "vvls": [],
+  "objects": [
+    {
+      "attributes": [
+        {
+          "id": "att_account_id",
+          "keyRole": "primary",
+          "logicalType": "bigint",
+          "name": "Account id"
+        }
+      ],
+      "id": "obj_account",
+      "layers": [
+        "logical"
+      ],
+      "name": "Account"
+    }
+  ],
+  "relationships": [],
+  "physical": [],
+  "diagrams": []
+}

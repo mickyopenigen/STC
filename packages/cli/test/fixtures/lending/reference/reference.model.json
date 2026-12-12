@@ -1,0 +1,28 @@
+{
+  "$schema": "https://schemas.stc.invalid/model.schema.v1.json",
+  "formatVersion": "1.0",
+  "model": {
+    "id": "reference",
+    "name": "Reference"
+  },
+  "settings": {},
+  "imports": [],
+  "vvls": [
+    {
+      "id": "vvl_currency",
+      "name": "Currency",
+      "values": [
+        {
+          "code": "EUR"
+        },
+        {
+          "code": "GBP"
+        }
+      ]
+    }
+  ],
+  "objects": [],
+  "relationships": [],
+  "physical": [],
+  "diagrams": []
+}
