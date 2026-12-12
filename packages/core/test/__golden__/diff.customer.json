@@ -1,0 +1,170 @@
+[
+  {
+    "kind": "changed",
+    "section": "meta",
+    "entity": "model",
+    "id": "customer",
+    "fields": [
+      {
+        "path": "/model/description",
+        "before": "Fictional retail-lending customer domain.",
+        "after": "Fictional retail-lending customer domain, v2."
+      }
+    ]
+  },
+  {
+    "kind": "changed",
+    "section": "settings",
+    "entity": "model",
+    "id": "customer",
+    "fields": [
+      {
+        "path": "/settings/namingStandard/maxLength",
+        "before": 64,
+        "after": 128
+      }
+    ]
+  },
+  {
+    "kind": "added",
+    "section": "vvls",
+    "entity": "vvl",
+    "id": "vvl_branch_type"
+  },
+  {
+    "kind": "added",
+    "section": "vvls",
+    "entity": "vvlValue",
+    "id": "RETAIL",
+    "parentId": "vvl_branch_type"
+  },
+  {
+    "kind": "added",
+    "section": "vvls",
+    "entity": "vvlValue",
+    "id": "DORMANT",
+    "parentId": "vvl_customer_status"
+  },
+  {
+    "kind": "changed",
+    "section": "vvls",
+    "entity": "vvlValue",
+    "id": "PROSPECT",
+    "parentId": "vvl_customer_status",
+    "fields": [
+      {
+        "path": "/effectiveTo",
+        "after": "2026-06-01"
+      },
+      {
+        "path": "/status",
+        "after": "deprecated"
+      }
+    ]
+  },
+  {
+    "kind": "changed",
+    "section": "objects",
+    "entity": "object",
+    "id": "obj_address",
+    "fields": [
+      {
+        "path": "/name",
+        "before": "Address",
+        "after": "Postal address"
+      }
+    ]
+  },
+  {
+    "kind": "added",
+    "section": "objects",
+    "entity": "object",
+    "id": "obj_branch"
+  },
+  {
+    "kind": "reordered",
+    "section": "objects",
+    "entity": "object",
+    "id": "obj_customer",
+    "fields": [
+      {
+        "path": "/attributes",
+        "before": [
+          "att_customer_id",
+          "att_status",
+          "att_birth_date",
+          "att_closed_date",
+          "att_credit_limit"
+        ],
+        "after": [
+          "att_customer_id",
+          "att_birth_date",
+          "att_status",
+          "att_closed_date",
+          "att_credit_limit"
+        ]
+      }
+    ]
+  },
+  {
+    "kind": "added",
+    "section": "objects",
+    "entity": "attribute",
+    "id": "att_branch_code",
+    "parentId": "obj_branch"
+  },
+  {
+    "kind": "moved",
+    "section": "objects",
+    "entity": "attribute",
+    "id": "att_country",
+    "parentId": "obj_customer",
+    "fields": [
+      {
+        "path": "parentId",
+        "before": "obj_address",
+        "after": "obj_customer"
+      }
+    ]
+  },
+  {
+    "kind": "changed",
+    "section": "objects",
+    "entity": "attribute",
+    "id": "att_credit_limit",
+    "parentId": "obj_customer",
+    "fields": [
+      {
+        "path": "/precision",
+        "before": 18,
+        "after": 20
+      }
+    ]
+  },
+  {
+    "kind": "changed",
+    "section": "objects",
+    "entity": "attribute",
+    "id": "att_customer_id",
+    "parentId": "obj_customer",
+    "fields": [
+      {
+        "path": "/businessName",
+        "before": "Customer number"
+      }
+    ]
+  },
+  {
+    "kind": "changed",
+    "section": "relationships",
+    "entity": "relationship",
+    "id": "rel_customer_address",
+    "fields": [
+      {
+        "path": "/name",
+        "before": "lives at",
+        "after": "resides at"
+      }
+    ]
+  }
+]
