@@ -1,0 +1,357 @@
+{
+  "$schema": "https://schemas.stc.invalid/model.schema.v1.json",
+  "formatVersion": "1.0",
+  "model": {
+    "description": "Fictional retail-lending customer domain, v2.",
+    "id": "customer",
+    "name": "Customer"
+  },
+  "settings": {
+    "auditColumns": [
+      {
+        "logicalType": "timestamp_tz",
+        "name": "load_ts"
+      }
+    ],
+    "layout": {
+      "grid": 20
+    },
+    "namingStandard": {
+      "abbreviations": [
+        {
+          "abbreviation": "cust",
+          "word": "customer"
+        }
+      ],
+      "case": "snake",
+      "maxLength": 128,
+      "reservedWords": [
+        "order"
+      ],
+      "tablePrefix": "",
+      "tableSuffix": ""
+    },
+    "scd2": {
+      "isCurrent": "is_current",
+      "validFrom": "valid_from",
+      "validTo": "valid_to"
+    },
+    "surrogateKey": {
+      "strategy": "identity"
+    },
+    "targets": [
+      "databricks"
+    ],
+    "typeMapping": {
+      "databricks": {
+        "decimal": "DECIMAL",
+        "string": "STRING"
+      }
+    }
+  },
+  "imports": [
+    {
+      "model": "reference",
+      "vvls": [
+        "vvl_country"
+      ]
+    }
+  ],
+  "vvls": [
+    {
+      "id": "vvl_branch_type",
+      "name": "Branch type",
+      "values": [
+        {
+          "code": "RETAIL",
+          "label": "Retail"
+        }
+      ]
+    },
+    {
+      "id": "vvl_customer_status",
+      "name": "Customer status",
+      "values": [
+        {
+          "code": "PROSPECT",
+          "effectiveTo": "2026-06-01",
+          "label": "Prospect",
+          "status": "deprecated",
+          "weight": 1
+        },
+        {
+          "code": "ACTIVE",
+          "label": "Active",
+          "weight": 8
+        },
+        {
+          "code": "CLOSED",
+          "effectiveTo": "2026-01-01",
+          "label": "Closed",
+          "status": "deprecated"
+        },
+        {
+          "code": "DORMANT",
+          "label": "Dormant"
+        }
+      ]
+    }
+  ],
+  "objects": [
+    {
+      "attributes": [
+        {
+          "id": "att_address_id",
+          "keyRole": "primary",
+          "logicalType": "uuid",
+          "name": "Address id",
+          "nullable": false
+        }
+      ],
+      "id": "obj_address",
+      "layers": [
+        "logical"
+      ],
+      "name": "Postal address"
+    },
+    {
+      "attributes": [
+        {
+          "id": "att_branch_code",
+          "length": 6,
+          "logicalType": "string",
+          "name": "Branch code"
+        }
+      ],
+      "id": "obj_branch",
+      "layers": [
+        "logical"
+      ],
+      "name": "Branch"
+    },
+    {
+      "attributes": [
+        {
+          "id": "att_customer_id",
+          "keyRole": "primary",
+          "logicalType": "bigint",
+          "name": "Customer id",
+          "nullable": false,
+          "unique": true
+        },
+        {
+          "distribution": {
+            "dateRange": {
+              "from": "1940-01-01",
+              "to": "2008-12-31"
+            }
+          },
+          "id": "att_birth_date",
+          "logicalType": "date",
+          "name": "Birth date"
+        },
+        {
+          "id": "att_status",
+          "logicalType": "string",
+          "name": "Status",
+          "vvlRef": "vvl_customer_status"
+        },
+        {
+          "applicableWhen": {
+            "left": {
+              "attr": "att_status"
+            },
+            "op": "eq",
+            "right": {
+              "value": "CLOSED"
+            }
+          },
+          "id": "att_closed_date",
+          "logicalType": "date",
+          "name": "Closed date"
+        },
+        {
+          "id": "att_credit_limit",
+          "logicalType": "decimal",
+          "min": 0,
+          "name": "Credit limit",
+          "precision": 20,
+          "scale": 2
+        },
+        {
+          "id": "att_country",
+          "length": 2,
+          "logicalType": "string",
+          "name": "Country",
+          "vvlRef": "reference:vvl_country"
+        }
+      ],
+      "businessKey": [
+        "att_customer_id"
+      ],
+      "grain": "One row per customer per version.",
+      "id": "obj_customer",
+      "layers": [
+        "conceptual",
+        "logical"
+      ],
+      "name": "Customer",
+      "physicalization": {
+        "params": {
+          "columns": [
+            {
+              "attr": "att_customer_id",
+              "physicalName": "cust_no"
+            }
+          ],
+          "partitionBy": [
+            "att_status"
+          ]
+        },
+        "pattern": "scd2"
+      },
+      "rules": [
+        {
+          "expr": {
+            "args": [
+              {
+                "arg": {
+                  "attr": "att_closed_date"
+                },
+                "op": "isNull"
+              },
+              {
+                "left": {
+                  "attr": "att_status"
+                },
+                "op": "in",
+                "values": [
+                  "CLOSED"
+                ]
+              }
+            ],
+            "op": "or"
+          },
+          "name": "Closed customers have a closed date"
+        }
+      ],
+      "temporalPattern": "scd2"
+    }
+  ],
+  "relationships": [
+    {
+      "cardinality": "M:N",
+      "from": "obj_customer",
+      "id": "rel_customer_address",
+      "name": "resides at",
+      "physicalization": {
+        "params": {
+          "fkColumns": [
+            {
+              "attr": "att_customer_id",
+              "end": "from",
+              "name": "cust_no"
+            }
+          ]
+        },
+        "pattern": "bridge"
+      },
+      "to": "obj_address"
+    }
+  ],
+  "physical": [
+    {
+      "columns": [
+        {
+          "id": "col_address__address_id",
+          "name": "address_id",
+          "nullable": false,
+          "physicalType": "STRING",
+          "realizes": "att_address_id"
+        },
+        {
+          "id": "col_address__country",
+          "name": "country",
+          "nullable": true,
+          "physicalType": "STRING",
+          "realizes": "att_country"
+        }
+      ],
+      "generatedBy": {
+        "engineVersion": "0.0.0",
+        "pattern": "1:1"
+      },
+      "id": "tbl_address",
+      "name": "address",
+      "primaryKey": [
+        "col_address__address_id"
+      ],
+      "realizes": [
+        "obj_address"
+      ]
+    },
+    {
+      "columns": [
+        {
+          "id": "col_customer_address__cust_no",
+          "name": "cust_no",
+          "nullable": false,
+          "physicalType": "BIGINT",
+          "role": "foreignKey"
+        }
+      ],
+      "foreignKeys": [
+        {
+          "columns": [
+            "col_customer_address__cust_no"
+          ],
+          "realizes": "rel_customer_address",
+          "references": {
+            "columns": [
+              "col_customer__customer_id"
+            ],
+            "table": "tbl_customer"
+          }
+        }
+      ],
+      "generatedBy": {
+        "engineVersion": "0.0.0",
+        "pattern": "bridge"
+      },
+      "id": "tbl_customer_address",
+      "name": "customer_address",
+      "realizes": [
+        "rel_customer_address"
+      ],
+      "tableProperties": [
+        {
+          "key": "delta.enableChangeDataFeed",
+          "value": "true"
+        }
+      ]
+    }
+  ],
+  "diagrams": [
+    {
+      "id": "dgm_main",
+      "name": "Main",
+      "nodes": [
+        {
+          "ref": "obj_branch",
+          "x": 400,
+          "y": 200
+        },
+        {
+          "ref": "obj_customer",
+          "x": 40,
+          "y": 0
+        },
+        {
+          "ref": "product:obj_account",
+          "x": 240,
+          "y": 0
+        }
+      ]
+    }
+  ]
+}

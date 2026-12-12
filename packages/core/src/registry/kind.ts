@@ -1,10 +1,10 @@
-import { validateRegistry, type RegistryDoc } from '@stc/schema';
+import { validateRegistry, type RegistryDoc, type RegistryOp } from '@stc/schema';
 import { schemaDiagnostics } from '../doc/engine.js';
 import type { DocumentKind } from '../doc/kind.js';
 import { registryRules } from './rules.js';
+import { registryOps } from './ops.js';
 
-// shortcut: no ops yet; registry ops land in #9.
-export const registryKind: DocumentKind<RegistryDoc, never> = {
+export const registryKind: DocumentKind<RegistryDoc, RegistryOp> = {
   kind: 'registry',
   formatVersions: ['1'],
   validateSchema: (v) => schemaDiagnostics(validateRegistry, v),
@@ -14,6 +14,6 @@ export const registryKind: DocumentKind<RegistryDoc, never> = {
     { pointer: '/links', idKey: 'id', order: 'byId' },
   ],
   normalize: (doc) => doc,
-  ops: {},
+  ops: registryOps,
   rules: registryRules,
 };

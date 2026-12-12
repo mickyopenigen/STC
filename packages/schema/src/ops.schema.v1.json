@@ -434,6 +434,24 @@
       ],
       "additionalProperties": false
     },
+    "removeVvlOp": {
+      "title": "RemoveVvlOp",
+      "type": "object",
+      "description": "Rejected while the VVL is referenced. Inverse of addVvl.",
+      "properties": {
+        "op": {
+          "const": "removeVvl"
+        },
+        "id": {
+          "$ref": "model.schema.v1.json#/$defs/vvlId"
+        }
+      },
+      "required": [
+        "op",
+        "id"
+      ],
+      "additionalProperties": false
+    },
     "addVvlValueOp": {
       "title": "AddVvlValueOp",
       "type": "object",
@@ -562,6 +580,29 @@
         },
         "effectiveTo": {
           "$ref": "model.schema.v1.json#/$defs/isoDate"
+        }
+      },
+      "required": [
+        "op",
+        "vvlId",
+        "code"
+      ],
+      "additionalProperties": false
+    },
+    "removeVvlValueOp": {
+      "title": "RemoveVvlValueOp",
+      "type": "object",
+      "description": "Inverse of addVvlValue; prefer deprecateVvlValue for values already in use.",
+      "properties": {
+        "op": {
+          "const": "removeVvlValue"
+        },
+        "vvlId": {
+          "$ref": "model.schema.v1.json#/$defs/vvlId"
+        },
+        "code": {
+          "type": "string",
+          "minLength": 1
         }
       },
       "required": [
@@ -785,6 +826,24 @@
       ],
       "additionalProperties": false
     },
+    "removeModelOp": {
+      "title": "RemoveModelOp",
+      "type": "object",
+      "description": "Rejected while a link references the model. Inverse of addModel.",
+      "properties": {
+        "op": {
+          "const": "removeModel"
+        },
+        "id": {
+          "$ref": "model.schema.v1.json#/$defs/modelId"
+        }
+      },
+      "required": [
+        "op",
+        "id"
+      ],
+      "additionalProperties": false
+    },
     "addLinkOp": {
       "title": "AddLinkOp",
       "type": "object",
@@ -885,6 +944,9 @@
           "$ref": "#/$defs/updateVvlOp"
         },
         {
+          "$ref": "#/$defs/removeVvlOp"
+        },
+        {
           "$ref": "#/$defs/addVvlValueOp"
         },
         {
@@ -895,6 +957,9 @@
         },
         {
           "$ref": "#/$defs/deprecateVvlValueOp"
+        },
+        {
+          "$ref": "#/$defs/removeVvlValueOp"
         },
         {
           "$ref": "#/$defs/assignVvlOp"
@@ -928,6 +993,9 @@
       "oneOf": [
         {
           "$ref": "#/$defs/addModelOp"
+        },
+        {
+          "$ref": "#/$defs/removeModelOp"
         },
         {
           "$ref": "#/$defs/addLinkOp"

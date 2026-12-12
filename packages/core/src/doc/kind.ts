@@ -17,7 +17,8 @@ export interface OpContext {
   registry?: RegistryView;
 }
 
-export interface OpDef<D, O> {
+/** O: the op this def handles; All: the family's op union (an inverse may use any op in it). */
+export interface OpDef<D, O, All = O> {
   op: O extends { op: infer K } ? K : never;
   /** Assign IDs (slug + numeric suffix). */
   resolve?(doc: D, op: O, ctx: OpContext): O;
@@ -25,10 +26,10 @@ export interface OpDef<D, O> {
   /** Pure; must not mutate `doc`; may assume validate passed. */
   apply(doc: D, op: O, ctx: OpContext): D;
   /** Exact inverse computed from the pre-state. */
-  inverse(before: D, op: O, ctx: OpContext): O[];
+  inverse(before: D, op: O, ctx: OpContext): All[];
 }
 
-export type OpFamily<D, O extends { op: string }> = { readonly [K in O['op']]: OpDef<D, Extract<O, { op: K }>> };
+export type OpFamily<D, O extends { op: string }> = { readonly [K in O['op']]: OpDef<D, Extract<O, { op: K }>, O> };
 
 export interface Rule<D> {
   readonly gates: readonly Gate[];

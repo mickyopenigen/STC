@@ -1,12 +1,12 @@
-import { validateModel, type ModelDoc } from '@stc/schema';
+import { validateModel, type ModelDoc, type ModelOp } from '@stc/schema';
 import { schemaDiagnostics } from '../doc/engine.js';
 import type { DocumentKind } from '../doc/kind.js';
 import { modelRules } from './rules.js';
+import { modelOps } from './ops/index.js';
 
 const DEFAULT_GRID = 20;
 
-// shortcut: no ops yet; the op family lands in #9.
-export const modelKind: DocumentKind<ModelDoc, never> = {
+export const modelKind: DocumentKind<ModelDoc, ModelOp> = {
   kind: 'model',
   formatVersions: ['1'],
   validateSchema: (v) => schemaDiagnostics(validateModel, v),
@@ -33,6 +33,6 @@ export const modelKind: DocumentKind<ModelDoc, never> = {
       diagrams: doc.diagrams.map((d) => ({ ...d, nodes: d.nodes.map((n) => ({ ...n, x: snap(n.x), y: snap(n.y) })) })),
     };
   },
-  ops: {},
+  ops: modelOps,
   rules: modelRules,
 };

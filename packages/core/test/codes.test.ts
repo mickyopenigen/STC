@@ -1,7 +1,7 @@
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import type { ModelDoc } from '@stc/schema';
 import { describe, expect, it } from 'vitest';
-import { CODES, createRegistryView, load, modelKind, registryKind, validateText, type Diagnostic, type RegistryView } from '../src/index.js';
+import { CODES, applyOps, createRegistryView, load, modelKind, registryKind, validateText, type Diagnostic, type RegistryView } from '../src/index.js';
 
 // One failing fixture per catalogue code: fixtures/errors/<CODE>/{input.json, expected.json}. A registry-kind input
 // is detected by its $schema; a model input gets a registry when the fixture has registry.json. Registry model
@@ -22,8 +22,16 @@ function viewFrom(text: string, at: URL): RegistryView {
   return createRegistryView(reg.doc, models);
 }
 
+// Op codes: a fixture with ops.json applies that batch to input.json instead.
 function diagnose(at: URL): Diagnostic[] {
   const input = readFileSync(new URL('input.json', at), 'utf8');
+  const ops = new URL('ops.json', at);
+  if (existsSync(ops)) {
+    const r = load(input, modelKind);
+    if (!r.ok) return r.errors;
+    const applied = applyOps(r.doc, JSON.parse(readFileSync(ops, 'utf8')), modelKind);
+    return applied.ok ? [] : applied.errors;
+  }
   const kind = /registry\.schema\.v1\.json/.test(input) ? 'registry' : 'model';
   const regFile = new URL('registry.json', at);
   const regText = kind === 'registry' ? input : existsSync(regFile) ? readFileSync(regFile, 'utf8') : undefined;
