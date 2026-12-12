@@ -1,0 +1,41 @@
+{
+  "$schema": "https://schemas.stc.invalid/model.schema.v1.json",
+  "formatVersion": "1.0",
+  "model": {
+    "id": "customer",
+    "name": "customer"
+  },
+  "settings": {},
+  "imports": [],
+  "vvls": [],
+  "objects": [
+    {
+      "attributes": [],
+      "id": "obj_customer",
+      "layers": [
+        "logical"
+      ],
+      "name": "obj_customer"
+    }
+  ],
+  "relationships": [],
+  "physical": [],
+  "diagrams": [
+    {
+      "id": "dgm_main",
+      "name": "Main",
+      "nodes": [
+        {
+          "ref": "obj_customer",
+          "x": 0,
+          "y": 0
+        },
+        {
+          "ref": "product:obj_missing",
+          "x": 0,
+          "y": 0
+        }
+      ]
+    }
+  ]
+}

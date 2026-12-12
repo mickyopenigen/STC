@@ -1,0 +1,164 @@
+import type { Attribute, Expr, ModelDoc, ModelObject, Operand, Vvl } from '@stc/schema';
+import type { OpContext, Rule } from '../doc/kind.js';
+import { parseRef } from '../ids/refs.js';
+import { diag, type Diagnostic, type ErrorCode } from '../validate/codes.js';
+
+/** Structural rules: unique IDs, local and cross-model refs, VVL codes, realizes layers, Expr refs. */
+export const modelRules: readonly Rule<ModelDoc>[] = [{ gates: ['apply', 'validate', 'check'], check: checkModel }];
+
+function checkModel(doc: ModelDoc, ctx: OpContext): Diagnostic[] {
+  const out: Diagnostic[] = [];
+  const self = doc.model.id;
+  const objects = new Map(doc.objects.map((o) => [o.id, o]));
+  const attrs = new Map(doc.objects.flatMap((o) => o.attributes.map((a) => [a.id, a] as const)));
+  const vvls = new Map(doc.vvls.map((v) => [v.id, v]));
+
+  // Attribute IDs are model-wide: Expr, businessKey and params refer to them without the object.
+  const ids: [string, string][] = [
+    ...doc.vvls.map((v, i): [string, string] => [v.id, `/vvls/${i}/id`]),
+    ...doc.objects.flatMap((o, i): [string, string][] => [
+      [o.id, `/objects/${i}/id`],
+      ...o.attributes.map((a, j): [string, string] => [a.id, `/objects/${i}/attributes/${j}/id`]),
+    ]),
+    ...doc.relationships.map((r, i): [string, string] => [r.id, `/relationships/${i}/id`]),
+    ...doc.physical.flatMap((t, i): [string, string][] => [
+      [t.id, `/physical/${i}/id`],
+      ...(t.columns ?? []).map((c, j): [string, string] => [c.id, `/physical/${i}/columns/${j}/id`]),
+    ]),
+    ...doc.diagrams.map((d, i): [string, string] => [d.id, `/diagrams/${i}/id`]),
+  ];
+  const seen = new Set<string>();
+  for (const [id, path] of ids) {
+    if (seen.has(id)) out.push(diag('ID_DUPLICATE', path, id, `ID ${id} is used more than once.`));
+    seen.add(id);
+  }
+
+  /** Local refs look in `local`; `<modelId>:<id>` refs go through the registry. Returns the entity or undefined. */
+  function ref<T>(r: string, path: string, objectId: string | null, local: ReadonlyMap<string, T>, missing: ErrorCode): T | undefined {
+    const { modelId, id } = parseRef(r);
+    if (modelId === null) {
+      const e = local.get(id);
+      if (e === undefined) out.push(diag(missing, path, objectId, `${r} does not exist in model ${self}.`));
+      return e;
+    }
+    if (!ctx.registry) {
+      out.push(diag('REF_CROSS_UNCHECKED', path, objectId, `${r} was not checked: no registry was given.`));
+      return undefined;
+    }
+    const res = ctx.registry.resolve(r, self);
+    if (res.ok) return res.entity as T;
+    if (res.reason === 'not-imported') {
+      out.push(diag('REF_CROSS_NOT_IMPORTED', path, objectId, `${r} is used but not listed in imports.`));
+    } else {
+      const what = res.reason === 'model-missing' ? `model ${modelId} is not in the registry` : `model ${modelId} has no ${id}`;
+      out.push(diag('REF_CROSS_UNRESOLVED', path, objectId, `${r} does not resolve: ${what}.`));
+    }
+    return undefined;
+  }
+
+  /** Quiet VVL lookup for code checks; the vvlRef itself is reported where it is declared. */
+  function vvlOf(a: Attribute | undefined): Vvl | undefined {
+    if (a?.vvlRef === undefined) return undefined;
+    const { modelId, id } = parseRef(a.vvlRef);
+    if (modelId === null) return vvls.get(id);
+    const res = ctx.registry?.resolve(a.vvlRef, self);
+    return res?.ok ? (res.entity as Vvl) : undefined;
+  }
+
+  function codes(a: Attribute | undefined, values: readonly unknown[], path: (k: number) => string, objectId: string): void {
+    const v = vvlOf(a);
+    if (!v) return;
+    values.forEach((value, k) => {
+      if (!v.values.some((x) => x.code === value)) {
+        out.push(diag('VVL_CODE_UNKNOWN', path(k), objectId, `${JSON.stringify(value)} is not a code of ${v.id}.`));
+      }
+    });
+  }
+
+  /** Only local attributes are code-checked: a foreign attribute's vvlRef is relative to its own model. */
+  function operand(o: Operand, path: string, objectId: string): Attribute | undefined {
+    if (!('attr' in o)) return undefined;
+    const a = ref(o.attr, `${path}/attr`, objectId, attrs, 'REF_DANGLING');
+    return parseRef(o.attr).modelId === null ? a : undefined;
+  }
+
+  function expr(e: Expr, path: string, objectId: string): void {
+    switch (e.op) {
+      case 'and':
+      case 'or':
+        e.args.forEach((x, k) => expr(x, `${path}/args/${k}`, objectId));
+        return;
+      case 'not':
+        expr(e.arg, `${path}/arg`, objectId);
+        return;
+      case 'isNull':
+        operand(e.arg, `${path}/arg`, objectId);
+        return;
+      case 'in':
+        codes(operand(e.left, `${path}/left`, objectId), e.values, (k) => `${path}/values/${k}`, objectId);
+        return;
+      default: {
+        const l = operand(e.left, `${path}/left`, objectId);
+        const r = operand(e.right, `${path}/right`, objectId);
+        if (e.op !== 'eq' && e.op !== 'ne') return;
+        if ('value' in e.right) codes(l, [e.right.value], () => `${path}/right/value`, objectId);
+        if ('value' in e.left) codes(r, [e.left.value], () => `${path}/left/value`, objectId);
+      }
+    }
+  }
+
+  doc.imports.forEach((imp, i) => {
+    imp.vvls.forEach((v, k) => ref(`${imp.model}:${v}`, `/imports/${i}/vvls/${k}`, null, vvls, 'VVL_UNKNOWN'));
+  });
+
+  doc.vvls.forEach((v, i) => {
+    const seenCodes = new Set<string>();
+    v.values.forEach((x, j) => {
+      if (seenCodes.has(x.code)) out.push(diag('VVL_CODE_DUPLICATE', `/vvls/${i}/values/${j}/code`, v.id, `Code ${x.code} appears twice in ${v.id}.`));
+      seenCodes.add(x.code);
+    });
+    v.values.forEach((x, j) => {
+      if (x.parent !== undefined && !seenCodes.has(x.parent)) {
+        out.push(diag('REF_DANGLING', `/vvls/${i}/values/${j}/parent`, v.id, `Parent code ${x.parent} is not in ${v.id}.`));
+      }
+    });
+  });
+
+  doc.objects.forEach((o, i) => {
+    const p = `/objects/${i}`;
+    const own = new Map(o.attributes.map((a) => [a.id, a]));
+    o.realizes?.forEach((r, k) => {
+      const t = ref<ModelObject>(r, `${p}/realizes/${k}`, o.id, objects, 'REALIZES_TARGET_MISSING');
+      if (t && !(o.layers.includes('logical') && t.layers.includes('conceptual'))) {
+        out.push(diag('REALIZES_LAYER_INVALID', `${p}/realizes/${k}`, o.id, `${o.id} must be logical and ${r} conceptual for realizes.`));
+      }
+    });
+    o.businessKey?.forEach((a, k) => ref(a, `${p}/businessKey/${k}`, o.id, own, 'REF_DANGLING'));
+    const params = o.physicalization?.params;
+    params?.partitionBy?.forEach((a, k) => ref(a, `${p}/physicalization/params/partitionBy/${k}`, o.id, own, 'REF_DANGLING'));
+    params?.clusterBy?.forEach((a, k) => ref(a, `${p}/physicalization/params/clusterBy/${k}`, o.id, own, 'REF_DANGLING'));
+    params?.columns?.forEach((c, k) => ref(c.attr, `${p}/physicalization/params/columns/${k}/attr`, o.id, own, 'REF_DANGLING'));
+    o.rules?.forEach((r, k) => expr(r.expr, `${p}/rules/${k}/expr`, o.id));
+    o.attributes.forEach((a, j) => {
+      const ap = `${p}/attributes/${j}`;
+      if (a.vvlRef !== undefined) ref(a.vvlRef, `${ap}/vvlRef`, a.id, vvls, 'VVL_UNKNOWN');
+      a.distribution?.correlations?.forEach((c, k) => ref(c.attr, `${ap}/distribution/correlations/${k}/attr`, a.id, attrs, 'REF_DANGLING'));
+      if (a.applicableWhen) expr(a.applicableWhen, `${ap}/applicableWhen`, a.id);
+      if (a.derivation) expr(a.derivation, `${ap}/derivation`, a.id);
+    });
+  });
+
+  doc.relationships.forEach((r, i) => {
+    ref(r.from, `/relationships/${i}/from`, r.id, objects, 'REL_ENDPOINT_MISSING');
+    ref(r.to, `/relationships/${i}/to`, r.id, objects, 'REL_ENDPOINT_MISSING');
+    r.physicalization?.params?.fkColumns?.forEach((f, k) =>
+      ref(f.attr, `/relationships/${i}/physicalization/params/fkColumns/${k}/attr`, r.id, attrs, 'REF_DANGLING'),
+    );
+  });
+
+  doc.diagrams.forEach((d, i) => {
+    d.nodes.forEach((n, j) => ref(n.ref, `/diagrams/${i}/nodes/${j}/ref`, d.id, objects, 'REF_DANGLING'));
+  });
+
+  return out;
+}

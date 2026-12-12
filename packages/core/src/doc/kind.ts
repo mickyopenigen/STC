@@ -1,3 +1,4 @@
+import type { RegistryView } from '../registry/view.js';
 import type { Diagnostic, Gate } from '../validate/codes.js';
 
 /**
@@ -11,8 +12,10 @@ export interface CollectionSpec {
 }
 
 /** Extended in later phases (P2 adds clock); an object so additions are not breaking. */
-// eslint-disable-next-line @typescript-eslint/no-empty-object-type -- registry view lands with #10
-export interface OpContext {}
+export interface OpContext {
+  /** Without it, cross-model refs are REF_CROSS_UNCHECKED warnings; with it they must resolve. */
+  registry?: RegistryView;
+}
 
 /** O: the op this def handles; All: the family's op union (an inverse may use any op in it). */
 export interface OpDef<D, O, All = O> {

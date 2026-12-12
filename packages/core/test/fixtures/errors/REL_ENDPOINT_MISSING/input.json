@@ -1,0 +1,32 @@
+{
+  "$schema": "https://schemas.stc.invalid/model.schema.v1.json",
+  "formatVersion": "1.0",
+  "model": {
+    "id": "fixture",
+    "name": "fixture"
+  },
+  "settings": {},
+  "imports": [],
+  "vvls": [],
+  "objects": [
+    {
+      "attributes": [],
+      "id": "obj_customer",
+      "layers": [
+        "logical"
+      ],
+      "name": "obj_customer"
+    }
+  ],
+  "relationships": [
+    {
+      "cardinality": "1:N",
+      "from": "obj_customer",
+      "id": "rel_holds",
+      "name": "holds",
+      "to": "obj_missing"
+    }
+  ],
+  "physical": [],
+  "diagrams": []
+}

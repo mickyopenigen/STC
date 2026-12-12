@@ -79,16 +79,31 @@ function withLastToucher(d: Diagnostic, applied: readonly unknown[]): Diagnostic
   return d;
 }
 
-/** Wraps an Ajv standalone validator: SCHEMA_INVALID per error, objectId = nearest enclosing `id`. */
+// Every ID, ref and slug pattern in the schemas ends with this; Ajv reports only relative schemaPaths.
+const ID_PATTERN_TAIL = '[a-z0-9]+(_[a-z0-9]+)*$';
+
+/**
+ * Wraps an Ajv standalone validator: one diagnostic per error, objectId = nearest enclosing `id`.
+ * Schema errors with their own catalogue code (ID_FORMAT, LAYER_PHYSICAL_IN_OBJECTS) get it instead of SCHEMA_INVALID.
+ */
 export function schemaDiagnostics(validate: { (v: unknown): boolean; errors?: SchemaError[] | null }, value: unknown): Diagnostic[] {
   if (validate(value)) return [];
   return (validate.errors ?? []).map((e) => {
+    const path = e.instancePath;
+    const { id, node } = walk(value, path);
+    if (e.keyword === 'pattern' && String(e.params.pattern).endsWith(ID_PATTERN_TAIL)) {
+      return diag('ID_FORMAT', path, id, `${JSON.stringify(node)} is not a valid ID or reference (${String(e.params.pattern)}).`);
+    }
+    if (e.keyword === 'enum' && node === 'physical' && /^\/objects\/\d+\/layers\/\d+$/.test(path)) {
+      return diag('LAYER_PHYSICAL_IN_OBJECTS', path, id, 'Objects cannot carry the physical layer; physical tables are generated (D46).');
+    }
     const extra = e.keyword === 'additionalProperties' ? ` (${String(e.params.additionalProperty)})` : '';
-    return diag('SCHEMA_INVALID', e.instancePath, nearestId(value, e.instancePath), `${e.message ?? e.keyword}${extra}`);
+    return diag('SCHEMA_INVALID', path, id, `${e.message ?? e.keyword}${extra}`);
   });
 }
 
-function nearestId(root: unknown, pointer: string): string | null {
+/** The node at `pointer` and the nearest enclosing `id` (the node's own id counts). */
+function walk(root: unknown, pointer: string): { id: string | null; node: unknown } {
   const idOf = (n: unknown): string | null => (isRecord(n) && typeof n.id === 'string' ? n.id : null);
   let node = root;
   let id = idOf(root);
@@ -96,7 +111,7 @@ function nearestId(root: unknown, pointer: string): string | null {
     node = typeof node === 'object' && node !== null && Object.hasOwn(node, seg) ? (node as Record<string, unknown>)[seg] : undefined;
     id = idOf(node) ?? id;
   }
-  return id;
+  return { id, node };
 }
 
 function isRecord(v: unknown): v is Record<string, unknown> {

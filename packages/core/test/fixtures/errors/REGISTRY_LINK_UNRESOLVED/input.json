@@ -1,0 +1,23 @@
+{
+  "$schema": "https://schemas.stc.invalid/registry.schema.v1.json",
+  "formatVersion": "1.0",
+  "models": [
+    {
+      "id": "customer",
+      "path": "customer.json"
+    },
+    {
+      "id": "product",
+      "path": "product.json"
+    }
+  ],
+  "links": [
+    {
+      "cardinality": "M:N",
+      "from": "customer:obj_customer",
+      "id": "lnk_holds",
+      "relationship": "holds",
+      "to": "product:obj_missing"
+    }
+  ]
+}

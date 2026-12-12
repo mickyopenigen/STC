@@ -1,11 +1,11 @@
 import { validateModel, type ModelDoc, type ModelOp } from '@stc/schema';
 import { schemaDiagnostics } from '../doc/engine.js';
 import type { DocumentKind } from '../doc/kind.js';
+import { modelRules } from './rules.js';
 import { modelOps } from './ops/index.js';
 
 const DEFAULT_GRID = 20;
 
-// shortcut: no rules yet; they land in #10.
 export const modelKind: DocumentKind<ModelDoc, ModelOp> = {
   kind: 'model',
   formatVersions: ['1'],
@@ -34,5 +34,5 @@ export const modelKind: DocumentKind<ModelDoc, ModelOp> = {
     };
   },
   ops: modelOps,
-  rules: [],
+  rules: modelRules,
 };

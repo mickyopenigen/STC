@@ -1,0 +1,28 @@
+{
+  "$schema": "https://schemas.stc.invalid/model.schema.v1.json",
+  "formatVersion": "1.0",
+  "model": {
+    "id": "reference",
+    "name": "reference"
+  },
+  "settings": {},
+  "imports": [],
+  "vvls": [
+    {
+      "id": "vvl_country",
+      "name": "vvl_country",
+      "values": [
+        {
+          "code": "NL"
+        },
+        {
+          "code": "BE"
+        }
+      ]
+    }
+  ],
+  "objects": [],
+  "relationships": [],
+  "physical": [],
+  "diagrams": []
+}

@@ -1,0 +1,15 @@
+{
+  "$schema": "https://schemas.stc.invalid/registry.schema.v1.json",
+  "formatVersion": "1.0",
+  "models": [
+    {
+      "id": "customer",
+      "path": "input.json"
+    },
+    {
+      "id": "product",
+      "path": "product.json"
+    }
+  ],
+  "links": []
+}

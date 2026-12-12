@@ -1,0 +1,44 @@
+{
+  "$schema": "https://schemas.stc.invalid/model.schema.v1.json",
+  "formatVersion": "1.0",
+  "model": {
+    "id": "fixture",
+    "name": "fixture"
+  },
+  "settings": {},
+  "imports": [],
+  "vvls": [],
+  "objects": [
+    {
+      "attributes": [
+        {
+          "id": "att_id",
+          "logicalType": "string",
+          "name": "att_id"
+        }
+      ],
+      "id": "obj_a",
+      "layers": [
+        "logical"
+      ],
+      "name": "obj_a"
+    },
+    {
+      "attributes": [
+        {
+          "id": "att_id",
+          "logicalType": "string",
+          "name": "att_id"
+        }
+      ],
+      "id": "obj_b",
+      "layers": [
+        "logical"
+      ],
+      "name": "obj_b"
+    }
+  ],
+  "relationships": [],
+  "physical": [],
+  "diagrams": []
+}
