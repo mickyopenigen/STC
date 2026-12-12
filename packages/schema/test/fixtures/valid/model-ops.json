@@ -23,5 +23,7 @@
   { "op": "setLayout", "diagramId": "dgm_main", "nodes": [ { "ref": "obj_loan", "x": 20, "y": 40 } ] },
   { "op": "addImport", "model": "reference", "vvls": ["vvl_currency"] },
   { "op": "removeImport", "model": "reference" },
-  { "op": "removeObject", "id": "obj_loan" }
+  { "op": "removeObject", "id": "obj_loan" },
+  { "op": "removeVvlValue", "vvlId": "vvl_loan_purpose", "code": "CAR" },
+  { "op": "removeVvl", "id": "vvl_loan_purpose" }
 ]
