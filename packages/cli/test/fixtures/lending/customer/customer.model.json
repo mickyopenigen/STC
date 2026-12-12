@@ -1,0 +1,62 @@
+{
+  "$schema": "https://schemas.stc.invalid/model.schema.v1.json",
+  "formatVersion": "1.0",
+  "model": {
+    "id": "customer",
+    "name": "Customer"
+  },
+  "settings": {},
+  "imports": [
+    {
+      "model": "reference",
+      "vvls": [
+        "vvl_currency"
+      ]
+    }
+  ],
+  "vvls": [],
+  "objects": [
+    {
+      "attributes": [
+        {
+          "id": "att_customer_id",
+          "keyRole": "primary",
+          "logicalType": "bigint",
+          "name": "Customer id"
+        },
+        {
+          "id": "att_preferred_currency",
+          "length": 3,
+          "logicalType": "string",
+          "name": "Preferred currency",
+          "vvlRef": "reference:vvl_currency"
+        }
+      ],
+      "id": "obj_customer",
+      "layers": [
+        "logical"
+      ],
+      "name": "Customer"
+    }
+  ],
+  "relationships": [],
+  "physical": [],
+  "diagrams": [
+    {
+      "id": "dgm_main",
+      "name": "Main",
+      "nodes": [
+        {
+          "ref": "obj_customer",
+          "x": 0,
+          "y": 0
+        },
+        {
+          "ref": "product:obj_account",
+          "x": 200,
+          "y": 0
+        }
+      ]
+    }
+  ]
+}

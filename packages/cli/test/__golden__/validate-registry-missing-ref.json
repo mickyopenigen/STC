@@ -1,0 +1,23 @@
+{
+  "ok": false,
+  "exitCode": 1,
+  "data": {
+    "files": [
+      "registry.json",
+      "customer/customer.model.json",
+      "product/product.model.json",
+      "reference/reference.model.json"
+    ]
+  },
+  "diagnostics": [
+    {
+      "code": "REF_CROSS_UNRESOLVED",
+      "file": "customer/customer.model.json",
+      "message": "product:obj_gone does not resolve: model product has no obj_gone.",
+      "objectId": "dgm_main",
+      "path": "/diagrams/0/nodes/1/ref",
+      "severity": "error"
+    }
+  ],
+  "writes": []
+}

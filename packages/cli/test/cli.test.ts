@@ -1,0 +1,220 @@
+import { cpSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { schemas } from '@stc/schema';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { expectGolden } from '../../../tools/golden.js';
+import { createNodeHost, HostError, runCli, type Host } from '../src/index.js';
+
+const LENDING = new URL('./fixtures/lending/', import.meta.url);
+const CUSTOMER = 'customer/customer.model.json';
+
+let dir: string;
+beforeEach(() => {
+  dir = mkdtempSync(join(tmpdir(), 'stc-cli-'));
+  cpSync(LENDING, dir, { recursive: true });
+});
+afterEach(() => rmSync(dir, { recursive: true, force: true }));
+
+const stc = (...argv: string[]) => runCli(argv, createNodeHost(dir));
+const read = (p: string): string => readFileSync(join(dir, p), 'utf8');
+const json = async (...argv: string[]) => {
+  const r = await stc(...argv, '--json');
+  return { ...r, result: JSON.parse(r.stdout) };
+};
+
+describe('stc init', () => {
+  it('creates a valid canonical model and refuses to overwrite it', async () => {
+    const r = await json('init', 'Loan Book', '--dir', 'loans');
+    expect(r.exitCode).toBe(0);
+    expect(r.result.writes).toEqual(['loans/loan_book.model.json']);
+    expect((await stc('validate', 'loans/loan_book.model.json', '--strict')).exitCode).toBe(0);
+    const before = read('loans/loan_book.model.json');
+    expect((await stc('init', 'Loan Book', '--dir', 'loans')).exitCode).toBe(2);
+    expect(read('loans/loan_book.model.json')).toBe(before);
+  });
+});
+
+describe('stc apply', () => {
+  const ops = (bad: boolean) =>
+    Array.from({ length: 10 }, (_, i) =>
+      i === 6 && bad
+        ? { op: 'addAttribute', objectId: 'obj_missing', name: 'Oops', logicalType: 'string' }
+        : { op: 'addAttribute', objectId: 'obj_customer', name: `Field ${i}`, logicalType: 'string' },
+    );
+
+  it('one bad op in ten: exits 1 with its index and leaves the file byte-identical', async () => {
+    writeFileSync(join(dir, 'ops.json'), JSON.stringify(ops(true)));
+    const before = read(CUSTOMER);
+    const r = await stc('apply', CUSTOMER, 'ops.json', '--json');
+    expect(r.exitCode).toBe(1);
+    expect(read(CUSTOMER)).toBe(before);
+    const result = JSON.parse(r.stdout);
+    expect(result.diagnostics.map((d: { code: string; opIndex: number }) => [d.code, d.opIndex])).toEqual([['OP_TARGET_NOT_FOUND', 6]]);
+    expectGolden(import.meta.url, 'apply-bad-op.json', r.stdout);
+    expect((await stc('apply', CUSTOMER, 'ops.json')).stderr).toMatch(/\(op 6\)/);
+  });
+
+  it('writes all ten ops atomically; --dry-run writes nothing', async () => {
+    writeFileSync(join(dir, 'ops.json'), JSON.stringify(ops(false)));
+    const before = read(CUSTOMER);
+    const dry = await json('apply', CUSTOMER, 'ops.json', '--dry-run');
+    expect(dry.exitCode).toBe(0);
+    expect(dry.result.data).toMatchObject({ changed: true, dryRun: true });
+    expect(dry.result.writes).toEqual([]);
+    expect(read(CUSTOMER)).toBe(before);
+
+    const r = await json('apply', CUSTOMER, 'ops.json');
+    expect(r.exitCode).toBe(0);
+    expect(r.result.writes).toEqual([CUSTOMER]);
+    expect(r.result.data.inverse).toHaveLength(10);
+    expect(read(CUSTOMER)).toContain('att_field_9');
+    expect(readdirSync(join(dir, 'customer'))).toEqual(['customer.model.json']); // no temp file left
+  });
+
+  it('a malformed op batch is a validation failure (exit 1), a missing one an I/O error (exit 3)', async () => {
+    writeFileSync(join(dir, 'ops.json'), '[{"op": "addObject"}]');
+    expect((await stc('apply', CUSTOMER, 'ops.json')).exitCode).toBe(1);
+    writeFileSync(join(dir, 'ops.json'), '[');
+    expect((await stc('apply', CUSTOMER, 'ops.json')).exitCode).toBe(1);
+    expect((await stc('apply', CUSTOMER, 'none.json')).exitCode).toBe(3);
+  });
+
+  it('checks cross-model refs through the registry found by walking up', async () => {
+    const op = [{ op: 'addAttribute', objectId: 'obj_customer', name: 'Ccy', logicalType: 'string', fields: { vvlRef: 'reference:vvl_nope' } }];
+    writeFileSync(join(dir, 'ops.json'), JSON.stringify(op));
+    const r = await json('apply', CUSTOMER, 'ops.json');
+    expect(r.exitCode).toBe(1);
+    expect(r.result.diagnostics.map((d: { code: string }) => d.code)).toContain('REF_CROSS_UNRESOLVED');
+  });
+});
+
+describe('stc validate', () => {
+  it('--registry fails on a missing cross-model ref; without it the ref is only a warning', async () => {
+    writeFileSync(join(dir, CUSTOMER), read(CUSTOMER).replace('product:obj_account', 'product:obj_gone'));
+    const plain = await json('validate', CUSTOMER);
+    expect(plain.exitCode).toBe(0);
+    expect(new Set(plain.result.diagnostics.map((d: { code: string }) => d.code))).toEqual(new Set(['REF_CROSS_UNCHECKED']));
+
+    const r = await stc('validate', '--registry', '--json');
+    expect(r.exitCode).toBe(1);
+    expectGolden(import.meta.url, 'validate-registry-missing-ref.json', r.stdout);
+    expect((await stc('validate', CUSTOMER, '--registry', 'registry.json')).exitCode).toBe(1);
+  });
+
+  it('--strict turns FMT_NOT_CANONICAL into an error', async () => {
+    writeFileSync(join(dir, 'product/product.model.json'), JSON.stringify(JSON.parse(read('product/product.model.json'))));
+    const lax = await json('validate', 'product/product.model.json');
+    expect(lax.exitCode).toBe(0);
+    expect(lax.result.diagnostics).toMatchObject([{ code: 'FMT_NOT_CANONICAL', severity: 'warning' }]);
+    const strict = await json('validate', 'product/product.model.json', '--strict');
+    expect(strict.exitCode).toBe(1);
+    expect(strict.result.diagnostics).toMatchObject([{ code: 'FMT_NOT_CANONICAL', severity: 'error' }]);
+  });
+
+  it('validates an ontology stub file', async () => {
+    writeFileSync(join(dir, 'x.ontology.json'), '{\n  "formatVersion": "1.0"\n}\n');
+    expect((await stc('validate', 'x.ontology.json')).exitCode).toBe(0);
+  });
+});
+
+describe('stc show', () => {
+  it('prints the model or one object', async () => {
+    const r = await json('show', CUSTOMER, '--object', 'obj_customer');
+    expect(r.result.data.object.id).toBe('obj_customer');
+    expect((await stc('show', CUSTOMER)).stdout).toContain('att_preferred_currency  Preferred currency: string');
+    expect((await stc('show', CUSTOMER, '--object', 'obj_nope')).exitCode).toBe(2);
+  });
+});
+
+describe('stc add', () => {
+  it('builds one op per call and returns the assigned id', async () => {
+    const f = 'product/product.model.json';
+    expect((await json('add', 'entity', f, 'Loan')).result.data.id).toBe('obj_loan');
+    const att = await json('add', 'attribute', f, 'Principal', '--object', 'obj_loan', '--logical-type', 'decimal', '--precision', '18', '--scale', '2');
+    expect(att.result.data.id).toBe('att_principal');
+    expect((await json('add', 'vvl', f, 'Loan status', '--values', 'OPEN,CLOSED')).result.data.id).toBe('vvl_loan_status');
+    const rel = await json('add', 'rel', f, 'funds', '--from', 'obj_loan', '--to', 'obj_account', '--cardinality', '1:N');
+    expect(rel.result.data.id).toBe('rel_funds');
+    expect((await stc('validate', f, '--strict')).exitCode).toBe(0);
+  });
+
+  it('a failing add leaves the file untouched; a missing option is a usage error', async () => {
+    const f = 'product/product.model.json';
+    const before = read(f);
+    expect((await stc('add', 'rel', f, 'x', '--from', 'obj_nope', '--to', 'obj_account', '--cardinality', '1:N')).exitCode).toBe(1);
+    expect((await stc('add', 'attribute', f, 'x', '--logical-type', 'string')).exitCode).toBe(2);
+    expect((await stc('add', 'attribute', f, 'x', '--object', 'obj_account', '--logical-type', 'varchar')).exitCode).toBe(2);
+    expect(read(f)).toBe(before);
+  });
+});
+
+describe('stc registry', () => {
+  it('add creates registry.json when none exists; link takes owner and pattern; list prints both', async () => {
+    const fresh = mkdtempSync(join(tmpdir(), 'stc-reg-'));
+    try {
+      const run = (...argv: string[]) => runCli([...argv, '--json'], createNodeHost(fresh));
+      expect((await run('registry', 'add', 'customer', 'customer/customer.model.json')).exitCode).toBe(3); // model file missing
+      cpSync(LENDING, fresh, { recursive: true });
+      rmSync(join(fresh, 'registry.json'));
+      for (const m of ['reference', 'customer', 'product']) {
+        expect((await run('registry', 'add', m, `${m}/${m}.model.json`)).exitCode).toBe(0);
+      }
+      const link = await run('registry', 'link', 'customer:obj_customer', 'product:obj_account', '--relationship', 'holds', '--cardinality', 'M:N', '--owner', 'customer', '--pattern', 'bridge');
+      expect(link.exitCode).toBe(0);
+      expect(readFileSync(join(fresh, 'registry.json'), 'utf8')).toBe(readFileSync(new URL('registry.json', LENDING), 'utf8'));
+      const list = await run('registry', 'list');
+      expectGolden(import.meta.url, 'registry-list.json', list.stdout);
+    } finally {
+      rmSync(fresh, { recursive: true, force: true });
+    }
+  });
+
+  it('link rejects an unresolved endpoint and an owner without a pattern', async () => {
+    const before = read('registry.json');
+    expect((await stc('registry', 'link', 'customer:obj_customer', 'product:obj_gone', '--relationship', 'x', '--cardinality', 'M:N')).exitCode).toBe(1);
+    expect((await stc('registry', 'link', 'customer:obj_customer', 'product:obj_account', '--relationship', 'x', '--cardinality', 'M:N', '--owner', 'customer')).exitCode).toBe(2);
+    expect(read('registry.json')).toBe(before);
+  });
+});
+
+describe('stc schema', () => {
+  it('prints a published schema; an unknown name is a usage error', async () => {
+    expect((await json('schema', 'model')).result.data.schema).toEqual(schemas.model);
+    expect(JSON.parse((await stc('schema', 'ops')).stdout)).toEqual(schemas.ops);
+    expect((await stc('schema', 'nope')).exitCode).toBe(2);
+  });
+});
+
+describe('usage and I/O', () => {
+  it('exit 2 for unknown commands and options (JSON envelope with --json), 3 for missing files', async () => {
+    expect((await stc('frobnicate')).exitCode).toBe(2);
+    const r = await json('show', CUSTOMER, '--bogus');
+    expect(r.exitCode).toBe(2);
+    expect(r.result).toMatchObject({ ok: false, exitCode: 2, diagnostics: [{ code: 'CLI_USAGE' }] });
+    expect((await json('show', 'missing.model.json')).result).toMatchObject({
+      exitCode: 3,
+      diagnostics: [{ code: 'CLI_IO', file: 'missing.model.json' }],
+    });
+  });
+});
+
+describe('atomic writes', () => {
+  it('a failed rename leaves the target and no temp file behind', async () => {
+    mkdirSync(join(dir, 'taken.json'));
+    writeFileSync(join(dir, 'taken.json', 'keep'), 'x');
+    await expect(createNodeHost(dir).writeTextAtomic(join(dir, 'taken.json'), 'new\n')).rejects.toBeInstanceOf(HostError);
+    expect(readdirSync(dir).filter((f) => f.endsWith('.tmp'))).toEqual([]);
+    expect(readFileSync(join(dir, 'taken.json', 'keep'), 'utf8')).toBe('x');
+  });
+
+  it('a write failure exits 3 and the model is untouched', async () => {
+    const real = createNodeHost(dir);
+    const failing: Host = { ...real, writeTextAtomic: async (p) => Promise.reject(new HostError(p, Object.assign(new Error('disk full'), { code: 'ENOSPC' }))) };
+    const before = read(CUSTOMER);
+    const r = await runCli(['add', 'entity', CUSTOMER, 'Branch', '--json'], failing);
+    expect(r.exitCode).toBe(3);
+    expect(JSON.parse(r.stdout).diagnostics).toMatchObject([{ code: 'CLI_IO', message: 'I/O error ENOSPC', file: CUSTOMER }]);
+    expect(read(CUSTOMER)).toBe(before);
+  });
+});
