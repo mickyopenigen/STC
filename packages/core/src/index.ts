@@ -8,3 +8,4 @@ export * from './ids/refs.js';
 export { modelKind } from './model/kind.js';
 export { registryKind } from './registry/kind.js';
 export { ontologyStubKind } from './ontology/kind.js';
+export * from './diff/diff.js';
