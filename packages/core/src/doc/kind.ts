@@ -1,0 +1,47 @@
+import type { Diagnostic, Gate } from '../validate/codes.js';
+
+/**
+ * An array in the document whose order the serializer controls. `pointer` uses `*` for every array
+ * index, e.g. '/objects/*\/attributes'. byId: sorted by idKey (code unit); preserve: author order.
+ */
+export interface CollectionSpec {
+  readonly pointer: string;
+  readonly idKey: string;
+  readonly order: 'byId' | 'preserve';
+}
+
+/** Extended in later phases (P2 adds clock); an object so additions are not breaking. */
+// eslint-disable-next-line @typescript-eslint/no-empty-object-type -- registry view lands with #10
+export interface OpContext {}
+
+export interface OpDef<D, O> {
+  op: O extends { op: infer K } ? K : never;
+  /** Assign IDs (slug + numeric suffix). */
+  resolve?(doc: D, op: O, ctx: OpContext): O;
+  validate(doc: D, op: O, ctx: OpContext): Diagnostic[];
+  /** Pure; must not mutate `doc`; may assume validate passed. */
+  apply(doc: D, op: O, ctx: OpContext): D;
+  /** Exact inverse computed from the pre-state. */
+  inverse(before: D, op: O, ctx: OpContext): O[];
+}
+
+export type OpFamily<D, O extends { op: string }> = { readonly [K in O['op']]: OpDef<D, Extract<O, { op: K }>> };
+
+export interface Rule<D> {
+  readonly gates: readonly Gate[];
+  check(doc: D, ctx: OpContext): Diagnostic[];
+}
+
+export interface DocumentKind<D, O extends { op: string }> {
+  readonly kind: 'model' | 'registry' | 'ontology' | 'dq';
+  /** Supported major versions; any minor of a supported major is read (D56). */
+  readonly formatVersions: readonly string[];
+  validateSchema(v: unknown): Diagnostic[];
+  /** Top-level keys in this order; other top-level keys follow, sorted. */
+  readonly sectionOrder: readonly string[];
+  readonly collections: readonly CollectionSpec[];
+  /** Pure: returns a new doc with layout snapped and set-like arrays sorted. */
+  normalize(doc: D): D;
+  readonly ops: OpFamily<D, O>;
+  readonly rules: readonly Rule<D>[];
+}

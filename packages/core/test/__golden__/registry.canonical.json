@@ -1,0 +1,32 @@
+{
+  "$schema": "https://schemas.stc.invalid/registry.schema.v1.json",
+  "formatVersion": "1.0",
+  "models": [
+    {
+      "id": "customer",
+      "ontology": "customer/customer.ontology.json",
+      "path": "customer/customer.model.json"
+    },
+    {
+      "id": "product",
+      "path": "product/product.model.json"
+    },
+    {
+      "id": "reference",
+      "path": "reference/reference.model.json"
+    }
+  ],
+  "links": [
+    {
+      "cardinality": "M:N",
+      "from": "customer:obj_customer",
+      "id": "lnk_holds",
+      "physicalization": {
+        "owner": "customer",
+        "pattern": "bridge"
+      },
+      "relationship": "holds",
+      "to": "product:obj_account"
+    }
+  ]
+}
