@@ -1,0 +1,62 @@
+{
+  "$schema": "https://schemas.stc.invalid/model.schema.v1.json",
+  "formatVersion": "1.0",
+  "model": {
+    "id": "fixture",
+    "name": "Fixture"
+  },
+  "settings": {},
+  "imports": [],
+  "vvls": [
+    {
+      "id": "vvl_status",
+      "name": "Status",
+      "values": [
+        {
+          "code": "ACTIVE"
+        }
+      ]
+    }
+  ],
+  "objects": [
+    {
+      "attributes": [
+        {
+          "id": "att_address_id",
+          "logicalType": "uuid",
+          "name": "Address id"
+        }
+      ],
+      "id": "obj_address",
+      "layers": [
+        "logical"
+      ],
+      "name": "Address"
+    },
+    {
+      "attributes": [
+        {
+          "id": "att_customer_id",
+          "logicalType": "bigint",
+          "name": "Customer id"
+        }
+      ],
+      "id": "obj_customer",
+      "layers": [
+        "logical"
+      ],
+      "name": "Customer"
+    }
+  ],
+  "relationships": [
+    {
+      "cardinality": "1:N",
+      "from": "obj_customer",
+      "id": "rel_customer_address",
+      "name": "lives at",
+      "to": "obj_address"
+    }
+  ],
+  "physical": [],
+  "diagrams": []
+}

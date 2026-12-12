@@ -52,9 +52,10 @@ export function applyOps<D, O extends { op: string }>(
   const applied: O[] = [];
   const inverses: O[][] = [];
   for (const [opIndex, raw] of ops.entries()) {
-    const def = (kind.ops as Readonly<Record<string, OpDef<D, O> | undefined>>)[raw.op];
-    // Batches are schema-validated before they reach the engine, so this is a programming error.
-    if (!def) throw new Error(`No op "${raw.op}" in the ${kind.kind} op family`);
+    const def = Object.hasOwn(kind.ops, raw.op) ? (kind.ops as Readonly<Record<string, OpDef<D, O>>>)[raw.op] : undefined;
+    if (!def) {
+      return { ok: false, errors: [{ ...diag('OP_UNKNOWN', '', null, `No op "${raw.op}" for ${kind.kind} documents.`), opIndex }] };
+    }
     const op = def.resolve ? def.resolve(cur, raw, ctx) : raw;
     const errors = def.validate(cur, op, ctx).filter((d) => d.severity === 'error');
     if (errors.length) return { ok: false, errors: errors.map((d) => ({ ...d, opIndex })) };
@@ -62,13 +63,20 @@ export function applyOps<D, O extends { op: string }>(
     cur = kind.normalize(def.apply(cur, op, ctx));
     applied.push(op);
   }
-  // shortcut: final-state errors carry no opIndex; attributing them to the last touching op needs ops to report touched IDs (#9).
   const errors = [
     ...kind.validateSchema(cur),
     ...kind.rules.filter((r) => r.gates.includes('apply')).flatMap((r) => r.check(cur, ctx)),
   ].filter((d) => d.severity === 'error');
-  if (errors.length) return { ok: false, errors };
+  if (errors.length) return { ok: false, errors: errors.map((d) => withLastToucher(d, applied)) };
   return { ok: true, doc: cur, applied, inverse: inverses.reverse().flat() };
+}
+
+/** A final-state error gets the index of the last op naming its objectId anywhere in its fields, if any. */
+function withLastToucher(d: Diagnostic, applied: readonly unknown[]): Diagnostic {
+  if (d.objectId === null) return d;
+  const needle = JSON.stringify(d.objectId);
+  for (let i = applied.length - 1; i >= 0; i--) if (JSON.stringify(applied[i]).includes(needle)) return { ...d, opIndex: i };
+  return d;
 }
 
 /** Wraps an Ajv standalone validator: SCHEMA_INVALID per error, objectId = nearest enclosing `id`. */
