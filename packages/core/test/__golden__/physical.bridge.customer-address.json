@@ -1,0 +1,64 @@
+{
+  "columns": [
+    {
+      "id": "col_customer_address__customer_number",
+      "name": "customer_no",
+      "nullable": false,
+      "physicalType": "STRING",
+      "role": "foreignKey"
+    },
+    {
+      "id": "col_customer_address__address_id",
+      "name": "addr_id",
+      "nullable": false,
+      "physicalType": "STRING",
+      "role": "foreignKey"
+    },
+    {
+      "id": "col_customer_address__audit_load_ts",
+      "name": "load_ts",
+      "nullable": false,
+      "physicalType": "TIMESTAMP",
+      "role": "audit"
+    }
+  ],
+  "foreignKeys": [
+    {
+      "columns": [
+        "col_customer_address__customer_number"
+      ],
+      "realizes": "rel_customer_address",
+      "references": {
+        "columns": [
+          "col_customer__customer_number"
+        ],
+        "table": "tbl_customer"
+      }
+    },
+    {
+      "columns": [
+        "col_customer_address__address_id"
+      ],
+      "realizes": "rel_customer_address",
+      "references": {
+        "columns": [
+          "col_address__address_id"
+        ],
+        "table": "tbl_address"
+      }
+    }
+  ],
+  "generatedBy": {
+    "engineVersion": "0.0.0",
+    "pattern": "bridge"
+  },
+  "id": "tbl_customer_address",
+  "name": "customer_address",
+  "primaryKey": [
+    "col_customer_address__customer_number",
+    "col_customer_address__address_id"
+  ],
+  "realizes": [
+    "rel_customer_address"
+  ]
+}

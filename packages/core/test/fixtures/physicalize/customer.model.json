@@ -1,0 +1,480 @@
+{
+  "$schema": "https://schemas.stc.invalid/model.schema.v1.json",
+  "formatVersion": "1.0",
+  "model": {
+    "description": "Fictional retail-lending customer domain.",
+    "id": "customer",
+    "name": "Customer"
+  },
+  "settings": {
+    "auditColumns": [
+      {
+        "logicalType": "timestamp_tz",
+        "name": "load_ts"
+      }
+    ],
+    "namingStandard": {
+      "abbreviations": [
+        {
+          "abbreviation": "no",
+          "word": "number"
+        }
+      ],
+      "case": "snake",
+      "maxLength": 64,
+      "reservedWords": [
+        "order",
+        "date"
+      ]
+    },
+    "surrogateKey": {
+      "strategy": "identity"
+    },
+    "targets": [
+      "databricks"
+    ]
+  },
+  "imports": [],
+  "vvls": [
+    {
+      "id": "vvl_customer_status",
+      "name": "Customer status",
+      "values": [
+        {
+          "code": "PROSPECT",
+          "label": "Prospect"
+        },
+        {
+          "code": "ACTIVE",
+          "label": "Active"
+        },
+        {
+          "code": "CLOSED",
+          "label": "Closed"
+        }
+      ]
+    }
+  ],
+  "objects": [
+    {
+      "attributes": [
+        {
+          "id": "att_address_id",
+          "keyRole": "primary",
+          "logicalType": "uuid",
+          "name": "Address id",
+          "nullable": false
+        },
+        {
+          "id": "att_line_1",
+          "logicalType": "string",
+          "name": "Line 1"
+        },
+        {
+          "id": "att_postcode",
+          "length": 10,
+          "logicalType": "string",
+          "name": "Postcode"
+        },
+        {
+          "id": "att_country",
+          "length": 2,
+          "logicalType": "string",
+          "name": "Country"
+        }
+      ],
+      "id": "obj_address",
+      "layers": [
+        "logical"
+      ],
+      "name": "Address"
+    },
+    {
+      "attributes": [
+        {
+          "id": "att_customer_number",
+          "keyRole": "primary",
+          "length": 12,
+          "logicalType": "string",
+          "name": "Customer number",
+          "nullable": false
+        },
+        {
+          "id": "att_full_name",
+          "logicalType": "string",
+          "name": "Full name",
+          "nullable": false
+        },
+        {
+          "id": "att_status",
+          "logicalType": "string",
+          "name": "Status",
+          "vvlRef": "vvl_customer_status"
+        },
+        {
+          "id": "att_birth_date",
+          "logicalType": "date",
+          "name": "Birth date"
+        },
+        {
+          "id": "att_credit_limit",
+          "logicalType": "decimal",
+          "name": "Credit limit",
+          "precision": 18,
+          "scale": 2
+        }
+      ],
+      "businessKey": [
+        "att_customer_number"
+      ],
+      "id": "obj_customer",
+      "layers": [
+        "logical"
+      ],
+      "name": "Customer",
+      "physicalization": {
+        "params": {
+          "clusterBy": [
+            "att_customer_number"
+          ],
+          "columns": [
+            {
+              "attr": "att_birth_date",
+              "physicalName": "date_of_birth"
+            }
+          ],
+          "partitionBy": [
+            "att_status"
+          ],
+          "tableProperties": [
+            {
+              "key": "delta.enableChangeDataFeed",
+              "value": "true"
+            }
+          ]
+        },
+        "pattern": "scd2"
+      },
+      "realizes": [
+        "obj_party"
+      ],
+      "temporalPattern": "scd2"
+    },
+    {
+      "attributes": [],
+      "id": "obj_party",
+      "layers": [
+        "conceptual"
+      ],
+      "name": "Party"
+    }
+  ],
+  "relationships": [
+    {
+      "cardinality": "M:N",
+      "from": "obj_customer",
+      "id": "rel_customer_address",
+      "name": "Customer address",
+      "physicalization": {
+        "params": {
+          "fkColumns": [
+            {
+              "attr": "att_address_id",
+              "end": "to",
+              "name": "addr_id"
+            }
+          ]
+        },
+        "pattern": "bridge"
+      },
+      "to": "obj_address"
+    }
+  ],
+  "physical": [
+    {
+      "columns": [
+        {
+          "id": "col_address__surrogate_key",
+          "name": "address_sk",
+          "nullable": false,
+          "physicalType": "BIGINT",
+          "role": "surrogateKey"
+        },
+        {
+          "id": "col_address__address_id",
+          "name": "address_id",
+          "nullable": false,
+          "physicalType": "STRING",
+          "realizes": "att_address_id"
+        },
+        {
+          "id": "col_address__line_1",
+          "name": "line_1",
+          "nullable": true,
+          "physicalType": "STRING",
+          "realizes": "att_line_1"
+        },
+        {
+          "id": "col_address__postcode",
+          "name": "postcode",
+          "nullable": true,
+          "physicalType": "STRING",
+          "realizes": "att_postcode"
+        },
+        {
+          "id": "col_address__country",
+          "name": "country",
+          "nullable": true,
+          "physicalType": "STRING",
+          "realizes": "att_country"
+        },
+        {
+          "id": "col_address__audit_load_ts",
+          "name": "load_ts",
+          "nullable": false,
+          "physicalType": "TIMESTAMP",
+          "role": "audit"
+        }
+      ],
+      "generatedBy": {
+        "engineVersion": "0.0.0",
+        "pattern": "1:1"
+      },
+      "id": "tbl_address",
+      "name": "address",
+      "primaryKey": [
+        "col_address__surrogate_key"
+      ],
+      "realizes": [
+        "obj_address"
+      ]
+    },
+    {
+      "clusterBy": [
+        "col_customer__customer_number"
+      ],
+      "columns": [
+        {
+          "id": "col_customer__surrogate_key",
+          "name": "customer_sk",
+          "nullable": false,
+          "physicalType": "BIGINT",
+          "role": "surrogateKey"
+        },
+        {
+          "id": "col_customer__customer_number",
+          "name": "customer_no",
+          "nullable": false,
+          "physicalType": "STRING",
+          "realizes": "att_customer_number"
+        },
+        {
+          "id": "col_customer__full_name",
+          "name": "full_name",
+          "nullable": false,
+          "physicalType": "STRING",
+          "realizes": "att_full_name"
+        },
+        {
+          "id": "col_customer__status",
+          "name": "status",
+          "nullable": true,
+          "physicalType": "STRING",
+          "realizes": "att_status"
+        },
+        {
+          "id": "col_customer__birth_date",
+          "name": "date_of_birth",
+          "nullable": true,
+          "physicalType": "DATE",
+          "realizes": "att_birth_date"
+        },
+        {
+          "id": "col_customer__credit_limit",
+          "name": "credit_limit",
+          "nullable": true,
+          "physicalType": "DECIMAL(18,2)",
+          "realizes": "att_credit_limit"
+        },
+        {
+          "id": "col_customer__valid_from",
+          "name": "valid_from",
+          "nullable": false,
+          "physicalType": "TIMESTAMP",
+          "role": "validFrom"
+        },
+        {
+          "id": "col_customer__valid_to",
+          "name": "valid_to",
+          "nullable": true,
+          "physicalType": "TIMESTAMP",
+          "role": "validTo"
+        },
+        {
+          "id": "col_customer__is_current",
+          "name": "is_current",
+          "nullable": false,
+          "physicalType": "BOOLEAN",
+          "role": "isCurrent"
+        },
+        {
+          "id": "col_customer__audit_load_ts",
+          "name": "load_ts",
+          "nullable": false,
+          "physicalType": "TIMESTAMP",
+          "role": "audit"
+        }
+      ],
+      "generatedBy": {
+        "engineVersion": "0.0.0",
+        "pattern": "scd2"
+      },
+      "id": "tbl_customer",
+      "name": "customer",
+      "partitionBy": [
+        "col_customer__status"
+      ],
+      "primaryKey": [
+        "col_customer__surrogate_key"
+      ],
+      "realizes": [
+        "obj_customer"
+      ],
+      "tableProperties": [
+        {
+          "key": "delta.enableChangeDataFeed",
+          "value": "true"
+        }
+      ]
+    },
+    {
+      "columns": [
+        {
+          "id": "col_customer_address__customer_number",
+          "name": "customer_no",
+          "nullable": false,
+          "physicalType": "STRING",
+          "role": "foreignKey"
+        },
+        {
+          "id": "col_customer_address__address_id",
+          "name": "addr_id",
+          "nullable": false,
+          "physicalType": "STRING",
+          "role": "foreignKey"
+        },
+        {
+          "id": "col_customer_address__audit_load_ts",
+          "name": "load_ts",
+          "nullable": false,
+          "physicalType": "TIMESTAMP",
+          "role": "audit"
+        }
+      ],
+      "foreignKeys": [
+        {
+          "columns": [
+            "col_customer_address__customer_number"
+          ],
+          "realizes": "rel_customer_address",
+          "references": {
+            "columns": [
+              "col_customer__customer_number"
+            ],
+            "table": "tbl_customer"
+          }
+        },
+        {
+          "columns": [
+            "col_customer_address__address_id"
+          ],
+          "realizes": "rel_customer_address",
+          "references": {
+            "columns": [
+              "col_address__address_id"
+            ],
+            "table": "tbl_address"
+          }
+        }
+      ],
+      "generatedBy": {
+        "engineVersion": "0.0.0",
+        "pattern": "bridge"
+      },
+      "id": "tbl_customer_address",
+      "name": "customer_address",
+      "primaryKey": [
+        "col_customer_address__customer_number",
+        "col_customer_address__address_id"
+      ],
+      "realizes": [
+        "rel_customer_address"
+      ]
+    },
+    {
+      "columns": [
+        {
+          "id": "col_holds__customer_number",
+          "name": "customer_no",
+          "nullable": false,
+          "physicalType": "STRING",
+          "role": "foreignKey"
+        },
+        {
+          "id": "col_holds__account_number",
+          "name": "account_number",
+          "nullable": false,
+          "physicalType": "STRING",
+          "role": "foreignKey"
+        },
+        {
+          "id": "col_holds__audit_load_ts",
+          "name": "load_ts",
+          "nullable": false,
+          "physicalType": "TIMESTAMP",
+          "role": "audit"
+        }
+      ],
+      "foreignKeys": [
+        {
+          "columns": [
+            "col_holds__customer_number"
+          ],
+          "realizes": "lnk_holds",
+          "references": {
+            "columns": [
+              "col_customer__customer_number"
+            ],
+            "table": "tbl_customer"
+          }
+        },
+        {
+          "columns": [
+            "col_holds__account_number"
+          ],
+          "realizes": "lnk_holds",
+          "references": {
+            "columns": [
+              "product:col_account__account_number"
+            ],
+            "table": "product:tbl_account"
+          }
+        }
+      ],
+      "generatedBy": {
+        "engineVersion": "0.0.0",
+        "pattern": "bridge"
+      },
+      "id": "tbl_holds",
+      "name": "holds",
+      "primaryKey": [
+        "col_holds__customer_number",
+        "col_holds__account_number"
+      ],
+      "realizes": [
+        "lnk_holds"
+      ]
+    }
+  ],
+  "diagrams": []
+}

@@ -1,6 +1,7 @@
 import { validateModel, type ModelDoc, type ModelOp } from '@stc/schema';
 import { schemaDiagnostics } from '../doc/engine.js';
 import type { DocumentKind } from '../doc/kind.js';
+import { checkPhysical } from '../physicalize/engine.js';
 import { modelRules } from './rules.js';
 import { modelOps } from './ops/index.js';
 
@@ -34,5 +35,6 @@ export const modelKind: DocumentKind<ModelDoc, ModelOp> = {
     };
   },
   ops: modelOps,
-  rules: modelRules,
+  // Physical checks never block apply (Decision 4).
+  rules: [...modelRules, { gates: ['validate', 'check'], check: (doc, ctx) => checkPhysical(doc, ctx, modelKind) }],
 };

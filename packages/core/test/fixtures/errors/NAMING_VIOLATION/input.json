@@ -1,0 +1,62 @@
+{
+  "$schema": "https://schemas.stc.invalid/model.schema.v1.json",
+  "formatVersion": "1.0",
+  "model": {
+    "id": "lending",
+    "name": "Lending"
+  },
+  "settings": {
+    "namingStandard": {
+      "reservedWords": [
+        "order"
+      ]
+    }
+  },
+  "imports": [],
+  "vvls": [],
+  "objects": [
+    {
+      "attributes": [
+        {
+          "id": "att_order_id",
+          "keyRole": "primary",
+          "logicalType": "uuid",
+          "name": "Order id",
+          "nullable": false
+        }
+      ],
+      "id": "obj_order",
+      "layers": [
+        "logical"
+      ],
+      "name": "Order"
+    }
+  ],
+  "relationships": [],
+  "physical": [
+    {
+      "columns": [
+        {
+          "id": "col_order__order_id",
+          "name": "order_id",
+          "nullable": false,
+          "physicalType": "STRING",
+          "realizes": "att_order_id"
+        }
+      ],
+      "generatedBy": {
+        "engineVersion": "0.0.0",
+        "pattern": "1:1"
+      },
+      "id": "tbl_order",
+      "name": "order",
+      "primaryKey": [
+        "col_order__order_id"
+      ],
+      "realizes": [
+        "obj_order"
+      ]
+    }
+  ],
+  "diagrams": []
+}

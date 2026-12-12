@@ -19,7 +19,20 @@
     }
   ],
   "relationships": [],
-  "physical": [],
+  "physical": [
+    {
+      "columns": [],
+      "generatedBy": {
+        "engineVersion": "0.0.0",
+        "pattern": "1:1"
+      },
+      "id": "tbl_customer",
+      "name": "obj_customer",
+      "realizes": [
+        "obj_customer"
+      ]
+    }
+  ],
   "diagrams": [
     {
       "id": "dgm_main",
