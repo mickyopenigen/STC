@@ -11,4 +11,5 @@ export { modelKind } from './model/kind.js';
 export { registryKind } from './registry/kind.js';
 export { ontologyStubKind } from './ontology/kind.js';
 export * from './diff/diff.js';
-export { applyText, type ApplyTextResult } from './workflows/text.js';
+export { applyText, physicalizeText, type ApplyTextResult, type PhysicalizeTextResult } from './workflows/text.js';
+export { ENGINE_VERSION, PATTERNS, physicalize, type PatternDef, type PatternInput, type PhysCtx, type PhysicalizeResult } from './physicalize/engine.js';

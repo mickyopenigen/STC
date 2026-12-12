@@ -1,0 +1,103 @@
+{
+  "$schema": "https://schemas.stc.invalid/model.schema.v1.json",
+  "formatVersion": "1.0",
+  "model": {
+    "id": "lending",
+    "name": "Lending"
+  },
+  "settings": {},
+  "imports": [],
+  "vvls": [],
+  "objects": [
+    {
+      "attributes": [
+        {
+          "id": "att_borrower_id",
+          "keyRole": "primary",
+          "logicalType": "uuid",
+          "name": "Borrower id",
+          "nullable": false
+        }
+      ],
+      "id": "obj_borrower",
+      "layers": [
+        "logical"
+      ],
+      "name": "Borrower"
+    },
+    {
+      "attributes": [
+        {
+          "id": "att_loan_id",
+          "keyRole": "primary",
+          "logicalType": "uuid",
+          "name": "Loan id",
+          "nullable": false
+        }
+      ],
+      "id": "obj_loan",
+      "layers": [
+        "logical"
+      ],
+      "name": "Loan"
+    }
+  ],
+  "relationships": [
+    {
+      "cardinality": "M:N",
+      "from": "obj_borrower",
+      "id": "rel_borrower_loan",
+      "name": "Borrower loans",
+      "to": "obj_loan"
+    }
+  ],
+  "physical": [
+    {
+      "columns": [
+        {
+          "id": "col_borrower__borrower_id",
+          "name": "borrower_id",
+          "nullable": false,
+          "physicalType": "STRING",
+          "realizes": "att_borrower_id"
+        }
+      ],
+      "generatedBy": {
+        "engineVersion": "0.0.0",
+        "pattern": "1:1"
+      },
+      "id": "tbl_borrower",
+      "name": "borrower",
+      "primaryKey": [
+        "col_borrower__borrower_id"
+      ],
+      "realizes": [
+        "obj_borrower"
+      ]
+    },
+    {
+      "columns": [
+        {
+          "id": "col_loan__loan_id",
+          "name": "loan_id",
+          "nullable": false,
+          "physicalType": "STRING",
+          "realizes": "att_loan_id"
+        }
+      ],
+      "generatedBy": {
+        "engineVersion": "0.0.0",
+        "pattern": "1:1"
+      },
+      "id": "tbl_loan",
+      "name": "loan",
+      "primaryKey": [
+        "col_loan__loan_id"
+      ],
+      "realizes": [
+        "obj_loan"
+      ]
+    }
+  ],
+  "diagrams": []
+}

@@ -1,0 +1,157 @@
+{
+  "$schema": "https://schemas.stc.invalid/model.schema.v1.json",
+  "formatVersion": "1.0",
+  "model": {
+    "description": "Fictional retail-lending accounts and loans.",
+    "id": "product",
+    "name": "Product"
+  },
+  "settings": {
+    "targets": [
+      "databricks"
+    ]
+  },
+  "imports": [],
+  "vvls": [],
+  "objects": [
+    {
+      "attributes": [
+        {
+          "id": "att_account_number",
+          "keyRole": "primary",
+          "length": 16,
+          "logicalType": "string",
+          "name": "Account number",
+          "nullable": false
+        },
+        {
+          "id": "att_opened_on",
+          "logicalType": "date",
+          "name": "Opened on"
+        }
+      ],
+      "id": "obj_account",
+      "layers": [
+        "logical"
+      ],
+      "name": "Account"
+    },
+    {
+      "attributes": [
+        {
+          "id": "att_loan_id",
+          "keyRole": "primary",
+          "logicalType": "uuid",
+          "name": "Loan id",
+          "nullable": false
+        },
+        {
+          "id": "att_principal",
+          "logicalType": "decimal",
+          "name": "Principal",
+          "nullable": false,
+          "precision": 18,
+          "scale": 2
+        }
+      ],
+      "id": "obj_loan",
+      "layers": [
+        "logical"
+      ],
+      "name": "Loan"
+    }
+  ],
+  "relationships": [
+    {
+      "cardinality": "1:N",
+      "from": "obj_account",
+      "id": "rel_account_loan",
+      "name": "Account loans",
+      "to": "obj_loan"
+    }
+  ],
+  "physical": [
+    {
+      "columns": [
+        {
+          "id": "col_account__account_number",
+          "name": "account_number",
+          "nullable": false,
+          "physicalType": "STRING",
+          "realizes": "att_account_number"
+        },
+        {
+          "id": "col_account__opened_on",
+          "name": "opened_on",
+          "nullable": true,
+          "physicalType": "DATE",
+          "realizes": "att_opened_on"
+        }
+      ],
+      "generatedBy": {
+        "engineVersion": "0.0.0",
+        "pattern": "1:1"
+      },
+      "id": "tbl_account",
+      "name": "account",
+      "primaryKey": [
+        "col_account__account_number"
+      ],
+      "realizes": [
+        "obj_account"
+      ]
+    },
+    {
+      "columns": [
+        {
+          "id": "col_loan__loan_id",
+          "name": "loan_id",
+          "nullable": false,
+          "physicalType": "STRING",
+          "realizes": "att_loan_id"
+        },
+        {
+          "id": "col_loan__principal",
+          "name": "principal",
+          "nullable": false,
+          "physicalType": "DECIMAL(18,2)",
+          "realizes": "att_principal"
+        },
+        {
+          "id": "col_loan__account_number",
+          "name": "account_number",
+          "nullable": true,
+          "physicalType": "STRING",
+          "role": "foreignKey"
+        }
+      ],
+      "foreignKeys": [
+        {
+          "columns": [
+            "col_loan__account_number"
+          ],
+          "realizes": "rel_account_loan",
+          "references": {
+            "columns": [
+              "col_account__account_number"
+            ],
+            "table": "tbl_account"
+          }
+        }
+      ],
+      "generatedBy": {
+        "engineVersion": "0.0.0",
+        "pattern": "1:1"
+      },
+      "id": "tbl_loan",
+      "name": "loan",
+      "primaryKey": [
+        "col_loan__loan_id"
+      ],
+      "realizes": [
+        "obj_loan"
+      ]
+    }
+  ],
+  "diagrams": []
+}

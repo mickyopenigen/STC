@@ -1,0 +1,64 @@
+{
+  "columns": [
+    {
+      "id": "col_holds__customer_number",
+      "name": "customer_no",
+      "nullable": false,
+      "physicalType": "STRING",
+      "role": "foreignKey"
+    },
+    {
+      "id": "col_holds__account_number",
+      "name": "account_number",
+      "nullable": false,
+      "physicalType": "STRING",
+      "role": "foreignKey"
+    },
+    {
+      "id": "col_holds__audit_load_ts",
+      "name": "load_ts",
+      "nullable": false,
+      "physicalType": "TIMESTAMP",
+      "role": "audit"
+    }
+  ],
+  "foreignKeys": [
+    {
+      "columns": [
+        "col_holds__customer_number"
+      ],
+      "realizes": "lnk_holds",
+      "references": {
+        "columns": [
+          "col_customer__customer_number"
+        ],
+        "table": "tbl_customer"
+      }
+    },
+    {
+      "columns": [
+        "col_holds__account_number"
+      ],
+      "realizes": "lnk_holds",
+      "references": {
+        "columns": [
+          "product:col_account__account_number"
+        ],
+        "table": "product:tbl_account"
+      }
+    }
+  ],
+  "generatedBy": {
+    "engineVersion": "0.0.0",
+    "pattern": "bridge"
+  },
+  "id": "tbl_holds",
+  "name": "holds",
+  "primaryKey": [
+    "col_holds__customer_number",
+    "col_holds__account_number"
+  ],
+  "realizes": [
+    "lnk_holds"
+  ]
+}

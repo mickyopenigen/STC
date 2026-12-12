@@ -1,0 +1,269 @@
+import type { Cardinality, ModelDoc, ModelObject, PhysicalObject } from '@stc/schema';
+import { diff } from '../diff/diff.js';
+import type { DocumentKind, OpContext } from '../doc/kind.js';
+import { parseRef } from '../ids/refs.js';
+import { uniqueId } from '../ids/slug.js';
+import { modelRules } from '../model/rules.js';
+import type { RegistryView } from '../registry/view.js';
+import { diag, type Diagnostic } from '../validate/codes.js';
+import { namingProblem } from './naming.js';
+import { bridge, pinMatches, withForeignKey, type BridgeInput, type Connection, type End } from './patterns/bridge.js';
+import { keyAttributes, oneToOne } from './patterns/one-to-one.js';
+import { scd2 } from './patterns/scd2.js';
+import { physicalType, type TypedValue } from './types.js';
+
+/** Stamped into generatedBy; keep equal to packages/core/package.json "version" (checked by a test). */
+export const ENGINE_VERSION = '0.0.0';
+
+/** What a pattern may use. Diagnostics go to `diags`; `name`/`type`/`invalid` report on the driving logical element. */
+export interface PhysCtx {
+  readonly model: ModelDoc;
+  readonly engineVersion: string;
+  readonly diags: Diagnostic[];
+  /** `tbl_<slug>`, numeric suffix on collision. */
+  tableId(slug: string): string;
+  /** Returns `name`; NAMING_VIOLATION when it breaks settings.namingStandard. */
+  name(name: string, path: string, objectId: string): string;
+  /** Physical type for the model's target; PHYS_PARAM_INVALID when unmapped. */
+  type(t: TypedValue, path: string, objectId: string): string;
+  invalid(path: string, objectId: string, message: string): void;
+}
+
+export type PatternInput = { kind: 'object'; object: ModelObject; path: string } | BridgeInput;
+
+/** Pattern registry entry (P3a adds subtype.*). Object patterns take `object` inputs; bridge takes `bridge` inputs. */
+export interface PatternDef {
+  id: string;
+  expand(input: PatternInput, ctx: PhysCtx): PhysicalObject[];
+}
+
+export const PATTERNS: readonly PatternDef[] = [oneToOne, bridge, scd2];
+
+export interface PhysicalizeResult {
+  /** Sorted by ID. */
+  physical: PhysicalObject[];
+  /** NAMING_VIOLATION, PHYS_PARAM_INVALID, and REF_CROSS_UNRESOLVED for owned links whose ends do not resolve. */
+  diagnostics: Diagnostic[];
+}
+
+const byId = <T extends { id: string }>(a: T, b: T): number => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
+
+/**
+ * Pure and deterministic: logical objects (conceptual-only ones are skipped) -> pattern tables; relationships ->
+ * FK columns on the `to` table, or a bridge; registry links owned by this model (D44) -> the same, reading the
+ * other model's keys through `registry`. Assumes the model passed the structural rules.
+ */
+export function physicalize(model: ModelDoc, registry?: RegistryView, patterns: readonly PatternDef[] = PATTERNS): PhysicalizeResult {
+  const pattern = (id: string): PatternDef => {
+    const p = patterns.find((x) => x.id === id);
+    if (!p) throw new Error(`physicalize: no pattern ${id}`);
+    return p;
+  };
+  const ctx = context(model);
+  const tables = objectTables(model, ctx, pattern);
+  const foreign = new Map<string, PhysicalObject[]>();
+  const tablesOf = (m: ModelDoc): PhysicalObject[] => {
+    if (m.model.id === model.model.id) return tables;
+    if (!foreign.has(m.model.id)) foreign.set(m.model.id, objectTables(m, context(m), pattern)); // their diagnostics are theirs
+    return foreign.get(m.model.id) ?? [];
+  };
+  const endOf = (end: End['end'], m: ModelDoc, objectId: string): Omit<End, 'keys'> & { object: ModelObject } | undefined => {
+    const object = m.objects.find((o) => o.id === objectId);
+    const table = tablesOf(m).find((t) => t.realizes.includes(objectId));
+    return object && table ? { end, modelId: m.model.id, foreign: m !== model, table, object } : undefined;
+  };
+
+  const connect = (c: Connection & { cardinality: Cardinality; bridged: boolean; from: ReturnType<typeof endOf>; to: ReturnType<typeof endOf> }): void => {
+    if (!c.from || !c.to) return; // a conceptual-only end has no table
+    const withKeys = (e: NonNullable<typeof c.from>): End | undefined => {
+      const keys = keyAttributes(e.object).flatMap((attr) => {
+        const col = e.table.columns.find((x) => x.realizes === attr.id);
+        return col ? [{ attr, col }] : [];
+      });
+      if (keys.length) return { ...e, keys };
+      ctx.invalid(c.path, c.source, `${c.source} references ${e.object.id}, which has no primary-key or business-key attributes.`);
+      return undefined;
+    };
+    const from = withKeys(c.from);
+    const to = c.bridged ? withKeys(c.to) : { ...c.to, keys: [] };
+    if (!from || !to) return;
+    c.pins.forEach((p, k) => {
+      const e = p.end === 'from' ? from : to;
+      if (!e.keys.some((key) => pinMatches(p, e, key.attr)) || (!c.bridged && p.end === 'to')) {
+        ctx.invalid(`${c.pinsPath}/${k}`, c.source, `Pinned FK column ${p.attr} (${p.end}) is not a key of the ${p.end} end of ${c.source}.`);
+      }
+    });
+    if (c.bridged) {
+      tables.push(...pattern('bridge').expand({ ...c, kind: 'bridge', from, to }, ctx));
+    } else if (c.cardinality === 'M:N') {
+      ctx.invalid(c.path, c.source, `${c.source} is M:N, so it needs pattern bridge; FK columns cannot carry it.`);
+    } else if (to.foreign) {
+      ctx.invalid(c.path, c.source, `${c.source} puts FK columns on ${c.to.object.id}, which is not in the owner model ${model.model.id}.`);
+    } else {
+      // FK columns go on the `to` (many) side; optional because participation is not modelled.
+      tables.splice(tables.indexOf(to.table), 1, withForeignKey(to.table, from, c, ctx, true));
+    }
+  };
+
+  model.relationships
+    .map((r, i) => ({ r, path: `/relationships/${i}` }))
+    .sort((a, b) => byId(a.r, b.r))
+    .forEach(({ r, path }) =>
+      connect({
+        source: r.id,
+        name: r.name,
+        namePath: `${path}/name`,
+        path,
+        pins: r.physicalization?.params?.fkColumns ?? [],
+        pinsPath: `${path}/physicalization/params/fkColumns`,
+        cardinality: r.cardinality,
+        bridged: r.physicalization?.pattern === 'bridge',
+        from: endOf('from', model, r.from),
+        to: endOf('to', model, r.to),
+      }),
+    );
+
+  for (const l of [...(registry?.doc.links ?? [])].sort(byId)) {
+    if (l.physicalization?.owner !== model.model.id) continue;
+    const ends = (['from', 'to'] as const).map((end) => {
+      const { modelId, id } = parseRef(l[end]);
+      const m = modelId === model.model.id ? model : registry?.model(modelId ?? '');
+      if (!m?.objects.some((o) => o.id === id)) {
+        ctx.diags.push(diag('REF_CROSS_UNRESOLVED', '', l.id, `Registry link ${l.id} ${end} ${l[end]} does not resolve, so it was not physicalized.`));
+        return null;
+      }
+      return endOf(end, m, id);
+    });
+    if (ends[0] === null || ends[1] === null) continue;
+    connect({
+      source: l.id,
+      name: l.relationship,
+      namePath: '',
+      path: '',
+      pins: l.physicalization.params?.fkColumns ?? [],
+      pinsPath: '',
+      cardinality: l.cardinality,
+      bridged: l.physicalization.pattern === 'bridge',
+      from: ends[0],
+      to: ends[1],
+    });
+  }
+
+  duplicates(model, tables, ctx);
+  return { physical: tables.sort(byId), diagnostics: ctx.diags };
+}
+
+function context(model: ModelDoc): PhysCtx {
+  const taken = new Set<string>();
+  const diags: Diagnostic[] = [];
+  return {
+    model,
+    engineVersion: ENGINE_VERSION,
+    diags,
+    tableId(slug) {
+      const id = uniqueId('tbl', slug, taken);
+      taken.add(id);
+      return id;
+    },
+    name(name, path, objectId) {
+      const problem = namingProblem(name, model.settings.namingStandard);
+      if (problem) diags.push(diag('NAMING_VIOLATION', path, objectId, `Physical name ${problem} (settings.namingStandard).`));
+      return name;
+    },
+    type(t, path, objectId) {
+      const out = physicalType(t, model.settings);
+      if (out !== undefined) return out;
+      const target = model.settings.targets?.[0] ?? 'databricks';
+      diags.push(diag('PHYS_PARAM_INVALID', path, objectId, `No ${target} type for ${t.logicalType}; add settings.typeMapping.${target}.${t.logicalType}.`));
+      return t.logicalType;
+    },
+    invalid(path, objectId, message) {
+      diags.push(diag('PHYS_PARAM_INVALID', path, objectId, message));
+    },
+  };
+}
+
+/** Tables for logical objects, in object-ID order so collision suffixes are stable. */
+function objectTables(model: ModelDoc, ctx: PhysCtx, pattern: (id: string) => PatternDef): PhysicalObject[] {
+  return model.objects
+    .map((object, i) => ({ object, path: `/objects/${i}` }))
+    .filter(({ object }) => object.layers.includes('logical'))
+    .sort((a, b) => byId(a.object, b.object))
+    .flatMap(({ object, path }) => pattern(object.physicalization?.pattern ?? '1:1').expand({ kind: 'object', object, path }, ctx));
+}
+
+/** Table names are unique per model and column names per table (case-insensitive, as in Databricks). */
+function duplicates(model: ModelDoc, tables: readonly PhysicalObject[], ctx: PhysCtx): void {
+  const source = (t: PhysicalObject): [string, string] => {
+    const src = t.realizes[0];
+    const i = src.startsWith('obj_') ? model.objects.findIndex((o) => o.id === src) : model.relationships.findIndex((r) => r.id === src);
+    return [i < 0 ? '' : `/${src.startsWith('obj_') ? 'objects' : 'relationships'}/${i}`, src];
+  };
+  const check = (names: readonly string[], what: string, t: PhysicalObject): void => {
+    const seen = new Set<string>();
+    for (const n of names) {
+      if (seen.has(n.toLowerCase())) ctx.diags.push(diag('NAMING_VIOLATION', ...source(t), `Physical ${what} name "${n}" is used twice; rename or pin one.`));
+      seen.add(n.toLowerCase());
+    }
+  };
+  for (const t of tables) check(t.columns.map((c) => c.name), `column (in ${t.id})`, t);
+  const seen = new Set<string>();
+  for (const t of tables) {
+    if (seen.has(t.name.toLowerCase())) check([t.name, t.name], 'table', t);
+    seen.add(t.name.toLowerCase());
+  }
+}
+
+const isLink = (ref: string): boolean => parseRef(ref).id.startsWith('lnk_');
+
+/** True when a stored table holds content generated from registry links, which only a registry can regenerate. */
+export function hasLinkContent(doc: ModelDoc): boolean {
+  return doc.physical.some((t) => t.realizes.some(isLink) || (t.foreignKeys ?? []).some((f) => isLink(f.realizes)));
+}
+
+/**
+ * The validate/check rule: engine diagnostics plus drift between the stored physical section and a fresh run
+ * (PHYSICAL_DRIFT per table or column; an engineVersion-only difference is one PHYSICAL_ENGINE_VERSION warning, D55).
+ * Skipped while structural rules fail. `kind` is the model kind (passed in to avoid an import cycle).
+ */
+export function checkPhysical(doc: ModelDoc, ctx: OpContext, kind: DocumentKind<ModelDoc, never>): Diagnostic[] {
+  if (modelRules.some((r) => r.check(doc, ctx).some((d) => d.severity === 'error'))) return [];
+  const fresh = physicalize(doc, ctx.registry);
+  if (!ctx.registry && hasLinkContent(doc)) return [...fresh.diagnostics, unchecked()];
+  return [...fresh.diagnostics, ...drift(doc, fresh.physical, kind)];
+}
+
+export function unchecked(): Diagnostic {
+  return diag('REF_CROSS_UNCHECKED', '/physical', null, 'The physical section has tables from registry links; without a registry it cannot be checked or regenerated.');
+}
+
+function drift(doc: ModelDoc, fresh: PhysicalObject[], kind: DocumentKind<ModelDoc, never>): Diagnostic[] {
+  const at = new Map<string, string>();
+  doc.physical.forEach((t, i) => {
+    at.set(t.id, `/physical/${i}`);
+    t.columns.forEach((c, j) => at.set(c.id, `/physical/${i}/columns/${j}`));
+  });
+  const out: Diagnostic[] = [];
+  const stale: string[] = [];
+  for (const c of diff(doc, { ...doc, physical: fresh }, kind)) {
+    if (c.section !== 'physical') continue;
+    const fields = (c.fields ?? []).filter((f) => f.path !== '/generatedBy/engineVersion');
+    if (fields.length < (c.fields ?? []).length) stale.push(c.id);
+    if (c.kind === 'changed' && !fields.length) continue;
+    const base = at.get(c.id) ?? (c.parentId !== undefined ? `${at.get(c.parentId) ?? '/physical'}/columns` : '/physical');
+    const path = c.kind === 'changed' || c.kind === 'reordered' ? base + (fields[0]?.path ?? '') : base;
+    const what = c.kind === 'added' ? 'is missing from the stored physical section' : c.kind === 'removed' ? 'is not generated by the engine' : `is ${c.kind} (${fields.map((f) => f.path).join(', ')})`;
+    out.push(diag('PHYSICAL_DRIFT', path, c.id, `${c.id} ${what}; physical is generated (D23): run stc physicalize.`));
+  }
+  if (stale[0] !== undefined) {
+    out.push(
+      diag(
+        'PHYSICAL_ENGINE_VERSION',
+        `${at.get(stale[0]) ?? '/physical'}/generatedBy/engineVersion`,
+        stale[0],
+        `${stale.length} table(s) were generated by another engine version (now ${ENGINE_VERSION}); run stc physicalize to refresh.`,
+      ),
+    );
+  }
+  return out;
+}
