@@ -1,0 +1,16 @@
+{
+  "ok": false,
+  "exitCode": 1,
+  "diagnostics": [
+    {
+      "code": "OP_TARGET_NOT_FOUND",
+      "file": "customer/customer.model.json",
+      "message": "No object obj_missing.",
+      "objectId": "obj_missing",
+      "opIndex": 6,
+      "path": "/objects",
+      "severity": "error"
+    }
+  ],
+  "writes": []
+}

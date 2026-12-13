@@ -1,0 +1,279 @@
+# @stc/cli: the `stc` binary
+
+`stc` is a thin I/O shell over `@stc/core`. Every command reads files through a `Host`, calls a pure core
+workflow, and writes only after validation passes (temp file in the same directory, fsync, rename).
+The examples use the fictional retail-lending fixture in `test/fixtures/lending/`.
+
+## Conventions
+
+- **Exit codes:** `0` ok, `1` validation failure, `2` usage error (bad arguments or input), `3` I/O error.
+- **`--json`** on every command prints one envelope (`stc schema cli-result`), written by the canonical
+  serializer: `{ ok, exitCode, data?, diagnostics, writes }`. Paths are relative to the working directory, with `/`.
+- **Diagnostics** carry `code`, `severity`, `path` (JSON pointer), `objectId`, `message`, and `opIndex` (apply) and
+  `file` where they apply. Codes come from core's catalogue, plus two shell codes: `CLI_USAGE` (exit 2) and `CLI_IO` (exit 3).
+- **Registry:** `--registry <path>` names `registry.json`; a bare `--registry` finds it by walking up from the file
+  (or the cwd). `apply` and `add` always check a model against the `registry.json` found by walking up, if there is one.
+- Human output goes to stdout on success and stderr on failure.
+
+## Commands
+
+### `stc init <name> [--dir <dir>]`
+
+Creates `<dir>/<slug>.model.json`, an empty canonical model. Refuses (exit 2) to overwrite an existing file.
+
+```json
+$ stc init "Loan Book" --json
+{
+  "ok": true,
+  "exitCode": 0,
+  "data": {
+    "file": "loan_book.model.json",
+    "modelId": "loan_book"
+  },
+  "diagnostics": [],
+  "writes": [
+    "loan_book.model.json"
+  ]
+}
+```
+
+### `stc validate [file] [--registry [path]] [--strict]`
+
+Validates a model, registry (`registry.json`) or ontology (`*.ontology.json`) file. Without `--registry`,
+cross-model refs are `REF_CROSS_UNCHECKED` warnings; with it they must resolve. With `--registry` and no file,
+it validates the registry and every file it registers. `FMT_NOT_CANONICAL` is a warning, or an error with `--strict`.
+
+```json
+$ stc validate --registry --json      # customer's diagram points at product:obj_gone
+{
+  "ok": false,
+  "exitCode": 1,
+  "data": {
+    "files": [
+      "registry.json",
+      "customer/customer.model.json",
+      "product/product.model.json",
+      "reference/reference.model.json"
+    ]
+  },
+  "diagnostics": [
+    {
+      "code": "REF_CROSS_UNRESOLVED",
+      "file": "customer/customer.model.json",
+      "message": "product:obj_gone does not resolve: model product has no obj_gone.",
+      "objectId": "dgm_main",
+      "path": "/diagrams/0/nodes/1/ref",
+      "severity": "error"
+    }
+  ],
+  "writes": []
+}
+```
+
+### `stc show <file> [--object <id>]`
+
+Prints a model (`data.model`) or one object (`data.object`). An unknown `--object` is a usage error.
+
+```json
+$ stc show product/product.model.json --object obj_account --json
+{
+  "ok": true,
+  "exitCode": 0,
+  "data": {
+    "object": {
+      "attributes": [
+        {
+          "id": "att_account_id",
+          "keyRole": "primary",
+          "logicalType": "bigint",
+          "name": "Account id"
+        }
+      ],
+      "id": "obj_account",
+      "layers": [
+        "logical"
+      ],
+      "name": "Account"
+    }
+  },
+  "diagnostics": [],
+  "writes": []
+}
+```
+
+### `stc apply <file> <ops.json> [--dry-run]`
+
+Applies a JSON op batch (`stc schema ops`) to a model or registry, all or nothing. On success `data` has the
+ops as applied (with assigned IDs) and their exact `inverse`. On failure nothing is written and each
+diagnostic names the failing op's `opIndex`. `--dry-run` does everything except the write.
+
+```json
+$ stc apply product/product.model.json ops.json --json   # op 1 names obj_nope
+{
+  "ok": false,
+  "exitCode": 1,
+  "diagnostics": [
+    {
+      "code": "OP_TARGET_NOT_FOUND",
+      "file": "product/product.model.json",
+      "message": "No object obj_nope.",
+      "objectId": "obj_nope",
+      "opIndex": 1,
+      "path": "/objects",
+      "severity": "error"
+    }
+  ],
+  "writes": []
+}
+```
+
+### `stc add entity|attribute|vvl|rel <file> <name> …`
+
+Sugar that builds one op and applies it; `data.id` is the assigned ID.
+
+- `stc add entity <file> <name> [--id obj_…] [--layers conceptual,logical]` (default `logical`)
+- `stc add attribute <file> <name> --object <obj_id> --logical-type <type> [--length n] [--precision p] [--scale s] [--id att_…]`
+- `stc add vvl <file> <name> [--values A,B,C] [--id vvl_…]`
+- `stc add rel <file> <name> --from <obj_id> --to <obj_id> --cardinality <1:1|1:N|M:N…> [--id rel_…]`
+
+```json
+$ stc add attribute product/product.model.json "Opened on" --object obj_account --logical-type date --json
+{
+  "ok": true,
+  "exitCode": 0,
+  "data": {
+    "applied": [
+      {
+        "id": "att_opened_on",
+        "logicalType": "date",
+        "name": "Opened on",
+        "objectId": "obj_account",
+        "op": "addAttribute"
+      }
+    ],
+    "changed": true,
+    "dryRun": false,
+    "id": "att_opened_on",
+    "inverse": [
+      {
+        "id": "att_opened_on",
+        "op": "removeAttribute"
+      }
+    ]
+  },
+  "diagnostics": [],
+  "writes": [
+    "product/product.model.json"
+  ]
+}
+```
+
+### `stc registry add <id> <path> [--ontology <path>] [--registry <path>]`
+
+Registers a model (paths are relative to `registry.json`; the files must exist). Creates `registry.json` in the
+cwd (or at `--registry`) when none is found. `data` is the applied op, its inverse and `data.registry`.
+
+### `stc registry link <from> <to> --relationship <name> --cardinality <c> [--owner <modelId> --pattern bridge|fk] [--id lnk_…] [--registry <path>]`
+
+Adds a cross-model link between `<modelId>:<obj_id>` refs; both must resolve. `--owner` and `--pattern` go together
+and set the link's physicalization (D44).
+
+```json
+$ stc registry link customer:obj_customer product:obj_account --relationship holds --cardinality M:N --owner customer --pattern bridge --json
+{
+  "ok": true,
+  "exitCode": 0,
+  "data": {
+    "applied": [
+      {
+        "cardinality": "M:N",
+        "from": "customer:obj_customer",
+        "id": "lnk_holds",
+        "op": "addLink",
+        "physicalization": {
+          "owner": "customer",
+          "pattern": "bridge"
+        },
+        "relationship": "holds",
+        "to": "product:obj_account"
+      }
+    ],
+    "changed": true,
+    "dryRun": false,
+    "id": "lnk_holds",
+    "inverse": [
+      {
+        "id": "lnk_holds",
+        "op": "removeLink"
+      }
+    ],
+    "registry": "registry.json"
+  },
+  "diagnostics": [],
+  "writes": [
+    "registry.json"
+  ]
+}
+```
+
+### `stc registry list [--registry <path>]`
+
+```json
+$ stc registry list --json
+{
+  "ok": true,
+  "exitCode": 0,
+  "data": {
+    "links": [
+      {
+        "cardinality": "M:N",
+        "from": "customer:obj_customer",
+        "id": "lnk_holds",
+        "physicalization": {
+          "owner": "customer",
+          "pattern": "bridge"
+        },
+        "relationship": "holds",
+        "to": "product:obj_account"
+      }
+    ],
+    "models": [
+      {
+        "id": "customer",
+        "path": "customer/customer.model.json"
+      },
+      {
+        "id": "product",
+        "path": "product/product.model.json"
+      },
+      {
+        "id": "reference",
+        "path": "reference/reference.model.json"
+      }
+    ],
+    "registry": "registry.json"
+  },
+  "diagnostics": [],
+  "writes": []
+}
+```
+
+### `stc schema <model|registry|ontology|ops|cli-result|commands>`
+
+Prints a published JSON Schema (D57). Human mode prints the schema itself; `--json` wraps it.
+
+```json
+$ stc schema registry --json
+{
+  "ok": true,
+  "exitCode": 0,
+  "data": {
+    "name": "registry",
+    "schema": { "…": "the registry.schema.v1.json document" }
+  },
+  "diagnostics": [],
+  "writes": []
+}
+```
+
+`stc physicalize` and `stc diff` are documented with the issues that add them.

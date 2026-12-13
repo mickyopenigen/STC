@@ -1,0 +1,66 @@
+import { randomUUID } from 'node:crypto';
+import { access, mkdir, open, readFile, rename, rm } from 'node:fs/promises';
+import { basename, dirname, join, resolve } from 'node:path';
+
+/** All file access of a command goes through this; failures surface as HostError (exit 3). */
+export interface Host {
+  readText(path: string): Promise<string>;
+  /** Temp file in the same directory, fsync, rename. The target is untouched on any failure. */
+  writeTextAtomic(path: string, text: string): Promise<void>;
+  exists(path: string): Promise<boolean>;
+  /** Nearest `name` in `from` or any ancestor directory. */
+  findUp(name: string, from: string): Promise<string | undefined>;
+  cwd(): string;
+}
+
+/** `message` never repeats the absolute path (output stays machine-independent); the shell adds a relative `file`. */
+export class HostError extends Error {
+  constructor(
+    readonly path: string,
+    cause: unknown,
+  ) {
+    const code = (cause as { code?: unknown } | null)?.code;
+    super(typeof code === 'string' ? `I/O error ${code}` : String(cause), { cause });
+  }
+}
+
+export function createNodeHost(cwd: string = process.cwd()): Host {
+  const exists = (p: string): Promise<boolean> => access(p).then(
+    () => true,
+    () => false,
+  );
+  return {
+    cwd: () => cwd,
+    exists,
+    async readText(path) {
+      try {
+        return await readFile(path, 'utf8');
+      } catch (e) {
+        throw new HostError(path, e);
+      }
+    },
+    async writeTextAtomic(path, text) {
+      const tmp = join(dirname(path), `.${basename(path)}.${randomUUID()}.tmp`);
+      try {
+        await mkdir(dirname(path), { recursive: true });
+        const fh = await open(tmp, 'wx');
+        try {
+          await fh.writeFile(text, 'utf8');
+          await fh.sync();
+        } finally {
+          await fh.close();
+        }
+        await rename(tmp, path);
+      } catch (e) {
+        await rm(tmp, { force: true });
+        throw new HostError(path, e);
+      }
+    },
+    async findUp(name, from) {
+      for (let dir = resolve(from); ; dir = dirname(dir)) {
+        if (await exists(join(dir, name))) return join(dir, name);
+        if (dirname(dir) === dir) return undefined;
+      }
+    },
+  };
+}
