@@ -1,10 +1,11 @@
 import { readdirSync, readFileSync } from 'node:fs';
+import { sep } from 'node:path';
 import type { ModelDoc } from '@stc/schema';
 import { describe, expect, it } from 'vitest';
 import { applyText, createRegistryView, load, modelKind, physicalizeText, registryKind, serialize, validateText } from '../src/index.js';
 
 const root = new URL('../../../examples/', import.meta.url);
-const files = readdirSync(root, { recursive: true, encoding: 'utf8' }).filter((f) => f.endsWith('.json')).sort();
+const files = readdirSync(root, { recursive: true, encoding: 'utf8' }).filter((f) => f.endsWith('.json')).map((f) => f.split(sep).join('/')).sort();
 const read = (f: string): string => readFileSync(new URL(f, root), 'utf8');
 
 const models = new URL('retail-lending/models/', root);
