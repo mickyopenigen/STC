@@ -45,7 +45,7 @@ function checkModel(doc: ModelDoc, ctx: OpContext): Diagnostic[] {
       out.push(diag('REF_CROSS_UNCHECKED', path, objectId, `${r} was not checked: no registry was given.`));
       return undefined;
     }
-    const res = ctx.registry.resolve(r, self);
+    const res = ctx.registry.resolve(r, self, doc.imports);
     if (res.ok) return res.entity as T;
     if (res.reason === 'not-imported') {
       out.push(diag('REF_CROSS_NOT_IMPORTED', path, objectId, `${r} is used but not listed in imports.`));
@@ -61,7 +61,7 @@ function checkModel(doc: ModelDoc, ctx: OpContext): Diagnostic[] {
     if (a?.vvlRef === undefined) return undefined;
     const { modelId, id } = parseRef(a.vvlRef);
     if (modelId === null) return vvls.get(id);
-    const res = ctx.registry?.resolve(a.vvlRef, self);
+    const res = ctx.registry?.resolve(a.vvlRef, self, doc.imports);
     return res?.ok ? (res.entity as Vvl) : undefined;
   }
 

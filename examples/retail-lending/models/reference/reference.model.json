@@ -1,0 +1,81 @@
+{
+  "$schema": "https://schemas.stc.invalid/model.schema.v1.json",
+  "formatVersion": "1.0",
+  "model": {
+    "id": "reference",
+    "name": "Reference"
+  },
+  "settings": {},
+  "imports": [],
+  "vvls": [
+    {
+      "description": "Countries the fictional lender serves.",
+      "id": "vvl_country",
+      "name": "Country",
+      "values": [
+        {
+          "code": "DE",
+          "label": "Germany"
+        },
+        {
+          "code": "GB",
+          "label": "United Kingdom"
+        },
+        {
+          "code": "IE",
+          "label": "Ireland"
+        },
+        {
+          "code": "NL",
+          "label": "Netherlands"
+        }
+      ]
+    },
+    {
+      "description": "Currencies the fictional lender accepts.",
+      "id": "vvl_currency",
+      "name": "Currency",
+      "values": [
+        {
+          "code": "EUR",
+          "label": "Euro"
+        },
+        {
+          "code": "GBP",
+          "label": "Pound sterling"
+        },
+        {
+          "code": "USD",
+          "label": "US dollar"
+        }
+      ]
+    },
+    {
+      "description": "Kinds of lending product.",
+      "id": "vvl_product_type",
+      "name": "Product type",
+      "values": [
+        {
+          "code": "PERSONAL_LOAN",
+          "label": "Personal loan"
+        },
+        {
+          "code": "MORTGAGE",
+          "label": "Mortgage"
+        },
+        {
+          "code": "CAR_LOAN",
+          "label": "Car loan"
+        },
+        {
+          "code": "OVERDRAFT",
+          "label": "Overdraft"
+        }
+      ]
+    }
+  ],
+  "objects": [],
+  "relationships": [],
+  "physical": [],
+  "diagrams": []
+}
