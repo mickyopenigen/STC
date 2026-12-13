@@ -94,8 +94,11 @@ export function physicalize(model: ModelDoc, registry?: RegistryView, patterns: 
     if (c.tableName !== undefined && !c.bridged) ctx.invalid(c.tableNamePath, c.source, `${c.source} pins tableName, which only applies to pattern bridge.`);
     c.pins.forEach((p, k) => {
       const e = p.end === 'from' ? from : to;
+      const what = p.attr ?? 'surrogate key';
       if (!e.keys.some((key) => pinMatches(p, e, key.attr)) || (!c.bridged && p.end === 'to')) {
-        ctx.invalid(`${c.pinsPath}/${k}`, c.source, `Pinned FK column ${p.attr} (${p.end}) is not a referenced key of the ${p.end} end of ${c.source} (see fkReferences).`);
+        ctx.invalid(`${c.pinsPath}/${k}`, c.source, `Pinned FK column ${what} (${p.end}) is not what the ${p.end} end of ${c.source} references (see fkReferences).`);
+      } else if (c.pins.slice(0, k).some((q) => q.end === p.end && q.attr === p.attr)) {
+        ctx.invalid(`${c.pinsPath}/${k}`, c.source, `FK column ${what} (${p.end}) of ${c.source} is pinned twice.`);
       }
     });
     if (c.bridged) {

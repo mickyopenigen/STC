@@ -1074,7 +1074,7 @@
     },
     "fkColumnPin": {
       "title": "FkColumnPin",
-      "description": "Pins the physical name of the FK column derived from a key attribute of one end (D43).",
+      "description": "Pins the physical name of an FK column of one end (D43): with attr, the column derived from that key attribute; without attr, the single column referencing the end's surrogate key.",
       "type": "object",
       "properties": {
         "end": {
@@ -1093,7 +1093,6 @@
       },
       "required": [
         "end",
-        "attr",
         "name"
       ],
       "additionalProperties": false

@@ -163,11 +163,29 @@ describe('FK references and bridge table names', () => {
     expect(refs(c, linkView({ fkReferences: 'businessKey' }), 'tbl_holds')[0]).toEqual({ table: 'tbl_customer', columns: ['col_customer__customer_number'] });
   });
 
-  it('rejects a pin on a key attribute when the FK references the surrogate key', () => {
+  it('rejects an attr pin when that end references the surrogate key', () => {
     const m = withRel(c, { fkColumns: [{ end: 'to', attr: 'att_address_id', name: 'addr_id' }] });
     expect(physicalize(m, view()).diagnostics.map((d) => [d.code, d.path])).toEqual([
       ['PHYS_PARAM_INVALID', '/relationships/0/physicalization/params/fkColumns/0'],
     ]);
+  });
+
+  it('lets an attr-less pin rename the surrogate FK column, for a relationship and for the holds link', () => {
+    const col = (m: ModelDoc, v: RegistryView, id: string, colId: string): [string | undefined, string[]] => {
+      const r = physicalize(m, v);
+      return [r.physical.find((t) => t.id === id)?.columns.find((x) => x.id === colId)?.name, r.diagnostics.map((d) => d.code)];
+    };
+    const pin = { fkColumns: [{ end: 'from', name: 'cust_sk' }] };
+    expect(col(withRel(c, pin), view(), 'tbl_customer_address', 'col_customer_address__customer_sk')).toEqual(['cust_sk', []]);
+    expect(col(c, linkView(pin), 'tbl_holds', 'col_holds__customer_sk')).toEqual(['cust_sk', []]);
+  });
+
+  it('rejects an attr-less pin on a business-key end, duplicate pins, and checks pinned surrogate names', () => {
+    const diags = (params: Record<string, unknown>): string[][] => physicalize(withRel(c, params), view()).diagnostics.map((d) => [d.code, d.path]);
+    const at = (k: number, tail = ''): string => `/relationships/0/physicalization/params/fkColumns/${k}${tail}`;
+    expect(diags({ fkReferences: 'businessKey', fkColumns: [{ end: 'from', name: 'cust_sk' }] })).toEqual([['PHYS_PARAM_INVALID', at(0)]]);
+    expect(diags({ fkColumns: [{ end: 'from', name: 'a_sk' }, { end: 'from', name: 'b_sk' }] })).toEqual([['PHYS_PARAM_INVALID', at(1)]]);
+    expect(diags({ fkColumns: [{ end: 'from', name: 'Cust-SK' }] })).toEqual([['NAMING_VIOLATION', at(0, '/name')]]);
   });
 
   it('pins the bridge table name without changing its ID, for a relationship and for the holds link', () => {

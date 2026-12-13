@@ -54,8 +54,11 @@ export const bridge: PatternDef = {
 };
 
 export function pinMatches(p: FkColumnPin, e: Pick<End, 'end' | 'modelId'>, attr: string | undefined): boolean {
+  if (p.end !== e.end) return false;
+  // An attr-less pin names the surrogate FK column; a pin with attr names a key-attribute FK column.
+  if (p.attr === undefined || attr === undefined) return p.attr === attr;
   const r = parseRef(p.attr);
-  return p.end === e.end && r.id === attr && (r.modelId === null || r.modelId === e.modelId);
+  return r.id === attr && (r.modelId === null || r.modelId === e.modelId);
 }
 
 /** Adds one FK column per key of `e` (named after the referenced column unless pinned) before any scd2/audit columns. */
