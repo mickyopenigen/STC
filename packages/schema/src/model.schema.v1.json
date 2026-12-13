@@ -260,6 +260,9 @@
           },
           "maxItems": 1
         },
+        "fkReferences": {
+          "$ref": "#/$defs/fkReferences"
+        },
         "surrogateKey": {
           "title": "SurrogateKeySettings",
           "type": "object",
@@ -1104,9 +1107,25 @@
           "items": {
             "$ref": "#/$defs/fkColumnPin"
           }
+        },
+        "fkReferences": {
+          "$ref": "#/$defs/fkReferences"
+        },
+        "tableName": {
+          "description": "Pins the bridge table's physical name (pattern bridge only); the tbl_ ID is unchanged.",
+          "type": "string",
+          "minLength": 1
         }
       },
       "additionalProperties": false
+    },
+    "fkReferences": {
+      "title": "FkReferences",
+      "description": "What derived FK columns reference: the target's surrogate key (falls back to its primary key when it has none) or its business/primary key.",
+      "enum": [
+        "surrogateKey",
+        "businessKey"
+      ]
     },
     "relationshipPhysicalization": {
       "title": "RelationshipPhysicalization",

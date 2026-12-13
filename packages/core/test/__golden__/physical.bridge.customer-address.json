@@ -53,7 +53,7 @@
     "pattern": "bridge"
   },
   "id": "tbl_customer_address",
-  "name": "customer_address",
+  "name": "customer_address_xref",
   "primaryKey": [
     "col_customer_address__customer_number",
     "col_customer_address__address_id"

@@ -123,6 +123,78 @@ describe('physicalize', () => {
   });
 });
 
+describe('FK references and bridge table names', () => {
+  type Ref = { table: string; columns: string[] };
+  const refs = (m: ModelDoc, registry: RegistryView | undefined, id: string): Ref[] =>
+    (physicalize(m, registry).physical.find((t) => t.id === id)?.foreignKeys ?? []).map((f) => f.references);
+  const c = doc(customerText);
+  const withRel = (m: ModelDoc, params: Record<string, unknown>): ModelDoc => ({
+    ...m,
+    relationships: m.relationships.map((r) => ({ ...r, physicalization: { pattern: 'bridge' as const, params } })),
+  });
+  const linkView = (params: Record<string, unknown>): RegistryView => {
+    const v = view();
+    const doc = { ...v.doc, links: v.doc.links.map((l) => ({ ...l, physicalization: { owner: 'customer', pattern: 'bridge' as const, params } })) };
+    return createRegistryView(doc, new Map(v.modelIds().map((id) => [id, v.model(id) as ModelDoc])));
+  };
+
+  it('defaults to the surrogate key, including an scd2 parent, and falls back to the PK without one', () => {
+    expect(refs(c, view(), 'tbl_holds')).toEqual([
+      { table: 'tbl_customer', columns: ['col_customer__surrogate_key'] }, // scd2 parent: its surrogate
+      { table: 'product:tbl_account', columns: ['product:col_account__account_number'] }, // product has no surrogate
+    ]);
+    expect(refs(withRel(c, {}), view(), 'tbl_customer_address')).toEqual([
+      { table: 'tbl_customer', columns: ['col_customer__surrogate_key'] },
+      { table: 'tbl_address', columns: ['col_address__surrogate_key'] },
+    ]);
+  });
+
+  it('honours settings.fkReferences = businessKey', () => {
+    const m = { ...withRel(c, {}), settings: { ...c.settings, fkReferences: 'businessKey' as const } };
+    expect(refs(m, view(), 'tbl_customer_address')).toEqual([
+      { table: 'tbl_customer', columns: ['col_customer__customer_number'] },
+      { table: 'tbl_address', columns: ['col_address__address_id'] },
+    ]);
+    expect(refs(m, view(), 'tbl_holds')[0]).toEqual({ table: 'tbl_customer', columns: ['col_customer__customer_number'] });
+  });
+
+  it('lets a relationship or link override the setting', () => {
+    expect(refs(c, view(), 'tbl_customer_address')[0]).toEqual({ table: 'tbl_customer', columns: ['col_customer__customer_number'] });
+    expect(refs(c, linkView({ fkReferences: 'businessKey' }), 'tbl_holds')[0]).toEqual({ table: 'tbl_customer', columns: ['col_customer__customer_number'] });
+  });
+
+  it('rejects a pin on a key attribute when the FK references the surrogate key', () => {
+    const m = withRel(c, { fkColumns: [{ end: 'to', attr: 'att_address_id', name: 'addr_id' }] });
+    expect(physicalize(m, view()).diagnostics.map((d) => [d.code, d.path])).toEqual([
+      ['PHYS_PARAM_INVALID', '/relationships/0/physicalization/params/fkColumns/0'],
+    ]);
+  });
+
+  it('pins the bridge table name without changing its ID, for a relationship and for the holds link', () => {
+    expect(physicalize(c, view()).physical.find((t) => t.id === 'tbl_customer_address')?.name).toBe('customer_address_xref');
+    const t = physicalize(c, linkView({ tableName: 'customer_account_holding' })).physical.find((x) => x.realizes[0] === 'lnk_holds');
+    expect([t?.id, t?.name]).toEqual(['tbl_holds', 'customer_account_holding']);
+  });
+
+  it('checks a pinned table name against the naming standard and rejects it off a bridge', () => {
+    const bad = withRel(c, { tableName: 'Customer-Address' });
+    expect(physicalize(bad, view()).diagnostics.map((d) => [d.code, d.path])).toEqual([['NAMING_VIOLATION', '/relationships/0/physicalization/params/tableName']]);
+    const p = doc(productText);
+    const fk = { ...p, relationships: p.relationships.map((r) => ({ ...r, physicalization: { params: { tableName: 'x' } } })) };
+    expect(physicalize(fk).diagnostics.map((d) => [d.code, d.path])).toEqual([['PHYS_PARAM_INVALID', '/relationships/0/physicalization/params/tableName']]);
+  });
+
+  it("makes customer drift when product:obj_account's surrogate key changes type", () => {
+    const sk = (strategy: string): string => productText.replace('"settings": {', `"settings": {\n    "surrogateKey": {\n      "strategy": "${strategy}"\n    },`);
+    const synced = physicalizeText(customerText, { registry: view({ product: sk('identity') }) });
+    if (!synced.ok) throw new Error(JSON.stringify(synced.errors));
+    expect(codes(synced.text, view({ product: sk('identity') }))).toEqual([]);
+    expect(codes(synced.text, view({ product: sk('uuid') }))).toEqual([
+      { code: 'PHYSICAL_DRIFT', path: '/physical/3/columns/1/physicalType', objectId: 'col_holds__account_sk' },
+    ]);
+  });
+});
+
 describe('naming standard', () => {
   it('applies abbreviations, case, prefix and suffix', () => {
     const abbreviations = [{ word: 'number', abbreviation: 'no' }];

@@ -183,7 +183,9 @@
               "end": "to",
               "name": "addr_id"
             }
-          ]
+          ],
+          "fkReferences": "businessKey",
+          "tableName": "customer_address_xref"
         },
         "pattern": "bridge"
       },
@@ -402,7 +404,7 @@
         "pattern": "bridge"
       },
       "id": "tbl_customer_address",
-      "name": "customer_address",
+      "name": "customer_address_xref",
       "primaryKey": [
         "col_customer_address__customer_number",
         "col_customer_address__address_id"
@@ -414,10 +416,10 @@
     {
       "columns": [
         {
-          "id": "col_holds__customer_number",
-          "name": "customer_no",
+          "id": "col_holds__customer_sk",
+          "name": "customer_sk",
           "nullable": false,
-          "physicalType": "STRING",
+          "physicalType": "BIGINT",
           "role": "foreignKey"
         },
         {
@@ -438,12 +440,12 @@
       "foreignKeys": [
         {
           "columns": [
-            "col_holds__customer_number"
+            "col_holds__customer_sk"
           ],
           "realizes": "lnk_holds",
           "references": {
             "columns": [
-              "col_customer__customer_number"
+              "col_customer__surrogate_key"
             ],
             "table": "tbl_customer"
           }
@@ -468,7 +470,7 @@
       "id": "tbl_holds",
       "name": "holds",
       "primaryKey": [
-        "col_holds__customer_number",
+        "col_holds__customer_sk",
         "col_holds__account_number"
       ],
       "realizes": [

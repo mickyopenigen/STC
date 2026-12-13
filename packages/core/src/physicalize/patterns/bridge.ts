@@ -1,4 +1,4 @@
-import type { Attribute, FkColumnPin, PhysicalColumn, PhysicalObject } from '@stc/schema';
+import type { FkColumnPin, PhysicalColumn, PhysicalObject } from '@stc/schema';
 import { parseRef } from '../../ids/refs.js';
 import type { PatternDef, PhysCtx } from '../engine.js';
 import { tableName } from '../naming.js';
@@ -11,7 +11,8 @@ export interface End {
   /** The end lives in another model: physical refs are qualified `<modelId>:<id>`. */
   foreign: boolean;
   table: PhysicalObject;
-  keys: { attr: Attribute; col: PhysicalColumn }[];
+  /** Referenced columns; `attr` is set for key-attribute columns, absent for a surrogate key. `slug` seeds the FK column ID. */
+  keys: { attr?: string; slug: string; col: PhysicalColumn }[];
 }
 
 /** What drives FK columns: a relationship (paths into the model) or a registry link (path ''). */
@@ -22,6 +23,9 @@ export interface Connection {
   path: string;
   pins: readonly FkColumnPin[];
   pinsPath: string;
+  /** Pinned bridge table name and its path. */
+  tableName?: string;
+  tableNamePath: string;
 }
 
 export interface BridgeInput extends Connection {
@@ -37,7 +41,9 @@ export const bridge: PatternDef = {
     const id = ctx.tableId(input.source.slice(input.source.indexOf('_') + 1));
     const t: PhysicalObject = {
       id,
-      name: ctx.name(tableName(input.name, ctx.model.settings.namingStandard), input.namePath, input.source),
+      name: input.tableName !== undefined
+        ? ctx.name(input.tableName, input.tableNamePath, input.source)
+        : ctx.name(tableName(input.name, ctx.model.settings.namingStandard), input.namePath, input.source),
       realizes: [input.source],
       generatedBy: { pattern: 'bridge', engineVersion: ctx.engineVersion },
       columns: auditColumns(id, new Set(), ctx, input.source),
@@ -47,20 +53,20 @@ export const bridge: PatternDef = {
   },
 };
 
-export function pinMatches(p: FkColumnPin, e: End, a: Attribute): boolean {
+export function pinMatches(p: FkColumnPin, e: Pick<End, 'end' | 'modelId'>, attr: string | undefined): boolean {
   const r = parseRef(p.attr);
-  return p.end === e.end && r.id === a.id && (r.modelId === null || r.modelId === e.modelId);
+  return p.end === e.end && r.id === attr && (r.modelId === null || r.modelId === e.modelId);
 }
 
 /** Adds one FK column per key of `e` (named after the referenced column unless pinned) before any scd2/audit columns. */
 export function withForeignKey(t: PhysicalObject, e: End, c: Connection, ctx: PhysCtx, nullable: boolean): PhysicalObject {
   const taken = new Set(t.columns.map((x) => x.id));
   const q = (id: string): string => (e.foreign ? `${e.modelId}:${id}` : id);
-  const cols: PhysicalColumn[] = e.keys.map(({ attr, col }) => {
+  const cols: PhysicalColumn[] = e.keys.map(({ attr, slug, col }) => {
     const k = c.pins.findIndex((p) => pinMatches(p, e, attr));
     const pin = c.pins[k];
     return {
-      id: columnId(t.id, attr.id.slice('att_'.length), taken),
+      id: columnId(t.id, slug, taken),
       name: ctx.name(pin?.name ?? col.name, pin ? `${c.pinsPath}/${k}/name` : c.path, c.source),
       physicalType: col.physicalType,
       nullable,

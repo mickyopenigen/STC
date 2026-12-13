@@ -1,4 +1,4 @@
-import type { Cardinality, ModelDoc, ModelObject, PhysicalObject } from '@stc/schema';
+import type { Cardinality, FkReferences, ModelDoc, ModelObject, PhysicalObject } from '@stc/schema';
 import { diff } from '../diff/diff.js';
 import type { DocumentKind, OpContext } from '../doc/kind.js';
 import { parseRef } from '../ids/refs.js';
@@ -73,12 +73,16 @@ export function physicalize(model: ModelDoc, registry?: RegistryView, patterns: 
     return object && table ? { end, modelId: m.model.id, foreign: m !== model, table, object } : undefined;
   };
 
-  const connect = (c: Connection & { cardinality: Cardinality; bridged: boolean; from: ReturnType<typeof endOf>; to: ReturnType<typeof endOf> }): void => {
+  const connect = (c: Connection & { cardinality: Cardinality; bridged: boolean; fkReferences: FkReferences | undefined; from: ReturnType<typeof endOf>; to: ReturnType<typeof endOf> }): void => {
     if (!c.from || !c.to) return; // a conceptual-only end has no table
+    // Override -> setting -> surrogateKey; a target without a surrogate is referenced by its key attributes.
+    const refs = c.fkReferences ?? model.settings.fkReferences ?? 'surrogateKey';
     const withKeys = (e: NonNullable<typeof c.from>): End | undefined => {
-      const keys = keyAttributes(e.object).flatMap((attr) => {
-        const col = e.table.columns.find((x) => x.realizes === attr.id);
-        return col ? [{ attr, col }] : [];
+      const sk = refs === 'surrogateKey' ? e.table.columns.find((x) => x.role === 'surrogateKey') : undefined;
+      if (sk) return { ...e, keys: [{ slug: `${e.table.id.slice('tbl_'.length)}_sk`, col: sk }] };
+      const keys = keyAttributes(e.object).flatMap((a) => {
+        const col = e.table.columns.find((x) => x.realizes === a.id);
+        return col ? [{ attr: a.id, slug: a.id.slice('att_'.length), col }] : [];
       });
       if (keys.length) return { ...e, keys };
       ctx.invalid(c.path, c.source, `${c.source} references ${e.object.id}, which has no primary-key or business-key attributes.`);
@@ -87,10 +91,11 @@ export function physicalize(model: ModelDoc, registry?: RegistryView, patterns: 
     const from = withKeys(c.from);
     const to = c.bridged ? withKeys(c.to) : { ...c.to, keys: [] };
     if (!from || !to) return;
+    if (c.tableName !== undefined && !c.bridged) ctx.invalid(c.tableNamePath, c.source, `${c.source} pins tableName, which only applies to pattern bridge.`);
     c.pins.forEach((p, k) => {
       const e = p.end === 'from' ? from : to;
       if (!e.keys.some((key) => pinMatches(p, e, key.attr)) || (!c.bridged && p.end === 'to')) {
-        ctx.invalid(`${c.pinsPath}/${k}`, c.source, `Pinned FK column ${p.attr} (${p.end}) is not a key of the ${p.end} end of ${c.source}.`);
+        ctx.invalid(`${c.pinsPath}/${k}`, c.source, `Pinned FK column ${p.attr} (${p.end}) is not a referenced key of the ${p.end} end of ${c.source} (see fkReferences).`);
       }
     });
     if (c.bridged) {
@@ -116,6 +121,9 @@ export function physicalize(model: ModelDoc, registry?: RegistryView, patterns: 
         path,
         pins: r.physicalization?.params?.fkColumns ?? [],
         pinsPath: `${path}/physicalization/params/fkColumns`,
+        tableName: r.physicalization?.params?.tableName,
+        tableNamePath: `${path}/physicalization/params/tableName`,
+        fkReferences: r.physicalization?.params?.fkReferences,
         cardinality: r.cardinality,
         bridged: r.physicalization?.pattern === 'bridge',
         from: endOf('from', model, r.from),
@@ -142,6 +150,9 @@ export function physicalize(model: ModelDoc, registry?: RegistryView, patterns: 
       path: '',
       pins: l.physicalization.params?.fkColumns ?? [],
       pinsPath: '',
+      tableName: l.physicalization.params?.tableName,
+      tableNamePath: '',
+      fkReferences: l.physicalization.params?.fkReferences,
       cardinality: l.cardinality,
       bridged: l.physicalization.pattern === 'bridge',
       from: ends[0],
