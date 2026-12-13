@@ -1,0 +1,40 @@
+{
+  "ok": false,
+  "exitCode": 1,
+  "data": {
+    "check": true,
+    "models": [
+      {
+        "changed": true,
+        "changes": [
+          {
+            "entity": "physicalColumn",
+            "fields": [
+              {
+                "after": "preferred_currency",
+                "before": "pref_ccy",
+                "path": "/name"
+              }
+            ],
+            "id": "col_customer__preferred_currency",
+            "kind": "changed",
+            "parentId": "tbl_customer",
+            "section": "physical"
+          }
+        ],
+        "file": "customer/customer.model.json"
+      }
+    ]
+  },
+  "diagnostics": [
+    {
+      "code": "PHYSICAL_DRIFT",
+      "file": "customer/customer.model.json",
+      "message": "col_customer__preferred_currency is changed (/name); physical is generated (D23): run stc physicalize.",
+      "objectId": "col_customer__preferred_currency",
+      "path": "/physical/0/columns/1/name",
+      "severity": "error"
+    }
+  ],
+  "writes": []
+}

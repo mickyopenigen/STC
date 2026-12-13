@@ -1,20 +1,27 @@
-import { dirname, join } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import {
   applyText,
   checkCanonical,
+  diff as diffDocs,
   load,
   modelKind,
   ontologyStubKind,
   parseJson,
+  physicalizeText,
+  registryKind,
   slugify,
   validateText,
+  type Change,
+  type DocumentKind,
   type RegistryView,
 } from '@stc/core';
 import {
   schemas,
   validateAddInput,
   validateApplyInput,
+  validateDiffInput,
   validateInitInput,
+  validatePhysicalizeInput,
   validateRegistryAddInput,
   validateRegistryLinkInput,
   validateRegistryListInput,
@@ -23,9 +30,11 @@ import {
   validateValidateInput,
   type AddInput,
   type ApplyInput,
+  type DiffInput,
   type InitInput,
   type ModelDoc,
   type ModelObject,
+  type PhysicalizeInput,
   type RegistryAddInput,
   type RegistryDoc,
   type RegistryLinkInput,
@@ -330,6 +339,89 @@ export const registryList: CommandSpec<RegistryListInput, { registry: string } &
   },
 };
 
+// ── physicalize ──────────────────────────────────────────────────────────────
+
+interface PhysicalizedModel {
+  file: string;
+  changed: boolean;
+  /** Semantic diff of the physical section, stored -> generated. */
+  changes: Change[];
+}
+
+export const physicalize: CommandSpec<PhysicalizeInput, { check: boolean; models: PhysicalizedModel[] }> = {
+  name: 'physicalize',
+  inputSchema: def('physicalize'),
+  validateInput: validatePhysicalizeInput,
+  async run(input, ctx) {
+    const { host } = ctx;
+    const file = input.file === undefined ? undefined : abs(host, input.file);
+    const regPath = await registryPath(host, input.registry, file ? dirname(file) : host.cwd());
+    const texts = new Map<string, string>();
+    let view: RegistryView | undefined;
+    if (regPath) {
+      const r = await loadRegistry(host, regPath);
+      if (!r.ok) return fail(r.errors);
+      view = r.reg.view;
+      for (const m of r.reg.doc.models) {
+        const p = resolve(dirname(regPath), m.path);
+        texts.set(p, r.reg.files.get(p)!);
+      }
+    } else if (file) view = await discoveredView(ctx, file);
+    const targets = file ? [file] : [...texts.keys()];
+    const check = input.check ?? false;
+    const models: PhysicalizedModel[] = [];
+    const pending: [string, string][] = [];
+    const diagnostics: CliDiagnostic[] = [];
+    for (const path of targets) {
+      const text = texts.get(path) ?? (await host.readText(path));
+      const f = rel(host, path);
+      const r = physicalizeText(text, { registry: view });
+      if (!r.ok) {
+        // A refusal fails the command even when core rates the code a warning elsewhere (REF_CROSS_UNCHECKED).
+        diagnostics.push(...r.errors.map((d) => ({ ...inFile(f)(d), severity: 'error' as const })));
+        continue;
+      }
+      // Both texts loaded in physicalizeText, so these loads cannot fail.
+      const [a, b] = [text, r.text].map((t) => (load(t, modelKind) as { doc: ModelDoc }).doc);
+      models.push({ file: f, changed: r.changed, changes: diffDocs(a!, b!, modelKind).filter((c) => c.section === 'physical') });
+      if (check) {
+        // Drift verdict is the validator's (an engineVersion-only difference is a warning, Q12).
+        const drift = validateText('model', text, { gate: 'validate', registry: view }).filter((d) => d.code.startsWith('PHYSICAL_'));
+        diagnostics.push(...drift.map(inFile(f)));
+      } else if (r.changed) pending.push([path, r.text]);
+    }
+    // All or nothing: write only once every target physicalized cleanly.
+    if (diagnostics.some((d) => d.severity === 'error')) return finish({ check, models }, diagnostics);
+    for (const [path, text] of pending) await host.writeTextAtomic(path, text);
+    return finish({ check, models }, diagnostics, pending.map(([p]) => rel(host, p)));
+  },
+  renderHuman: (r) =>
+    (r.data?.models ?? [])
+      .map((m) => `${m.file}: ${!m.changed ? 'up to date' : r.data!.check ? `${m.changes.length} physical change(s) pending` : 'regenerated'}`)
+      .join('\n'),
+};
+
+// ── diff ─────────────────────────────────────────────────────────────────────
+
+export const diff: CommandSpec<DiffInput, { changes: Change[] }> = {
+  name: 'diff',
+  inputSchema: def('diff'),
+  validateInput: validateDiffInput,
+  async run(input, { host }) {
+    const [a, b] = [abs(host, input.a), abs(host, input.b)];
+    const kind = kindOf(b);
+    if (kind === 'ontology' || kindOf(a) !== kind) return usage('stc diff compares two model files or two registry files.');
+    const docKind = (kind === 'model' ? modelKind : registryKind) as DocumentKind<unknown, never>;
+    const [la, lb] = [load(await host.readText(a), docKind), load(await host.readText(b), docKind)];
+    if (!la.ok || !lb.ok) return fail([...(la.ok ? [] : la.errors.map(inFile(rel(host, a)))), ...(lb.ok ? [] : lb.errors.map(inFile(rel(host, b))))]);
+    return finish({ changes: diffDocs(la.doc, lb.doc, docKind, { includeLayout: input.includeLayout ?? false }) }, []);
+  },
+  renderHuman: (r) =>
+    r.data
+      ? r.data.changes.map((c) => `${c.kind} ${c.entity} ${c.id}${c.fields ? ` (${c.fields.map((f) => f.path).join(', ')})` : ''}`).join('\n') || 'No changes.'
+      : '',
+};
+
 // ── schema ───────────────────────────────────────────────────────────────────
 
 export const schema: CommandSpec<SchemaInput, { name: string; schema: Record<string, unknown> }> = {
@@ -340,4 +432,4 @@ export const schema: CommandSpec<SchemaInput, { name: string; schema: Record<str
   renderHuman: (r) => (r.data ? toJson(r.data.schema).trimEnd() : ''),
 };
 
-export const commands = { init, validate, show, apply, add, registryAdd, registryLink, registryList, schema };
+export const commands = { init, validate, show, apply, add, physicalize, registryAdd, registryLink, registryList, diff, schema };

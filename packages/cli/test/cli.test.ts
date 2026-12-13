@@ -1,4 +1,4 @@
-import { cpSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { schemas } from '@stc/schema';
@@ -137,10 +137,12 @@ describe('stc add', () => {
     const rel = await json('add', 'rel', f, 'funds', '--from', 'obj_account', '--to', 'obj_loan', '--cardinality', '1:N');
     expect(rel.result.data.id).toBe('rel_funds');
     // Logical edits never block on drift (ARCHITECTURE Decision 4), but leave the stored physical layer stale until
-    // `stc physicalize` runs, so validate reports only PHYSICAL_DRIFT.
+    // `stc physicalize` runs, so validate reports only PHYSICAL_DRIFT; physicalize then makes it clean.
     const v = await json('validate', f, '--strict');
     expect(v.exitCode).toBe(1);
     expect(new Set(v.result.diagnostics.map((d: { code: string }) => d.code))).toEqual(new Set(['PHYSICAL_DRIFT']));
+    expect((await stc('physicalize', f)).exitCode).toBe(0);
+    expect((await stc('validate', f, '--strict')).exitCode).toBe(0);
   });
 
   it('a failing add leaves the file untouched; a missing option is a usage error', async () => {
@@ -150,6 +152,92 @@ describe('stc add', () => {
     expect((await stc('add', 'attribute', f, 'x', '--logical-type', 'string')).exitCode).toBe(2);
     expect((await stc('add', 'attribute', f, 'x', '--object', 'obj_account', '--logical-type', 'varchar')).exitCode).toBe(2);
     expect(read(f)).toBe(before);
+  });
+});
+
+describe('stc physicalize', () => {
+  const PRODUCT = 'product/product.model.json';
+  const mtime = (p: string): number => statSync(join(dir, p)).mtimeMs;
+
+  it('is a no-op on a fresh model: exit 0, nothing written, mtime untouched', async () => {
+    const before = mtime(CUSTOMER);
+    const r = await json('physicalize', CUSTOMER);
+    expect(r.exitCode).toBe(0);
+    expect(r.result.data.models).toEqual([{ file: CUSTOMER, changed: false, changes: [] }]);
+    expect(r.result.writes).toEqual([]);
+    expect(mtime(CUSTOMER)).toBe(before);
+    expect((await json('physicalize', '--registry', '--check')).exitCode).toBe(0);
+  });
+
+  it('--check exits 1 on a hand-edited physical column with the physical diff; physicalize repairs it', async () => {
+    const edited = read(CUSTOMER).replace('"name": "preferred_currency"', '"name": "pref_ccy"');
+    writeFileSync(join(dir, CUSTOMER), edited);
+    const r = await stc('physicalize', CUSTOMER, '--check', '--json');
+    expect(r.exitCode).toBe(1);
+    expect(read(CUSTOMER)).toBe(edited);
+    expectGolden(import.meta.url, 'physicalize-check-drift.json', r.stdout);
+
+    const fix = await json('physicalize', CUSTOMER);
+    expect(fix.exitCode).toBe(0);
+    expect(fix.result.writes).toEqual([CUSTOMER]);
+    expect(read(CUSTOMER)).toBe(readFileSync(new URL(`./fixtures/lending/${CUSTOMER}`, import.meta.url), 'utf8'));
+  });
+
+  it("--registry --check fails for customer when product:obj_account's key changes; --registry regenerates it", async () => {
+    const ops = [{ op: 'updateAttribute', id: 'att_account_id', set: { logicalType: 'string', length: 20 } }];
+    writeFileSync(join(dir, 'ops.json'), JSON.stringify(ops));
+    expect((await stc('apply', PRODUCT, 'ops.json')).exitCode).toBe(0);
+    const before = read(CUSTOMER);
+    const r = await json('physicalize', '--registry', '--check');
+    expect(r.exitCode).toBe(1);
+    expect(new Set(r.result.diagnostics.filter((d: { severity: string }) => d.severity === 'error').map((d: { file: string }) => d.file))).toEqual(
+      new Set([CUSTOMER, PRODUCT]),
+    );
+    expect(read(CUSTOMER)).toBe(before);
+
+    // All or nothing: one model that cannot be physicalized means no model is written.
+    const product = read(PRODUCT);
+    writeFileSync(join(dir, CUSTOMER), '{');
+    expect((await json('physicalize', '--registry')).result).toMatchObject({ exitCode: 1, writes: [] });
+    expect(read(PRODUCT)).toBe(product);
+    writeFileSync(join(dir, CUSTOMER), before);
+
+    const regen = await json('physicalize', '--registry');
+    expect(regen.exitCode).toBe(0);
+    expect(regen.result.writes).toEqual([CUSTOMER, PRODUCT]);
+    expect((await stc('physicalize', '--registry', '--check')).exitCode).toBe(0);
+    expect((await stc('validate', '--registry', '--strict')).exitCode).toBe(0);
+  });
+
+  it('refuses without a registry when the model has link tables; needs a file or --registry', async () => {
+    rmSync(join(dir, 'registry.json'));
+    const r = await json('physicalize', CUSTOMER);
+    expect(r.exitCode).toBe(1);
+    expect(r.result.diagnostics).toMatchObject([{ code: 'REF_CROSS_UNCHECKED', severity: 'error' }]);
+    expect((await stc('physicalize')).exitCode).toBe(2);
+  });
+});
+
+describe('stc diff', () => {
+  it('reports changes by ID; a rename is `changed name`', async () => {
+    writeFileSync(join(dir, 'v2.model.json'), read(CUSTOMER).replace('"name": "Preferred currency"', '"name": "Home currency"'));
+    const r = await stc('diff', CUSTOMER, 'v2.model.json', '--json');
+    expect(r.exitCode).toBe(0);
+    expectGolden(import.meta.url, 'diff-rename.json', r.stdout);
+    expect(JSON.parse(r.stdout).data.changes).toEqual([
+      {
+        kind: 'changed',
+        section: 'objects',
+        entity: 'attribute',
+        id: 'att_preferred_currency',
+        parentId: 'obj_customer',
+        fields: [{ path: '/name', before: 'Preferred currency', after: 'Home currency' }],
+      },
+    ]);
+    expect((await stc('diff', CUSTOMER, 'v2.model.json')).stdout).toBe('changed attribute att_preferred_currency (/name)\n');
+    expect((await stc('diff', CUSTOMER, CUSTOMER)).stdout).toBe('No changes.\n');
+    expect((await stc('diff', CUSTOMER, 'registry.json')).exitCode).toBe(2);
+    expect((await stc('diff', CUSTOMER, 'nope.model.json')).exitCode).toBe(3);
   });
 });
 

@@ -1,0 +1,24 @@
+{
+  "ok": true,
+  "exitCode": 0,
+  "data": {
+    "changes": [
+      {
+        "entity": "attribute",
+        "fields": [
+          {
+            "after": "Home currency",
+            "before": "Preferred currency",
+            "path": "/name"
+          }
+        ],
+        "id": "att_preferred_currency",
+        "kind": "changed",
+        "parentId": "obj_customer",
+        "section": "objects"
+      }
+    ]
+  },
+  "diagnostics": [],
+  "writes": []
+}
