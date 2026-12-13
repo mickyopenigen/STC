@@ -24,17 +24,41 @@ export const modelKind: DocumentKind<ModelDoc, ModelOp> = {
     { pointer: '/diagrams', idKey: 'id', order: 'byId' },
     { pointer: '/diagrams/*/nodes', idKey: 'ref', order: 'byId' },
   ],
+  // Structural sharing: anything already normalized is returned as the same reference, so an op
+  // copies only the path it touched (large models in the editor, P1).
   normalize(doc) {
     const grid = doc.settings.layout?.grid ?? DEFAULT_GRID;
     const snap = (n: number): number => Math.round(n / grid) * grid + 0; // + 0 turns -0 into 0
-    return {
-      ...doc,
-      imports: doc.imports.map((i) => ({ ...i, vvls: [...i.vvls].sort() })),
-      objects: doc.objects.map((o) => ({ ...o, layers: [...o.layers].sort() as typeof o.layers })),
-      diagrams: doc.diagrams.map((d) => ({ ...d, nodes: d.nodes.map((n) => ({ ...n, x: snap(n.x), y: snap(n.y) })) })),
-    };
+    const imports = mapShared(doc.imports, (i) => (isSorted(i.vvls) ? i : { ...i, vvls: [...i.vvls].sort() }));
+    const objects = mapShared(doc.objects, (o) => (isSorted(o.layers) ? o : { ...o, layers: [...o.layers].sort() as typeof o.layers }));
+    const diagrams = mapShared(doc.diagrams, (d) => {
+      const nodes = mapShared(d.nodes, (n) => {
+        const x = snap(n.x);
+        const y = snap(n.y);
+        return Object.is(x, n.x) && Object.is(y, n.y) ? n : { ...n, x, y };
+      });
+      return nodes === d.nodes ? d : { ...d, nodes };
+    });
+    return imports === doc.imports && objects === doc.objects && diagrams === doc.diagrams ? doc : { ...doc, imports, objects, diagrams };
   },
   ops: modelOps,
   // Physical checks never block apply (Decision 4).
   rules: [...modelRules, { gates: ['validate', 'check'], check: (doc, ctx) => checkPhysical(doc, ctx, modelKind) }],
 };
+
+/** Like map, but returns `xs` itself when `f` returned every element unchanged. */
+function mapShared<T>(xs: T[], f: (x: T) => T): T[] {
+  let out: T[] | undefined;
+  for (let i = 0; i < xs.length; i++) {
+    const y = f(xs[i]!);
+    if (out) out.push(y);
+    else if (y !== xs[i]) out = [...xs.slice(0, i), y];
+  }
+  return out ?? xs;
+}
+
+/** Code-unit order, as Array.prototype.sort() with no comparator uses. */
+function isSorted(xs: readonly string[]): boolean {
+  for (let i = 1; i < xs.length; i++) if (xs[i - 1]! > xs[i]!) return false;
+  return true;
+}

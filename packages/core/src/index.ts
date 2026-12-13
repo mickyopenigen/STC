@@ -13,3 +13,5 @@ export { ontologyStubKind } from './ontology/kind.js';
 export * from './diff/diff.js';
 export { applyText, physicalizeText, type ApplyTextResult, type PhysicalizeTextResult } from './workflows/text.js';
 export { ENGINE_VERSION, PATTERNS, physicalize, type PatternDef, type PatternInput, type PhysCtx, type PhysicalizeResult } from './physicalize/engine.js';
+export * from './json/pos.js';
+export * from './json/ranges.js';

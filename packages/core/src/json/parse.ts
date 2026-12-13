@@ -1,7 +1,13 @@
 import { diag, toPointer, type Diagnostic } from '../validate/codes.js';
+import { spanToRange, type Span } from './pos.js';
 
-/** P1: JSON pointer -> source offsets, for diagnostic ranges. */
-export type PointerMap = ReadonlyMap<string, { start: number; end: number }>;
+/** Where one JSON value sits: the value itself, plus its property key when its parent is an object. */
+export interface PointerEntry extends Span {
+  key?: Span;
+}
+
+/** JSON pointer -> source offsets of every value in the document, for diagnostic ranges. */
+export type PointerMap = ReadonlyMap<string, PointerEntry>;
 
 export type ParseResult = { ok: true; value: unknown; pointers?: PointerMap } | { ok: false; errors: Diagnostic[] };
 
@@ -22,12 +28,17 @@ class ParseError {
  * Strict RFC 8259 parser. Unlike JSON.parse it reports duplicate keys (JSON_DUPLICATE_KEY) and gives
  * every error a JSON pointer. A leading BOM is skipped (the canonical check then flags the file).
  */
-// shortcut: opts.pointerMap is accepted but ignored; the map lands in P1 (#17).
+/**
+ * With `pointerMap`, the result carries a PointerMap and every parse error carries a `range` (the error
+ * position, or the repeated key). Without it, output is unchanged from P0.
+ */
 export function parseJson(text: string, opts: { pointerMap?: boolean } = {}): ParseResult {
-  void opts;
   let i = text.charCodeAt(0) === 0xfeff ? 1 : 0;
   const path: string[] = [];
   const dups: Diagnostic[] = [];
+  const pointers = opts.pointerMap ? new Map<string, PointerEntry>() : undefined;
+  let keySpan: Span | undefined; // the key of the property whose value is parsed next
+  const withRange = (d: Diagnostic, span: Span): Diagnostic => (pointers ? { ...d, range: spanToRange(text, span) } : d);
 
   const fail = (msg: string, at = i): never => {
     throw new ParseError(at, msg);
@@ -79,6 +90,16 @@ export function parseJson(text: string, opts: { pointerMap?: boolean } = {}): Pa
 
   const value = (depth: number): unknown => {
     ws();
+    if (!pointers) return bare(depth);
+    const start = i;
+    const key = keySpan;
+    keySpan = undefined;
+    const v = bare(depth);
+    pointers.set(toPointer(path), key ? { start, end: i, key } : { start, end: i });
+    return v;
+  };
+
+  const bare = (depth: number): unknown => {
     if (depth > MAX_DEPTH) fail(`nesting deeper than ${MAX_DEPTH}`);
     const c = text[i];
     if (c === '{') {
@@ -93,12 +114,15 @@ export function parseJson(text: string, opts: { pointerMap?: boolean } = {}): Pa
         if (text[i] !== '"') fail('expected a string key');
         const keyAt = i;
         const key = string();
+        const keyEnd = i;
         expect(':');
         path.push(key);
         if (seen.has(key)) {
-          dups.push(diag('JSON_DUPLICATE_KEY', toPointer(path), null, `Duplicate key "${key}" at ${where(keyAt)}.`));
+          const d = diag('JSON_DUPLICATE_KEY', toPointer(path), null, `Duplicate key "${key}" at ${where(keyAt)}.`);
+          dups.push(withRange(d, { start: keyAt, end: keyEnd }));
         }
         seen.add(key);
+        keySpan = { start: keyAt, end: keyEnd };
         Object.defineProperty(obj, key, { value: value(depth + 1), enumerable: true, writable: true, configurable: true });
         path.pop();
         ws();
@@ -145,9 +169,11 @@ export function parseJson(text: string, opts: { pointerMap?: boolean } = {}): Pa
     const v = value(0);
     ws();
     if (i < text.length) fail('unexpected content after the JSON value');
-    return dups.length ? { ok: false, errors: dups } : { ok: true, value: v };
+    if (dups.length) return { ok: false, errors: dups };
+    return pointers ? { ok: true, value: v, pointers } : { ok: true, value: v };
   } catch (e) {
     if (!(e instanceof ParseError)) throw e;
-    return { ok: false, errors: [diag('JSON_PARSE', toPointer(path), null, `Invalid JSON: ${e.msg} at ${where(e.pos)}.`)] };
+    const d = diag('JSON_PARSE', toPointer(path), null, `Invalid JSON: ${e.msg} at ${where(e.pos)}.`);
+    return { ok: false, errors: [withRange(d, { start: e.pos, end: Math.min(e.pos + 1, text.length) })] };
   }
 }
