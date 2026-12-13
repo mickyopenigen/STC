@@ -1,0 +1,203 @@
+// P0 acceptance criteria (briefs/P0-core-cli.md), end to end: the `stc` CLI against a copy of examples/retail-lending.
+// One `it` per criterion, named `AC<n>`. Criteria that are pure-core properties (AC4, AC11) are unit-tested in
+// packages/core and packages/schema; AC4 is repeated here through `stc validate` for the codes it can reach.
+import { cpSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, sep } from 'node:path';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { expectGolden } from '../../../tools/golden.js';
+import { createNodeHost, runCli } from '../src/index.js';
+
+const EXAMPLES = new URL('../../../examples/retail-lending/models/', import.meta.url);
+const CUSTOMER = 'customer/customer.model.json';
+const PRODUCT = 'product/product.model.json';
+const REFERENCE = 'reference/reference.model.json';
+const FILES = readdirSync(EXAMPLES, { recursive: true, encoding: 'utf8' })
+  .filter((f) => f.endsWith('.json'))
+  .map((f) => f.split(sep).join('/'))
+  .sort();
+
+let dir: string;
+beforeEach(() => {
+  dir = mkdtempSync(join(tmpdir(), 'stc-acceptance-'));
+  cpSync(EXAMPLES, dir, { recursive: true });
+});
+afterEach(() => rmSync(dir, { recursive: true, force: true }));
+
+const stc = (...argv: string[]) => runCli(argv, createNodeHost(dir));
+const json = async (...argv: string[]) => {
+  const r = await stc(...argv, '--json');
+  return { ...r, result: JSON.parse(r.stdout) };
+};
+const read = (p: string): string => readFileSync(join(dir, p), 'utf8');
+const write = (p: string, text: string): void => writeFileSync(join(dir, p), text);
+const original = (p: string): string => readFileSync(new URL(p, EXAMPLES), 'utf8');
+const ops = (batch: unknown[]): string => {
+  write('ops.json', JSON.stringify(batch));
+  return 'ops.json';
+};
+const replaceOnce = (text: string, from: string, to: string): string => {
+  expect(text.split(from)).toHaveLength(2);
+  return text.replace(from, to);
+};
+
+// Collections the serializer sorts by ID; every other array keeps its order (attributes, columns, VVL values).
+const SORTED = new Set(['vvls', 'objects', 'relationships', 'physical', 'diagrams', 'models', 'links']);
+function shuffle(v: unknown, key = ''): unknown {
+  if (Array.isArray(v)) {
+    const items = v.map((x) => shuffle(x));
+    return SORTED.has(key) ? items.reverse() : items;
+  }
+  if (v === null || typeof v !== 'object') return v;
+  return Object.fromEntries(
+    Object.entries(v)
+      .reverse()
+      .map(([k, x]) => [k, shuffle(x, k)]),
+  );
+}
+
+type Table = { id: string; name: string; realizes: string[]; columns: { id: string; name: string }[] };
+const tables = (p: string): Table[] => JSON.parse(read(p)).physical;
+
+describe('P0 acceptance criteria (CLI against examples/retail-lending)', () => {
+  it('finds every example file', () => {
+    expect(FILES).toEqual([CUSTOMER, PRODUCT, REFERENCE, 'registry.json']);
+  });
+
+  it.each(FILES)('AC1: load → serialize is byte-identical for %s', async (f) => {
+    const r = await json('apply', f, ops([]));
+    expect(r.exitCode).toBe(0);
+    expect(r.result.data.changed).toBe(false);
+    expect(r.result.writes).toEqual([]);
+    expect(read(f)).toBe(original(f));
+    expect((await stc('validate', f, '--registry', '--strict')).exitCode).toBe(0);
+  });
+
+  it.each(FILES)('AC2: shuffled keys and collections in %s re-serialize to the canonical output', async (f) => {
+    const shuffled = `${JSON.stringify(shuffle(JSON.parse(original(f))), null, 2)}\n`;
+    expect(shuffled).not.toBe(original(f));
+    write(f, shuffled);
+    const strict = await json('validate', f, '--registry', '--strict');
+    expect(strict.exitCode).toBe(1);
+    expect(strict.result.diagnostics.map((d: { code: string }) => d.code)).toEqual(['FMT_NOT_CANONICAL']);
+    expect((await json('apply', f, ops([]))).result.writes).toEqual([f]);
+    expect(read(f)).toBe(original(f));
+  });
+
+  it("AC3: `stc apply` with one bad op in ten leaves the file byte-identical and exits 1 with the op's index", async () => {
+    const batch = Array.from({ length: 10 }, (_, i) =>
+      i === 3
+        ? { op: 'addAttribute', objectId: 'obj_nope', name: 'Oops', logicalType: 'string' }
+        : { op: 'addAttribute', objectId: 'obj_loan', name: `Note ${i}`, logicalType: 'string' },
+    );
+    const r = await json('apply', PRODUCT, ops(batch));
+    expect(r.exitCode).toBe(1);
+    expect(r.result.writes).toEqual([]);
+    expect(r.result.diagnostics.map((d: { code: string; opIndex: number }) => [d.code, d.opIndex])).toEqual([['OP_TARGET_NOT_FOUND', 3]]);
+    expect(read(PRODUCT)).toBe(original(PRODUCT));
+
+    // The same batch with the bad op fixed applies all ten.
+    const good = await json('apply', PRODUCT, ops(batch.map((o, i) => (i === 3 ? { ...o, objectId: 'obj_loan' } : o))));
+    expect(good.exitCode).toBe(0);
+    expect(good.result.data.applied).toHaveLength(10);
+  });
+
+  it('AC4: validator errors reach the CLI as diagnostics with code, severity, path, objectId and message (exit 1)', async () => {
+    // Every code's own failing fixture is in packages/core/test/codes.test.ts; this checks the CLI surface.
+    write(CUSTOMER, replaceOnce(read(CUSTOMER), '"vvlRef": "reference:vvl_country"', '"vvlRef": "vvl_country"'));
+    const r = await json('validate', CUSTOMER, '--registry');
+    expect(r.exitCode).toBe(1);
+    expect(r.result.diagnostics.length).toBeGreaterThan(0);
+    for (const d of r.result.diagnostics) {
+      expect(d).toEqual(expect.objectContaining({ code: expect.any(String), severity: expect.any(String), path: expect.any(String), message: expect.any(String) }));
+      expect(d).toHaveProperty('objectId');
+    }
+  });
+
+  it('AC5: bridge and scd2 physicalization match golden snapshots; re-running `stc physicalize` is a no-op', async () => {
+    // Regenerate customer's physical layer from nothing and compare it to the golden and to the committed example.
+    const doc = JSON.parse(read(CUSTOMER));
+    write(CUSTOMER, `${JSON.stringify({ ...doc, physical: [] }, null, 2)}\n`);
+    const r = await json('physicalize', '--registry');
+    expect(r.exitCode).toBe(0);
+    expect(r.result.writes).toEqual([CUSTOMER]);
+    expect(read(CUSTOMER)).toBe(original(CUSTOMER));
+
+    const byId = new Map(tables(CUSTOMER).map((t) => [t.id, t]));
+    expectGolden(import.meta.url, 'examples.physical.scd2.customer.json', `${JSON.stringify(byId.get('tbl_customer'), null, 2)}\n`);
+    expectGolden(import.meta.url, 'examples.physical.bridge.customer-address.json', `${JSON.stringify(byId.get('tbl_customer_address'), null, 2)}\n`);
+
+    const again = await json('physicalize', '--registry');
+    expect(again.exitCode).toBe(0);
+    expect(again.result.writes).toEqual([]);
+    expect(again.result.data.models.every((m: { changed: boolean }) => !m.changed)).toBe(true);
+    expect((await stc('physicalize', '--registry', '--check')).exitCode).toBe(0);
+  });
+
+  it("AC6: the cross-model holds bridge is in customer's physical layer; changing product:obj_account's key fails --registry --check for customer", async () => {
+    const holds = tables(CUSTOMER).find((t) => t.realizes.includes('lnk_holds'));
+    expect(holds?.id).toBe('tbl_holds');
+    expectGolden(import.meta.url, 'examples.physical.bridge.holds.json', `${JSON.stringify(holds, null, 2)}\n`);
+    expect(tables(PRODUCT).some((t) => t.realizes.includes('lnk_holds'))).toBe(false);
+
+    expect((await stc('apply', PRODUCT, ops([{ op: 'updateAttribute', id: 'att_account_number', set: { logicalType: 'bigint' }, unset: ['length'] }]))).exitCode).toBe(0);
+    const before = read(CUSTOMER);
+    const r = await json('physicalize', '--registry', '--check');
+    expect(r.exitCode).toBe(1);
+    expect(r.result.diagnostics).toEqual(
+      expect.arrayContaining([expect.objectContaining({ file: CUSTOMER, code: 'PHYSICAL_DRIFT', severity: 'error', objectId: 'col_holds__account_number' })]),
+    );
+    expect(read(CUSTOMER)).toBe(before);
+  });
+
+  it('AC7: FK columns are generated from relationships, not logical attributes, and pinned names are honoured', async () => {
+    const product = JSON.parse(read(PRODUCT));
+    const loan = product.objects.find((o: { id: string }) => o.id === 'obj_loan');
+    expect(loan.attributes.map((a: { name: string }) => a.name)).not.toContain('Account number');
+    expect(tables(PRODUCT).find((t) => t.id === 'tbl_loan')?.columns.at(-1)).toEqual(
+      expect.objectContaining({ id: 'col_loan__account_number', name: 'account_number' }),
+    );
+
+    const pin = { op: 'setPhysicalization', target: 'rel_account_loans', physicalization: { params: { fkColumns: [{ end: 'from', attr: 'att_account_number', name: 'acct_no' }] } } };
+    expect((await stc('apply', PRODUCT, ops([pin]))).exitCode).toBe(0);
+    expect((await stc('physicalize', '--registry')).exitCode).toBe(0);
+    expect(tables(PRODUCT).find((t) => t.id === 'tbl_loan')?.columns.at(-1)).toEqual(expect.objectContaining({ id: 'col_loan__account_number', name: 'acct_no' }));
+    expect((await stc('validate', '--registry', '--strict')).exitCode).toBe(0);
+  });
+
+  it('AC8: hand-editing a physical column makes `stc physicalize --check` exit 1', async () => {
+    const edited = replaceOnce(read(CUSTOMER), '"name": "full_name"', '"name": "fullname"');
+    write(CUSTOMER, edited);
+    const r = await json('physicalize', CUSTOMER, '--registry', '--check');
+    expect(r.exitCode).toBe(1);
+    expect(r.result.diagnostics).toEqual([expect.objectContaining({ code: 'PHYSICAL_DRIFT', objectId: 'col_customer__full_name' })]);
+    expect(read(CUSTOMER)).toBe(edited);
+  });
+
+  it('AC9: `stc diff` between two example versions reports changes by ID; a rename is `changed name`', async () => {
+    cpSync(join(dir, CUSTOMER), join(dir, 'v1.model.json'));
+    const edit = [
+      { op: 'updateObject', id: 'obj_address', set: { name: 'Postal address' } },
+      { op: 'addAttribute', objectId: 'obj_customer', name: 'Phone', logicalType: 'string' },
+    ];
+    expect((await stc('apply', CUSTOMER, ops(edit))).exitCode).toBe(0);
+    const r = await json('diff', 'v1.model.json', CUSTOMER);
+    expect(r.exitCode).toBe(0);
+    expectGolden(import.meta.url, 'examples.diff.json', r.stdout);
+    const changes = r.result.data.changes as { kind: string; id: string; fields?: { path: string }[] }[];
+    expect(changes.find((c) => c.id === 'obj_address')).toEqual(expect.objectContaining({ kind: 'changed', fields: [expect.objectContaining({ path: '/name' })] }));
+    expect(changes.filter((c) => c.kind === 'removed')).toEqual([]);
+    expect((await stc('diff', 'v1.model.json', CUSTOMER)).stdout).toContain('changed object obj_address (/name)');
+  });
+
+  it('AC10: `stc validate --registry` fails when a cross-model ref points to a missing object', async () => {
+    write(CUSTOMER, replaceOnce(read(CUSTOMER), '"vvlRef": "reference:vvl_country"', '"vvlRef": "reference:vvl_gone"'));
+    const r = await json('validate', CUSTOMER, '--registry');
+    expect(r.exitCode).toBe(1);
+    expect(r.result.diagnostics.filter((d: { severity: string }) => d.severity === 'error')).toEqual([
+      expect.objectContaining({ code: expect.stringMatching(/^REF_/), path: expect.stringContaining('/vvlRef') }),
+    ]);
+    // Without a registry the same ref cannot be checked: a warning, not a failure.
+    expect((await json('validate', CUSTOMER)).exitCode).toBe(0);
+  });
+});

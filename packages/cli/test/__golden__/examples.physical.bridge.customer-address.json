@@ -1,0 +1,57 @@
+{
+  "columns": [
+    {
+      "id": "col_customer_address__customer_sk",
+      "name": "customer_sk",
+      "nullable": false,
+      "physicalType": "BIGINT",
+      "role": "foreignKey"
+    },
+    {
+      "id": "col_customer_address__address_id",
+      "name": "address_id",
+      "nullable": false,
+      "physicalType": "STRING",
+      "role": "foreignKey"
+    }
+  ],
+  "foreignKeys": [
+    {
+      "columns": [
+        "col_customer_address__customer_sk"
+      ],
+      "realizes": "rel_customer_address",
+      "references": {
+        "columns": [
+          "col_customer__surrogate_key"
+        ],
+        "table": "tbl_customer"
+      }
+    },
+    {
+      "columns": [
+        "col_customer_address__address_id"
+      ],
+      "realizes": "rel_customer_address",
+      "references": {
+        "columns": [
+          "col_address__address_id"
+        ],
+        "table": "tbl_address"
+      }
+    }
+  ],
+  "generatedBy": {
+    "engineVersion": "0.0.0",
+    "pattern": "bridge"
+  },
+  "id": "tbl_customer_address",
+  "name": "customer_address",
+  "primaryKey": [
+    "col_customer_address__customer_sk",
+    "col_customer_address__address_id"
+  ],
+  "realizes": [
+    "rel_customer_address"
+  ]
+}

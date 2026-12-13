@@ -4,7 +4,7 @@
 
 You are building **STC (Schema Template Construct)**. `docs/SPEC.md` is the source of truth; `briefs/` holds the phase you are working on. Read both before writing code.
 
-**Current state:** the repo holds only `docs/SPEC.md`, `docs/ARCHITECTURE.md`, `briefs/`, `.claude/` (agents + ponytail skill) and this file. No code exists yet; the first job is scaffolding the monorepo per `briefs/P0-core-cli.md`. Update this line once P0 lands.
+**Current state:** P0 is complete: `packages/schema`, `packages/core` and `packages/cli` (the `stc` binary) build, and `examples/retail-lending` validates clean with a current physical layer. `packages/cli/test/acceptance.test.ts` maps every P0 acceptance criterion to a test against `examples/`. Next: P1 (VS Code + canvas), P2 (Noosphere/DQ/Cogitator) and P3a, per the brief order below.
 
 **Brief order:** P0 → P1 → P2 → P3a → P3b. P1 and P2 need only P0; P3a needs P0; P3b needs P2 and P3a. `W1-forge-plugin.md` is Forge, built in a separate repo after P2, not here.
 

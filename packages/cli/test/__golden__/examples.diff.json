@@ -1,0 +1,30 @@
+{
+  "ok": true,
+  "exitCode": 0,
+  "data": {
+    "changes": [
+      {
+        "entity": "object",
+        "fields": [
+          {
+            "after": "Postal address",
+            "before": "Address",
+            "path": "/name"
+          }
+        ],
+        "id": "obj_address",
+        "kind": "changed",
+        "section": "objects"
+      },
+      {
+        "entity": "attribute",
+        "id": "att_phone",
+        "kind": "added",
+        "parentId": "obj_customer",
+        "section": "objects"
+      }
+    ]
+  },
+  "diagnostics": [],
+  "writes": []
+}
