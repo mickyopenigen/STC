@@ -26,6 +26,30 @@
     }
   ],
   "relationships": [],
-  "physical": [],
+  "physical": [
+    {
+      "columns": [
+        {
+          "id": "col_account__account_id",
+          "name": "account_id",
+          "nullable": false,
+          "physicalType": "BIGINT",
+          "realizes": "att_account_id"
+        }
+      ],
+      "generatedBy": {
+        "engineVersion": "0.0.0",
+        "pattern": "1:1"
+      },
+      "id": "tbl_account",
+      "name": "account",
+      "primaryKey": [
+        "col_account__account_id"
+      ],
+      "realizes": [
+        "obj_account"
+      ]
+    }
+  ],
   "diagrams": []
 }

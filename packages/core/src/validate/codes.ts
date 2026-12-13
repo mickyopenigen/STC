@@ -69,6 +69,26 @@ export const CODES = {
     gates: ALL,
     description: 'A registry link endpoint names an object its model does not have.',
   },
+  NAMING_VIOLATION: {
+    severity: 'error',
+    gates: ['validate', 'check'],
+    description: 'A generated or pinned physical name breaks settings.namingStandard or is duplicated; reported on the driving logical element (D48).',
+  },
+  PHYS_PARAM_INVALID: {
+    severity: 'error',
+    gates: ['validate', 'check'],
+    description: 'Physicalization params or settings cannot be realized (e.g. M:N without bridge, unmapped type, pin on a non-key).',
+  },
+  PHYSICAL_DRIFT: {
+    severity: 'error',
+    gates: ['validate', 'check'],
+    description: 'The stored physical section differs from a fresh physicalize run (hand edit or stale; D23, D25).',
+  },
+  PHYSICAL_ENGINE_VERSION: {
+    severity: 'warning',
+    gates: ['validate', 'check'],
+    description: 'Physical content matches but generatedBy.engineVersion differs; stc physicalize refreshes it (D55).',
+  },
   FMT_NOT_CANONICAL: {
     severity: 'warning',
     gates: ['validate'],

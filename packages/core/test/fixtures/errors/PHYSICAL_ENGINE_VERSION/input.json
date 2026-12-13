@@ -1,0 +1,56 @@
+{
+  "$schema": "https://schemas.stc.invalid/model.schema.v1.json",
+  "formatVersion": "1.0",
+  "model": {
+    "id": "lending",
+    "name": "Lending"
+  },
+  "settings": {},
+  "imports": [],
+  "vvls": [],
+  "objects": [
+    {
+      "attributes": [
+        {
+          "id": "att_loan_id",
+          "keyRole": "primary",
+          "logicalType": "uuid",
+          "name": "Loan id",
+          "nullable": false
+        }
+      ],
+      "id": "obj_loan",
+      "layers": [
+        "logical"
+      ],
+      "name": "Loan"
+    }
+  ],
+  "relationships": [],
+  "physical": [
+    {
+      "columns": [
+        {
+          "id": "col_loan__loan_id",
+          "name": "loan_id",
+          "nullable": false,
+          "physicalType": "STRING",
+          "realizes": "att_loan_id"
+        }
+      ],
+      "generatedBy": {
+        "engineVersion": "0.0.0-old",
+        "pattern": "1:1"
+      },
+      "id": "tbl_loan",
+      "name": "loan",
+      "primaryKey": [
+        "col_loan__loan_id"
+      ],
+      "realizes": [
+        "obj_loan"
+      ]
+    }
+  ],
+  "diagrams": []
+}

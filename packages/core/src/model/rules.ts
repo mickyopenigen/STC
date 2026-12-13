@@ -151,9 +151,9 @@ function checkModel(doc: ModelDoc, ctx: OpContext): Diagnostic[] {
   doc.relationships.forEach((r, i) => {
     ref(r.from, `/relationships/${i}/from`, r.id, objects, 'REL_ENDPOINT_MISSING');
     ref(r.to, `/relationships/${i}/to`, r.id, objects, 'REL_ENDPOINT_MISSING');
-    r.physicalization?.params?.fkColumns?.forEach((f, k) =>
-      ref(f.attr, `/relationships/${i}/physicalization/params/fkColumns/${k}/attr`, r.id, attrs, 'REF_DANGLING'),
-    );
+    r.physicalization?.params?.fkColumns?.forEach((f, k) => {
+      if (f.attr !== undefined) ref(f.attr, `/relationships/${i}/physicalization/params/fkColumns/${k}/attr`, r.id, attrs, 'REF_DANGLING');
+    });
   });
 
   doc.diagrams.forEach((d, i) => {

@@ -134,9 +134,13 @@ describe('stc add', () => {
     const att = await json('add', 'attribute', f, 'Principal', '--object', 'obj_loan', '--logical-type', 'decimal', '--precision', '18', '--scale', '2');
     expect(att.result.data.id).toBe('att_principal');
     expect((await json('add', 'vvl', f, 'Loan status', '--values', 'OPEN,CLOSED')).result.data.id).toBe('vvl_loan_status');
-    const rel = await json('add', 'rel', f, 'funds', '--from', 'obj_loan', '--to', 'obj_account', '--cardinality', '1:N');
+    const rel = await json('add', 'rel', f, 'funds', '--from', 'obj_account', '--to', 'obj_loan', '--cardinality', '1:N');
     expect(rel.result.data.id).toBe('rel_funds');
-    expect((await stc('validate', f, '--strict')).exitCode).toBe(0);
+    // Logical edits never block on drift (ARCHITECTURE Decision 4), but leave the stored physical layer stale until
+    // `stc physicalize` runs, so validate reports only PHYSICAL_DRIFT.
+    const v = await json('validate', f, '--strict');
+    expect(v.exitCode).toBe(1);
+    expect(new Set(v.result.diagnostics.map((d: { code: string }) => d.code))).toEqual(new Set(['PHYSICAL_DRIFT']));
   });
 
   it('a failing add leaves the file untouched; a missing option is a usage error', async () => {

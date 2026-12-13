@@ -1,0 +1,98 @@
+{
+  "clusterBy": [
+    "col_customer__customer_number"
+  ],
+  "columns": [
+    {
+      "id": "col_customer__surrogate_key",
+      "name": "customer_sk",
+      "nullable": false,
+      "physicalType": "BIGINT",
+      "role": "surrogateKey"
+    },
+    {
+      "id": "col_customer__customer_number",
+      "name": "customer_no",
+      "nullable": false,
+      "physicalType": "STRING",
+      "realizes": "att_customer_number"
+    },
+    {
+      "id": "col_customer__full_name",
+      "name": "full_name",
+      "nullable": false,
+      "physicalType": "STRING",
+      "realizes": "att_full_name"
+    },
+    {
+      "id": "col_customer__status",
+      "name": "status",
+      "nullable": true,
+      "physicalType": "STRING",
+      "realizes": "att_status"
+    },
+    {
+      "id": "col_customer__birth_date",
+      "name": "date_of_birth",
+      "nullable": true,
+      "physicalType": "DATE",
+      "realizes": "att_birth_date"
+    },
+    {
+      "id": "col_customer__credit_limit",
+      "name": "credit_limit",
+      "nullable": true,
+      "physicalType": "DECIMAL(18,2)",
+      "realizes": "att_credit_limit"
+    },
+    {
+      "id": "col_customer__valid_from",
+      "name": "valid_from",
+      "nullable": false,
+      "physicalType": "TIMESTAMP",
+      "role": "validFrom"
+    },
+    {
+      "id": "col_customer__valid_to",
+      "name": "valid_to",
+      "nullable": true,
+      "physicalType": "TIMESTAMP",
+      "role": "validTo"
+    },
+    {
+      "id": "col_customer__is_current",
+      "name": "is_current",
+      "nullable": false,
+      "physicalType": "BOOLEAN",
+      "role": "isCurrent"
+    },
+    {
+      "id": "col_customer__audit_load_ts",
+      "name": "load_ts",
+      "nullable": false,
+      "physicalType": "TIMESTAMP",
+      "role": "audit"
+    }
+  ],
+  "generatedBy": {
+    "engineVersion": "0.0.0",
+    "pattern": "scd2"
+  },
+  "id": "tbl_customer",
+  "name": "customer",
+  "partitionBy": [
+    "col_customer__status"
+  ],
+  "primaryKey": [
+    "col_customer__surrogate_key"
+  ],
+  "realizes": [
+    "obj_customer"
+  ],
+  "tableProperties": [
+    {
+      "key": "delta.enableChangeDataFeed",
+      "value": "true"
+    }
+  ]
+}
