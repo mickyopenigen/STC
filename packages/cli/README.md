@@ -258,6 +258,97 @@ $ stc registry list --json
 }
 ```
 
+### `stc physicalize [file] [--registry [path]] [--check]`
+
+Regenerates the physical section of a model from its logical layer (D23, D25). With a file and no `--registry`,
+cross-model links resolve through the `registry.json` found by walking up; a model whose physical layer holds
+link tables refuses (`REF_CROSS_UNCHECKED`, exit 1) when there is none. With `--registry` and no file it
+regenerates every registered model (D44). Writes are all or nothing: if any model fails, none is written. A model
+that is already up to date is not rewritten (its mtime is untouched). `data.models[].changes` is the semantic
+diff of the physical section, stored to generated.
+
+`--check` writes nothing and exits 1 on drift (`PHYSICAL_DRIFT`); an engineVersion-only difference is a
+`PHYSICAL_ENGINE_VERSION` warning (exit 0).
+
+```json
+$ stc physicalize customer/customer.model.json --check --json      # a physical column was renamed by hand
+{
+  "ok": false,
+  "exitCode": 1,
+  "data": {
+    "check": true,
+    "models": [
+      {
+        "changed": true,
+        "changes": [
+          {
+            "entity": "physicalColumn",
+            "fields": [
+              {
+                "after": "preferred_currency",
+                "before": "pref_ccy",
+                "path": "/name"
+              }
+            ],
+            "id": "col_customer__preferred_currency",
+            "kind": "changed",
+            "parentId": "tbl_customer",
+            "section": "physical"
+          }
+        ],
+        "file": "customer/customer.model.json"
+      }
+    ]
+  },
+  "diagnostics": [
+    {
+      "code": "PHYSICAL_DRIFT",
+      "file": "customer/customer.model.json",
+      "message": "col_customer__preferred_currency is changed (/name); physical is generated (D23): run stc physicalize.",
+      "objectId": "col_customer__preferred_currency",
+      "path": "/physical/0/columns/1/name",
+      "severity": "error"
+    }
+  ],
+  "writes": []
+}
+```
+
+### `stc diff <a> <b> [--include-layout] [--format json]`
+
+Semantic diff of two model files (or two registry files), reported by ID: VVL values by code, diagram nodes by
+ref. A rename is `changed` with a `/name` field, never remove plus add. Non-canonical ordering is not a change;
+diagram layout is left out unless `--include-layout`. Exit 0 whether or not there are changes. `--format`
+accepts only `json` for now (markdown and html are P3b); the human output is one line per change.
+
+```json
+$ stc diff customer/customer.model.json v2.model.json --json      # one attribute renamed
+{
+  "ok": true,
+  "exitCode": 0,
+  "data": {
+    "changes": [
+      {
+        "entity": "attribute",
+        "fields": [
+          {
+            "after": "Home currency",
+            "before": "Preferred currency",
+            "path": "/name"
+          }
+        ],
+        "id": "att_preferred_currency",
+        "kind": "changed",
+        "parentId": "obj_customer",
+        "section": "objects"
+      }
+    ]
+  },
+  "diagnostics": [],
+  "writes": []
+}
+```
+
 ### `stc schema <model|registry|ontology|ops|cli-result|commands>`
 
 Prints a published JSON Schema (D57). Human mode prints the schema itself; `--json` wraps it.

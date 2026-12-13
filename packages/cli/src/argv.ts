@@ -56,6 +56,15 @@ export async function runCli(argv: readonly string[], host: Host = createNodeHos
     ...o,
   })).option('--dry-run', 'validate and apply in memory; write nothing');
 
+  leaf(program, 'physicalize [file]', 'regenerate the physical layer of a model, or of every registry model', c.physicalize, (file: string | undefined, o: object) =>
+    file === undefined ? o : { file, ...o },
+  )
+    .option('--registry [path]', 'resolve cross-model links via registry.json; with no file, every registered model (walks up when no path is given)')
+    .option('--check', 'write nothing; exit 1 when the stored physical layer has drifted');
+  leaf(program, 'diff <a> <b>', 'semantic diff of two model (or registry) files, by ID', c.diff, (a: string, b: string, o: object) => ({ a, b, ...o }))
+    .option('--format <format>', 'json (markdown and html arrive later)')
+    .option('--include-layout', 'include diagram layout changes');
+
   const add = program.command('add').description('add one element (sugar over apply)');
   leaf(add, 'entity <file> <name>', 'add an object', c.add, (file: string, name: string, o: object) => ({ kind: 'entity', file, name, ...o }))
     .option('--id <id>')
