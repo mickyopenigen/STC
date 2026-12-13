@@ -11,8 +11,11 @@ export interface RegistryView {
   modelIds(): readonly string[];
   /** Undefined when the model is not registered or was not loaded. */
   model(id: string): ModelDoc | undefined;
-  /** Resolves a local or `<modelId>:<id>` ref as seen from model `from`. VVLs of other models must be imported. */
-  resolve(ref: string, from: string): ResolveResult;
+  /**
+   * Resolves a local or `<modelId>:<id>` ref as seen from model `from`. VVLs of other models must be imported,
+   * checked against `imports` when given (the in-flight doc), else against the registered copy of `from`.
+   */
+  resolve(ref: string, from: string, imports?: ModelDoc['imports']): ResolveResult;
 }
 
 export function createRegistryView(doc: RegistryDoc, models: ReadonlyMap<string, ModelDoc>): RegistryView {
@@ -21,7 +24,7 @@ export function createRegistryView(doc: RegistryDoc, models: ReadonlyMap<string,
     doc,
     modelIds: () => doc.models.map((m) => m.id),
     model,
-    resolve(ref, from) {
+    resolve(ref, from, imports = model(from)?.imports) {
       const parsed = parseRef(ref);
       const modelId = parsed.modelId ?? from;
       const m = model(modelId);
@@ -29,7 +32,7 @@ export function createRegistryView(doc: RegistryDoc, models: ReadonlyMap<string,
       const entity = find(m, doc, parsed.id);
       if (entity === undefined) return { ok: false, reason: 'id-missing' };
       const imported = (imp: ModelDoc['imports'][number]): boolean => imp.model === modelId && imp.vvls.includes(parsed.id);
-      if (parsed.id.startsWith('vvl_') && modelId !== from && !model(from)?.imports.some(imported)) {
+      if (parsed.id.startsWith('vvl_') && modelId !== from && !imports?.some(imported)) {
         return { ok: false, reason: 'not-imported' };
       }
       return { ok: true, modelId, entity };
