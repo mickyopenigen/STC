@@ -40,7 +40,95 @@
     }
   ],
   "relationships": [],
-  "physical": [],
+  "physical": [
+    {
+      "columns": [
+        {
+          "id": "col_customer__customer_id",
+          "name": "customer_id",
+          "nullable": false,
+          "physicalType": "BIGINT",
+          "realizes": "att_customer_id"
+        },
+        {
+          "id": "col_customer__preferred_currency",
+          "name": "preferred_currency",
+          "nullable": true,
+          "physicalType": "STRING",
+          "realizes": "att_preferred_currency"
+        }
+      ],
+      "generatedBy": {
+        "engineVersion": "0.0.0",
+        "pattern": "1:1"
+      },
+      "id": "tbl_customer",
+      "name": "customer",
+      "primaryKey": [
+        "col_customer__customer_id"
+      ],
+      "realizes": [
+        "obj_customer"
+      ]
+    },
+    {
+      "columns": [
+        {
+          "id": "col_holds__customer_id",
+          "name": "customer_id",
+          "nullable": false,
+          "physicalType": "BIGINT",
+          "role": "foreignKey"
+        },
+        {
+          "id": "col_holds__account_id",
+          "name": "account_id",
+          "nullable": false,
+          "physicalType": "BIGINT",
+          "role": "foreignKey"
+        }
+      ],
+      "foreignKeys": [
+        {
+          "columns": [
+            "col_holds__customer_id"
+          ],
+          "realizes": "lnk_holds",
+          "references": {
+            "columns": [
+              "col_customer__customer_id"
+            ],
+            "table": "tbl_customer"
+          }
+        },
+        {
+          "columns": [
+            "col_holds__account_id"
+          ],
+          "realizes": "lnk_holds",
+          "references": {
+            "columns": [
+              "product:col_account__account_id"
+            ],
+            "table": "product:tbl_account"
+          }
+        }
+      ],
+      "generatedBy": {
+        "engineVersion": "0.0.0",
+        "pattern": "bridge"
+      },
+      "id": "tbl_holds",
+      "name": "holds",
+      "primaryKey": [
+        "col_holds__customer_id",
+        "col_holds__account_id"
+      ],
+      "realizes": [
+        "lnk_holds"
+      ]
+    }
+  ],
   "diagrams": [
     {
       "id": "dgm_main",
