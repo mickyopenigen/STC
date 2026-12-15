@@ -101,6 +101,12 @@
         "cardinality": {
           "$ref": "model.schema.v1.json#/$defs/cardinality"
         },
+        "fromOptional": {
+          "$ref": "model.schema.v1.json#/$defs/fromOptional"
+        },
+        "toOptional": {
+          "$ref": "model.schema.v1.json#/$defs/toOptional"
+        },
         "physicalization": {
           "$ref": "#/$defs/linkPhysicalization"
         }

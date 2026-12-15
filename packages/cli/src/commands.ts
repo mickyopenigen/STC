@@ -76,7 +76,7 @@ export const init: CommandSpec<InitInput, { file: string; modelId: string }> = {
     if (await host.exists(file)) return usage(`${rel(host, file)} already exists; refusing to overwrite it.`);
     const doc: ModelDoc = {
       $schema: 'https://schemas.stc.invalid/model.schema.v1.json',
-      formatVersion: '1.0',
+      formatVersion: '1.1',
       model: { id, name: input.name },
       settings: {},
       imports: [],
@@ -262,7 +262,7 @@ async function findRegistry({ host }: CommandContext, opt: string | undefined): 
 
 const EMPTY_REGISTRY: RegistryDoc = {
   $schema: 'https://schemas.stc.invalid/registry.schema.v1.json',
-  formatVersion: '1.0',
+  formatVersion: '1.1',
   models: [],
   links: [],
 };

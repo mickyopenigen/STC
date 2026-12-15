@@ -10,6 +10,7 @@
     {
       "cardinality": "M:N",
       "from": "customer:obj_customer",
+      "fromOptional": true,
       "id": "lnk_holds",
       "physicalization": { "owner": "customer", "pattern": "bridge" },
       "relationship": "holds",
