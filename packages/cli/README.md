@@ -462,6 +462,45 @@ main.product;` and so on), deploy models that others reference first (for the ex
 statements. Informational PK/FK constraints need Unity Catalog. Re-running fails on existing tables by design:
 create mode never replaces a table.
 
+### `stc import ddl <file.sql> [--out <file> --id <modelId> | --into <model>]`
+
+Imports Databricks DDL (`CREATE TABLE`, `CREATE VIEW`, `ALTER TABLE … ADD CONSTRAINT`) as **logical** objects
+(D29). It parses text only; it never connects to a database. The import is a batch of model ops (validate → apply →
+physicalize → validate), so nothing is written unless the result is valid and nothing physical is edited (D23).
+
+- Tables become objects; columns become attributes (types mapped to logical types, `NOT NULL`, comments as
+  descriptions, the primary key as `keyRole: primary`). Names and types that the defaults would not regenerate are
+  pinned as `1:1` physicalization params, together with `PARTITIONED BY`, `CLUSTER BY` and `TBLPROPERTIES`.
+- An FK to another imported table's primary key becomes a 1:N relationship, whose FK columns are then generated
+  (pinned when renamed). A table made only of two FKs that form its primary key becomes an M:N bridge.
+- `CHECK (col IN (...))` becomes a proposed VVL; `col >= x` / `col <= x` become `min` / `max`.
+- Without `--into` it writes a new model file (`--out`, default `<id>.model.json`; `--id`, default the first
+  table's schema) and refuses to overwrite one. `--into` adds only the tables its physical layer does not already
+  have.
+
+`unmapped` lists what could not be carried: views, cross-model FKs (they need `stc registry link`), FKs inside the
+primary key, other CHECKs, `LOCATION` and other clauses, and approximate types. `residuals` compares the source with
+the DDL the imported model compiles to; an empty list means `stc compile ddl-databricks` reproduces it exactly.
+
+```console
+$ stc import ddl build/deploy.sql --out product/product.model.json --id product --json
+{
+  "ok": true,
+  "exitCode": 0,
+  "data": {
+    "file": "product/product.model.json",
+    "modelId": "product",
+    "ops": 11,
+    "residuals": [],
+    "unmapped": []
+  },
+  "diagnostics": [],
+  "writes": [
+    "product/product.model.json"
+  ]
+}
+```
+
 ### `stc merge <base> <ours> <theirs> --path <path> [--layout ours|theirs]`
 
 Semantic 3-way merge of a model or ontology file, by ID, for use as a Git merge driver. Enable it once per clone:

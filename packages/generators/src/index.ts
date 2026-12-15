@@ -47,3 +47,5 @@ export function createTargetRegistry(targets: readonly CompileTarget[]): TargetR
 
 /** Targets shipped with STC. */
 export const builtinTargets: readonly CompileTarget[] = [ddlDatabricks as CompileTarget];
+export { parseDatabricksDdl, type ImportIR, type ImportReportItem, type IrCheck, type IrColumn, type IrForeignKey, type IrKey, type IrName, type IrTable, type IrView } from './ddl-parse.js';
+export { planImport, verifyImport, type ImportPlan, type PlanImportOptions } from './import-plan.js';

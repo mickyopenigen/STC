@@ -1,0 +1,443 @@
+{
+  "$schema": "https://schemas.stc.invalid/model.schema.v1.json",
+  "formatVersion": "1.1",
+  "model": {
+    "id": "servicing",
+    "name": "servicing"
+  },
+  "settings": {},
+  "imports": [],
+  "vvls": [
+    {
+      "id": "vvl_channel",
+      "name": "Channel",
+      "values": [
+        {
+          "code": "BRANCH"
+        },
+        {
+          "code": "ONLINE"
+        },
+        {
+          "code": "DIRECT_DEBIT"
+        }
+      ]
+    }
+  ],
+  "objects": [
+    {
+      "attributes": [
+        {
+          "description": "Short code, e.g. \"NTH-01\".",
+          "id": "att_branch_code",
+          "keyRole": "primary",
+          "logicalType": "string",
+          "name": "Branch code",
+          "nullable": false
+        },
+        {
+          "id": "att_branch_name",
+          "length": 80,
+          "logicalType": "string",
+          "name": "Branch name",
+          "nullable": false
+        },
+        {
+          "id": "att_opened_at",
+          "logicalType": "timestamp",
+          "name": "Opened at"
+        }
+      ],
+      "description": "A branch of the fictional lender.",
+      "id": "obj_branch",
+      "layers": [
+        "logical"
+      ],
+      "name": "Branch",
+      "physicalization": {
+        "params": {
+          "columns": [
+            {
+              "attr": "att_branch_name",
+              "physicalType": "VARCHAR(80)"
+            }
+          ]
+        },
+        "pattern": "1:1"
+      }
+    },
+    {
+      "attributes": [
+        {
+          "id": "att_repayment_id",
+          "keyRole": "primary",
+          "logicalType": "bigint",
+          "name": "Repayment id",
+          "nullable": false
+        },
+        {
+          "id": "att_loan_ref",
+          "logicalType": "string",
+          "name": "Loan ref",
+          "nullable": false
+        },
+        {
+          "id": "att_amount",
+          "logicalType": "decimal",
+          "name": "Amount",
+          "nullable": false,
+          "precision": 18,
+          "scale": 2
+        },
+        {
+          "id": "att_fx_rate",
+          "logicalType": "decimal",
+          "name": "Fx rate",
+          "precision": 38,
+          "scale": 18
+        },
+        {
+          "id": "att_channel",
+          "logicalType": "string",
+          "name": "Channel",
+          "vvlRef": "vvl_channel"
+        },
+        {
+          "id": "att_tags",
+          "logicalType": "string",
+          "name": "Tags"
+        },
+        {
+          "id": "att_paid_on",
+          "logicalType": "date",
+          "name": "Paid on",
+          "nullable": false
+        }
+      ],
+      "id": "obj_repayment",
+      "layers": [
+        "logical"
+      ],
+      "name": "Repayment",
+      "physicalization": {
+        "params": {
+          "columns": [
+            {
+              "attr": "att_fx_rate",
+              "physicalType": "DOUBLE"
+            },
+            {
+              "attr": "att_tags",
+              "physicalType": "ARRAY<STRING>"
+            }
+          ],
+          "partitionBy": [
+            "att_paid_on"
+          ],
+          "tableProperties": [
+            {
+              "key": "delta.appendOnly",
+              "value": "true"
+            },
+            {
+              "key": "quality",
+              "value": "silver"
+            }
+          ]
+        },
+        "pattern": "1:1"
+      }
+    },
+    {
+      "attributes": [
+        {
+          "id": "att_repayment_id_2",
+          "keyRole": "primary",
+          "logicalType": "bigint",
+          "name": "Repayment id",
+          "nullable": false
+        },
+        {
+          "id": "att_line_no",
+          "keyRole": "primary",
+          "logicalType": "integer",
+          "name": "Line no",
+          "nullable": false
+        }
+      ],
+      "id": "obj_repayment_line",
+      "layers": [
+        "logical"
+      ],
+      "name": "Repayment line"
+    }
+  ],
+  "relationships": [
+    {
+      "cardinality": "M:N",
+      "description": "Branches that cover for each other.",
+      "from": "obj_branch",
+      "id": "rel_branch_partner",
+      "name": "Branch partner",
+      "physicalization": {
+        "params": {
+          "fkColumns": [
+            {
+              "attr": "att_branch_code",
+              "end": "to",
+              "name": "partner_branch"
+            }
+          ]
+        },
+        "pattern": "bridge"
+      },
+      "to": "obj_branch"
+    },
+    {
+      "cardinality": "1:N",
+      "from": "obj_branch",
+      "id": "rel_branch_repayment",
+      "name": "Branch repayment",
+      "physicalization": {
+        "params": {
+          "fkColumns": [
+            {
+              "attr": "att_branch_code",
+              "end": "from",
+              "name": "branch"
+            }
+          ]
+        }
+      },
+      "to": "obj_repayment",
+      "toOptional": false
+    }
+  ],
+  "physical": [
+    {
+      "columns": [
+        {
+          "id": "col_branch__branch_code",
+          "name": "branch_code",
+          "nullable": false,
+          "physicalType": "STRING",
+          "realizes": "att_branch_code"
+        },
+        {
+          "id": "col_branch__branch_name",
+          "name": "branch_name",
+          "nullable": false,
+          "physicalType": "VARCHAR(80)",
+          "realizes": "att_branch_name"
+        },
+        {
+          "id": "col_branch__opened_at",
+          "name": "opened_at",
+          "nullable": true,
+          "physicalType": "TIMESTAMP_NTZ",
+          "realizes": "att_opened_at"
+        }
+      ],
+      "generatedBy": {
+        "engineVersion": "0.0.0",
+        "pattern": "1:1"
+      },
+      "id": "tbl_branch",
+      "name": "branch",
+      "primaryKey": [
+        "col_branch__branch_code"
+      ],
+      "realizes": [
+        "obj_branch"
+      ]
+    },
+    {
+      "columns": [
+        {
+          "id": "col_branch_partner__branch_code",
+          "name": "branch_code",
+          "nullable": false,
+          "physicalType": "STRING",
+          "role": "foreignKey"
+        },
+        {
+          "id": "col_branch_partner__branch_code_2",
+          "name": "partner_branch",
+          "nullable": false,
+          "physicalType": "STRING",
+          "role": "foreignKey"
+        }
+      ],
+      "foreignKeys": [
+        {
+          "columns": [
+            "col_branch_partner__branch_code"
+          ],
+          "realizes": "rel_branch_partner",
+          "references": {
+            "columns": [
+              "col_branch__branch_code"
+            ],
+            "table": "tbl_branch"
+          }
+        },
+        {
+          "columns": [
+            "col_branch_partner__branch_code_2"
+          ],
+          "realizes": "rel_branch_partner",
+          "references": {
+            "columns": [
+              "col_branch__branch_code"
+            ],
+            "table": "tbl_branch"
+          }
+        }
+      ],
+      "generatedBy": {
+        "engineVersion": "0.0.0",
+        "pattern": "bridge"
+      },
+      "id": "tbl_branch_partner",
+      "name": "branch_partner",
+      "primaryKey": [
+        "col_branch_partner__branch_code",
+        "col_branch_partner__branch_code_2"
+      ],
+      "realizes": [
+        "rel_branch_partner"
+      ]
+    },
+    {
+      "columns": [
+        {
+          "id": "col_repayment__repayment_id",
+          "name": "repayment_id",
+          "nullable": false,
+          "physicalType": "BIGINT",
+          "realizes": "att_repayment_id"
+        },
+        {
+          "id": "col_repayment__loan_ref",
+          "name": "loan_ref",
+          "nullable": false,
+          "physicalType": "STRING",
+          "realizes": "att_loan_ref"
+        },
+        {
+          "id": "col_repayment__amount",
+          "name": "amount",
+          "nullable": false,
+          "physicalType": "DECIMAL(18,2)",
+          "realizes": "att_amount"
+        },
+        {
+          "id": "col_repayment__fx_rate",
+          "name": "fx_rate",
+          "nullable": true,
+          "physicalType": "DOUBLE",
+          "realizes": "att_fx_rate"
+        },
+        {
+          "id": "col_repayment__channel",
+          "name": "channel",
+          "nullable": true,
+          "physicalType": "STRING",
+          "realizes": "att_channel"
+        },
+        {
+          "id": "col_repayment__tags",
+          "name": "tags",
+          "nullable": true,
+          "physicalType": "ARRAY<STRING>",
+          "realizes": "att_tags"
+        },
+        {
+          "id": "col_repayment__paid_on",
+          "name": "paid_on",
+          "nullable": false,
+          "physicalType": "DATE",
+          "realizes": "att_paid_on"
+        },
+        {
+          "id": "col_repayment__branch_code",
+          "name": "branch",
+          "nullable": false,
+          "physicalType": "STRING",
+          "role": "foreignKey"
+        }
+      ],
+      "foreignKeys": [
+        {
+          "columns": [
+            "col_repayment__branch_code"
+          ],
+          "realizes": "rel_branch_repayment",
+          "references": {
+            "columns": [
+              "col_branch__branch_code"
+            ],
+            "table": "tbl_branch"
+          }
+        }
+      ],
+      "generatedBy": {
+        "engineVersion": "0.0.0",
+        "pattern": "1:1"
+      },
+      "id": "tbl_repayment",
+      "name": "repayment",
+      "partitionBy": [
+        "col_repayment__paid_on"
+      ],
+      "primaryKey": [
+        "col_repayment__repayment_id"
+      ],
+      "realizes": [
+        "obj_repayment"
+      ],
+      "tableProperties": [
+        {
+          "key": "delta.appendOnly",
+          "value": "true"
+        },
+        {
+          "key": "quality",
+          "value": "silver"
+        }
+      ]
+    },
+    {
+      "columns": [
+        {
+          "id": "col_repayment_line__repayment_id_2",
+          "name": "repayment_id",
+          "nullable": false,
+          "physicalType": "BIGINT",
+          "realizes": "att_repayment_id_2"
+        },
+        {
+          "id": "col_repayment_line__line_no",
+          "name": "line_no",
+          "nullable": false,
+          "physicalType": "INT",
+          "realizes": "att_line_no"
+        }
+      ],
+      "generatedBy": {
+        "engineVersion": "0.0.0",
+        "pattern": "1:1"
+      },
+      "id": "tbl_repayment_line",
+      "name": "repayment_line",
+      "primaryKey": [
+        "col_repayment_line__repayment_id_2",
+        "col_repayment_line__line_no"
+      ],
+      "realizes": [
+        "obj_repayment_line"
+      ]
+    }
+  ],
+  "diagrams": []
+}
