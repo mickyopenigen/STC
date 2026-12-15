@@ -1,0 +1,31 @@
+[
+  {
+    "code": "MERGE_CONFLICT",
+    "severity": "error",
+    "path": "/objects/1/attributes/3",
+    "objectId": "att_email",
+    "message": "ours removed it; theirs changed it",
+    "base": {
+      "id": "att_email",
+      "length": 254,
+      "logicalType": "string",
+      "name": "Email"
+    },
+    "theirs": {
+      "id": "att_email",
+      "length": 320,
+      "logicalType": "string",
+      "name": "Email"
+    }
+  },
+  {
+    "code": "MERGE_CONFLICT",
+    "severity": "error",
+    "path": "/objects/1/name",
+    "objectId": "obj_customer",
+    "message": "both sides changed it differently",
+    "base": "Customer",
+    "ours": "Client",
+    "theirs": "Party"
+  }
+]

@@ -20,6 +20,8 @@ The examples use the fictional retail-lending fixture in `test/fixtures/lending/
 ### `stc init <name> [--dir <dir>]`
 
 Creates `<dir>/<slug>.model.json`, an empty canonical model. Refuses (exit 2) to overwrite an existing file.
+It also adds the merge-driver lines (`*.model.json merge=stc`, `*.ontology.json merge=stc`) to `.gitattributes`
+at the Git repo root (or in `<dir>` outside a repo), once; see `stc merge` below.
 
 ```json
 $ stc init "Loan Book" --json
@@ -32,7 +34,8 @@ $ stc init "Loan Book" --json
   },
   "diagnostics": [],
   "writes": [
-    "loan_book.model.json"
+    "loan_book.model.json",
+    ".gitattributes"
   ]
 }
 ```
@@ -385,6 +388,52 @@ $ stc compile ddl-databricks customer/customer.model.json --out build --json
 ```
 
 No targets ship yet; `ddl-databricks` is next (P3a).
+
+### `stc merge <base> <ours> <theirs> --path <path> [--layout ours|theirs]`
+
+Semantic 3-way merge of a model or ontology file, by ID, for use as a Git merge driver. Enable it once per clone:
+
+```sh
+git config merge.stc.driver "stc merge %O %A %B --path %P"
+```
+
+`<ours>` (`%A`) is a temp file, so `--path` (`%P`, the real path) picks the file kind, finds `registry.json` by walking
+up, and names the conflict report. Non-overlapping changes merge automatically; layout (diagram) conflicts go to
+`--layout` (default `ours`) and are never reported; the physical section is not merged but regenerated from the
+merged logical layer with the registry. A true conflict (the same field changed differently, a delete against a
+modify, two different reorders) keeps ours, so `<ours>` is still written and valid, and is listed in
+`<path>.stc-conflicts.json` with the base, ours and theirs values; the command then exits 1 so Git marks the file
+conflicted. There are never `<<<<<<<` markers. When the merge leaves another registered model's physical layer stale
+(D44), it is a `PHYSICAL_DRIFT` warning on that file; run `stc physicalize --registry`. A merge result that breaks a
+rule (e.g. theirs added a relationship to an object ours removed) exits 1 and writes nothing.
+
+```json
+$ stc merge .merge_base .merge_ours .merge_theirs --path customer/customer.model.json --json   # both renamed one attribute
+{
+  "ok": false,
+  "exitCode": 1,
+  "data": {
+    "conflicts": 1,
+    "file": "customer/customer.model.json",
+    "report": "customer/customer.model.json.stc-conflicts.json",
+    "stale": []
+  },
+  "diagnostics": [
+    {
+      "code": "MERGE_CONFLICT",
+      "file": "customer/customer.model.json",
+      "message": "both sides changed it differently",
+      "objectId": "att_preferred_currency",
+      "path": "/objects/0/attributes/1/name",
+      "severity": "error"
+    }
+  ],
+  "writes": [
+    ".merge_ours",
+    "customer/customer.model.json.stc-conflicts.json"
+  ]
+}
+```
 
 ### `stc schema <model|registry|ontology|ops|cli-result|commands>`
 

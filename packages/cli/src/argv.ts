@@ -96,6 +96,10 @@ export async function runCli(
     .option('--format <format>', 'json (markdown and html arrive later)')
     .option('--include-layout', 'include diagram layout changes');
 
+  leaf(program, 'merge <base> <ours> <theirs>', 'semantic 3-way merge of a model or ontology file (git: stc merge %O %A %B --path %P)', c.merge, (base: string, ours: string, theirs: string, o: object) => ({ base, ours, theirs, ...o }))
+    .option('--path <path>', "the file's real path, git's %P (required)")
+    .option('--layout <side>', 'ours (default) or theirs: which side wins layout conflicts');
+
   const add = program.command('add').description('add one element (sugar over apply)');
   leaf(add, 'entity <file> <name>', 'add an object', c.add, (file: string, name: string, o: object) => ({ kind: 'entity', file, name, ...o }))
     .option('--id <id>')

@@ -94,6 +94,11 @@ export const CODES = {
     gates: ['validate'],
     description: 'The file is valid but not in canonical form; re-serializing would change it (D57).',
   },
+  MERGE_CONFLICT: {
+    severity: 'error',
+    gates: ['apply'],
+    description: 'A 3-way merge found the same field changed differently, a delete against a modify, or two different reorders; ours was kept.',
+  },
   OP_UNKNOWN: { severity: 'error', gates: ['apply'], description: 'The op name is not in this document kind\'s op family.' },
   OP_TARGET_NOT_FOUND: { severity: 'error', gates: ['apply'], description: 'An op names an id, code or model that does not exist.' },
   OP_ID_TAKEN: { severity: 'error', gates: ['apply'], description: 'An add op names an id, code or model that already exists.' },

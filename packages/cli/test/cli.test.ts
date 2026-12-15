@@ -29,7 +29,7 @@ describe('stc init', () => {
   it('creates a valid canonical model and refuses to overwrite it', async () => {
     const r = await json('init', 'Loan Book', '--dir', 'loans');
     expect(r.exitCode).toBe(0);
-    expect(r.result.writes).toEqual(['loans/loan_book.model.json']);
+    expect(r.result.writes).toEqual(['loans/loan_book.model.json', 'loans/.gitattributes']);
     expect((await stc('validate', 'loans/loan_book.model.json', '--strict')).exitCode).toBe(0);
     const before = read('loans/loan_book.model.json');
     expect((await stc('init', 'Loan Book', '--dir', 'loans')).exitCode).toBe(2);
@@ -240,6 +240,60 @@ describe('stc diff', () => {
     expect((await stc('diff', CUSTOMER, CUSTOMER)).stdout).toBe('No changes.\n');
     expect((await stc('diff', CUSTOMER, 'registry.json')).exitCode).toBe(2);
     expect((await stc('diff', CUSTOMER, 'nope.model.json')).exitCode).toBe(3);
+  });
+});
+
+describe('stc merge', () => {
+  // Git runs `stc merge %O %A %B --path %P` with temp files for %O %A %B.
+  const sides = (ours: string, theirs: string) => {
+    const base = read(CUSTOMER);
+    const rename = (to: string) => base.replace('"name": "Preferred currency"', `"name": "${to}"`);
+    writeFileSync(join(dir, '.merge_base'), base);
+    writeFileSync(join(dir, '.merge_ours'), ours === 'Main' ? base : rename(ours));
+    writeFileSync(join(dir, '.merge_theirs'), theirs === 'Overview' ? base.replace('"name": "Main"', '"name": "Overview"') : rename(theirs));
+  };
+  const merge = (...extra: string[]) => json('merge', '.merge_base', '.merge_ours', '.merge_theirs', '--path', CUSTOMER, ...extra);
+
+  it('merges non-overlapping changes into %A with a regenerated physical layer; exit 0', async () => {
+    sides('Home currency', 'Overview');
+    const r = await merge();
+    expect(r.exitCode).toBe(0);
+    expect(r.result).toMatchObject({ data: { file: CUSTOMER, conflicts: 0, stale: [] }, diagnostics: [], writes: ['.merge_ours'] });
+    const merged = read('.merge_ours');
+    expect(merged).toContain('"name": "Home currency"');
+    expect(merged).toContain('"name": "Overview"');
+    expect(merged).toContain('"name": "home_currency"'); // physical column regenerated, not merged
+    writeFileSync(join(dir, CUSTOMER), merged);
+    expect((await stc('validate', '--registry', '--strict')).exitCode).toBe(0);
+    expect(statSync(join(dir, `${CUSTOMER}.stc-conflicts.json`), { throwIfNoEntry: false })).toBeUndefined();
+  });
+
+  it('a true conflict keeps ours in %A, writes <path>.stc-conflicts.json and exits 1, with no conflict markers', async () => {
+    sides('Home currency', 'Settlement currency');
+    const r = await merge();
+    expect(r.exitCode).toBe(1);
+    expectGolden(import.meta.url, 'merge-conflict.json', r.stdout);
+    const report = JSON.parse(read(`${CUSTOMER}.stc-conflicts.json`));
+    expect(report.conflicts[0]).toMatchObject({ code: 'MERGE_CONFLICT', base: 'Preferred currency', ours: 'Home currency', theirs: 'Settlement currency' });
+    expect(read('.merge_ours')).not.toContain('<<<<<<<');
+    expect(read('.merge_ours')).toContain('"name": "home_currency"');
+  });
+
+  it('refuses a registry path (exit 2) and needs --path', async () => {
+    sides('Main', 'Overview');
+    expect((await json('merge', '.merge_base', '.merge_ours', '.merge_theirs', '--path', 'registry.json')).exitCode).toBe(2);
+    expect((await json('merge', '.merge_base', '.merge_ours', '.merge_theirs')).exitCode).toBe(2);
+  });
+});
+
+describe('stc init .gitattributes', () => {
+  it('adds the merge-driver lines once, at the repo root, keeping existing lines', async () => {
+    mkdirSync(join(dir, '.git'));
+    writeFileSync(join(dir, '.gitattributes'), '*.png binary');
+    const r = await json('init', 'Loan Book', '--dir', 'loans');
+    expect(r.result.writes).toEqual(['loans/loan_book.model.json', '.gitattributes']);
+    expect(read('.gitattributes')).toBe('*.png binary\n*.model.json merge=stc\n*.ontology.json merge=stc\n');
+    expect((await json('init', 'Deposits', '--dir', 'deposits')).result.writes).toEqual(['deposits/deposits.model.json']);
   });
 });
 

@@ -38,6 +38,9 @@
       "$ref": "#/$defs/compile"
     },
     {
+      "$ref": "#/$defs/merge"
+    },
+    {
       "$ref": "#/$defs/schema"
     }
   ],
@@ -482,6 +485,47 @@
       "required": [
         "target",
         "file"
+      ],
+      "additionalProperties": false
+    },
+    "merge": {
+      "title": "MergeInput",
+      "description": "stc merge <base> <ours> <theirs> --path <path> [--layout ours|theirs] (git: stc merge %O %A %B --path %P)",
+      "type": "object",
+      "properties": {
+        "base": {
+          "description": "Common ancestor (%O); an empty file means none.",
+          "type": "string",
+          "minLength": 1
+        },
+        "ours": {
+          "description": "Ours (%A); the merged result is written here.",
+          "type": "string",
+          "minLength": 1
+        },
+        "theirs": {
+          "description": "Theirs (%B).",
+          "type": "string",
+          "minLength": 1
+        },
+        "path": {
+          "description": "The file's real repo path (%P): picks the kind, finds registry.json and names the conflict report.",
+          "type": "string",
+          "minLength": 1
+        },
+        "layout": {
+          "description": "Which side wins layout (diagrams) conflicts; default ours.",
+          "enum": [
+            "ours",
+            "theirs"
+          ]
+        }
+      },
+      "required": [
+        "base",
+        "ours",
+        "theirs",
+        "path"
       ],
       "additionalProperties": false
     },
