@@ -46,12 +46,22 @@ describe('shortcuts', () => {
     fireEvent.submit(input.form!);
     expect(ops()).toEqual([
       { type: 'ops', baseVersion: 7, ops: [{ op: 'addAttribute', objectId: 'obj_customer', name: 'New attribute', logicalType: 'string' }] },
-      { type: 'ops', baseVersion: 7, ops: [{ op: 'removeObject', id: 'obj_customer' }] },
+      {
+        type: 'ops',
+        baseVersion: 7,
+        ops: [
+          { op: 'removeRelationship', id: 'rel_customer_address' },
+          { op: 'removeObject', id: 'obj_customer' },
+        ],
+      },
       { type: 'ops', baseVersion: 7, ops: [{ op: 'updateObject', id: 'obj_customer', set: { name: 'Client' } }] },
     ]);
     expect(screen.queryByLabelText('Rename Customer')).toBeNull();
-    // removeObject is refused while a relationship still points at Customer; that is the host's to report.
-    expectApplies(exampleModel('customer'), [ops()[0]!.ops, ops()[2]!.ops]);
+    // Delete takes Customer's relationships with it, so core accepts every batch.
+    expectApplies(
+      exampleModel('customer'),
+      ops().map((m) => m.ops),
+    );
   });
 
   it('an unchanged rename, typing in a field and modified keys emit nothing', () => {

@@ -2,10 +2,12 @@ import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
 import { Background, Controls, ReactFlow, type ColorMode, type Edge, type Node, type NodeChange, type ReactFlowInstance } from '@xyflow/react';
 import type { Diagnostic } from '@stc/core';
 import type { ModelOp } from '@stc/schema';
+import { addObject, connect, removeAttribute, removeObject } from '../edit/ops.js';
 import type { HostPort, StateMessage } from '../protocol.js';
 import { buildGraph, GRID, pickDiagram, VIEW_LAYERS, type ViewLayer } from '../view/graph.js';
 import { autoLayoutOps, moveOps } from '../view/layout.js';
-import { CanvasEnvContext, type CanvasEnv } from './context.js';
+import { CanvasEnvContext, SelectContext, type CanvasEnv, type Selection } from './context.js';
+import { PropertiesPanel } from './PropertiesPanel.js';
 import { CrowsFootEdge, CrowsFootMarkers } from './CrowsFootEdge.js';
 import { GhostNode } from './GhostNode.js';
 import { Landscape } from './Landscape.js';
@@ -73,7 +75,25 @@ export interface CanvasProps {
   rejected?: readonly Diagnostic[];
 }
 
-const SHORTCUTS = 'Shortcuts on a selected object: A adds an attribute, F2 renames, Delete removes. / or Ctrl+F searches.';
+function AddObjectForm({ onAdd }: { onAdd(name: string): void }) {
+  const [name, setName] = useState('');
+  return (
+    <form
+      className="stc-inline-form"
+      onSubmit={(e) => {
+        e.preventDefault();
+        if (!name.trim()) return;
+        onAdd(name.trim());
+        setName('');
+      }}
+    >
+      <input aria-label="New object name" placeholder="Object name" value={name} onChange={(e) => setName(e.target.value)} />
+      <button type="submit">Add object</button>
+    </form>
+  );
+}
+
+const SHORTCUTS ='Shortcuts on a selected object: A adds an attribute, F2 renames, Delete removes. / or Ctrl+F searches.';
 
 /**
  * Renders host state for one layer and turns user actions into op batches for the host. Holds no model
@@ -87,7 +107,8 @@ export function Canvas({ state, layer, onLayerChange, host, rejected }: CanvasPr
   const [diagramId, setDiagramId] = useState<string>();
   const [mode, setMode] = useState<'diagram' | 'landscape'>('diagram');
   const [showVvls, setShowVvls] = useState(false);
-  const [selected, setSelected] = useState<string | null>(null);
+  // What the properties panel shows; the highlighted node is the selected object or the selected attribute's object.
+  const [selection, select] = useState<Selection>(null);
   const [drag, setDrag] = useState<{ id: string; position: { x: number; y: number } } | null>(null);
   const [renaming, setRenaming] = useState<string | null>(null);
   const [query, setQuery] = useState('');
@@ -111,20 +132,36 @@ export function Canvas({ state, layer, onLayerChange, host, rejected }: CanvasPr
   const editable = doc !== null && layer !== 'physical';
   // Moving a ghost only changes this model's diagram, so ghosts drag like local objects.
   const canLayout = editable && diagram !== undefined;
+  const selectedAttr = selection?.kind === 'attribute' ? selection.id : undefined;
+  const selected = useMemo(
+    () => (selectedAttr ? (doc?.objects.find((o) => o.attributes.some((a) => a.id === selectedAttr))?.id ?? null) : selection?.kind === 'object' ? selection.id : null),
+    [doc, selection, selectedAttr],
+  );
   const nodes = useMemo<Node[]>(
     () =>
       (graph?.nodes ?? []).map((n) => ({
         ...n,
         ...(drag?.id === n.id ? { position: drag.position } : {}),
+        ...(selectedAttr && n.id === selected ? { data: { ...n.data, selectedAttr } } : {}),
         draggable: canLayout && n.type !== 'table',
-        connectable: false,
+        connectable: editable && n.type === 'object',
         deletable: false,
         selectable: true,
         selected: n.id === selected,
       })),
-    [graph, drag, canLayout, selected],
+    [graph, drag, canLayout, editable, selected, selectedAttr],
   );
-  const edges = useMemo<Edge[]>(() => (graph?.edges ?? []).map((e) => ({ ...e, deletable: false, reconnectable: false, selectable: true })), [graph]);
+  const edges = useMemo<Edge[]>(
+    () =>
+      (graph?.edges ?? []).map((e) => ({
+        ...e,
+        deletable: false,
+        reconnectable: false,
+        selectable: true,
+        selected: selection?.kind === 'relationship' && selection.id === e.id,
+      })),
+    [graph, selection],
+  );
   const env = useMemo<CanvasEnv | null>(() => (doc ? { doc, host, ...(registry ? { registry } : {}) } : null), [doc, host, registry]);
 
   if (!state) return <div className="stc-canvas stc-empty">Waiting for the model…</div>;
@@ -137,7 +174,7 @@ export function Canvas({ state, layer, onLayerChange, host, rejected }: CanvasPr
   const onNodesChange = (changes: Iterable<NodeChange>) => {
     for (const c of changes) {
       if (c.type === 'position' && c.position) setDrag({ id: c.id, position: c.position });
-      if (c.type === 'select') setSelected((s) => (c.selected ? c.id : s === c.id ? null : s));
+      if (c.type === 'select') select((s) => (c.selected ? { kind: 'object', id: c.id } : s?.kind === 'object' && s.id === c.id ? null : s));
     }
   };
 
@@ -147,14 +184,14 @@ export function Canvas({ state, layer, onLayerChange, host, rejected }: CanvasPr
     const hit = q ? (all.find((n) => n.data.name.toLowerCase() === q) ?? all.find((n) => n.data.name.toLowerCase().includes(q) || n.id.includes(q))) : undefined;
     if (!hit) return setNotice(q ? `No object matches "${query.trim()}".` : '');
     setNotice(`Showing ${hit.data.name}.`);
-    setSelected(hit.id);
+    select({ kind: 'object', id: hit.id });
     void flow?.fitView({ nodes: [{ id: hit.id }], maxZoom: 1, duration: 200 });
     document.querySelector<HTMLElement>(`.react-flow__node[data-id="${hit.id}"]`)?.focus();
   };
 
   const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
     const target = e.target as HTMLElement;
-    if (target.closest('input, textarea, select')) return;
+    if (target.closest('input, textarea, select, .stc-panel')) return;
     if (e.key === '/' || ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'f')) {
       e.preventDefault();
       searchRef.current?.focus();
@@ -163,7 +200,9 @@ export function Canvas({ state, layer, onLayerChange, host, rejected }: CanvasPr
     if (e.ctrlKey || e.metaKey || e.altKey) return;
     const obj = localObject(target.closest<HTMLElement>('.react-flow__node')?.dataset.id ?? selected);
     if (!obj) return;
-    if (e.key === 'Delete' || e.key === 'Backspace') emit([{ op: 'removeObject', id: obj.id }]);
+    const attr = target.closest<HTMLElement>('[data-attr]')?.dataset.attr;
+    if ((e.key === 'Delete' || e.key === 'Backspace') && attr) emit(removeAttribute(attr));
+    else if (e.key === 'Delete' || e.key === 'Backspace') emit(removeObject(doc!, obj.id));
     else if (e.key === 'F2') setRenaming(obj.id);
     else if (e.key.toLowerCase() === 'a' && layer === 'logical') emit([{ op: 'addAttribute', objectId: obj.id, name: 'New attribute', logicalType: 'string' }]);
     else return;
@@ -220,6 +259,7 @@ export function Canvas({ state, layer, onLayerChange, host, rejected }: CanvasPr
         <datalist id="stc-search-list">
           {graph?.nodes.map((n) => <option key={n.id} value={n.data.name} />)}
         </datalist>
+        {editable && mode === 'diagram' && <AddObjectForm onAdd={(name) => emit(addObject(name, layer))} />}
         {doc && <span className="stc-title">{doc.model.name}</span>}
         <span aria-live="polite" className="stc-notice">
           {notice}
@@ -262,6 +302,7 @@ export function Canvas({ state, layer, onLayerChange, host, rejected }: CanvasPr
           ))}
         {mode === 'diagram' && env && (
           <CanvasEnvContext.Provider value={env}>
+            <SelectContext.Provider value={select}>
             <CrowsFootMarkers />
             {nodes.length === 0 && <div className="stc-empty">No {LAYER_LABEL[layer].toLowerCase()} elements in this model.</div>}
             <div className="stc-flow" aria-describedby="stc-shortcuts">
@@ -282,7 +323,11 @@ export function Canvas({ state, layer, onLayerChange, host, rejected }: CanvasPr
                   else setDrag(null);
                 }}
                 nodesDraggable={canLayout}
-                nodesConnectable={false}
+                nodesConnectable={editable}
+                onConnect={(c) => emit(connect(doc!, c.source, c.target))}
+                onNodeClick={(_e, n) => n.type === 'object' && select({ kind: 'object', id: n.id })}
+                onEdgeClick={(_e, ed) => editable && doc!.relationships.some((r) => r.id === ed.id) && select({ kind: 'relationship', id: ed.id })}
+                onPaneClick={() => select(null)}
                 edgesReconnectable={false}
                 deleteKeyCode={null}
                 snapToGrid
@@ -296,8 +341,10 @@ export function Canvas({ state, layer, onLayerChange, host, rejected }: CanvasPr
                 <Controls showInteractive={false} />
               </ReactFlow>
             </div>
+            </SelectContext.Provider>
           </CanvasEnvContext.Provider>
         )}
+        {doc && editable && mode === 'diagram' && <PropertiesPanel doc={doc} selection={selection} select={select} emit={emit} />}
         {doc && showVvls && <VvlManager doc={doc} editable emit={emit} goTo={(location) => host.post({ type: 'goToSource', location })} />}
       </div>
     </div>

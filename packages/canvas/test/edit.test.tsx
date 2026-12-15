@@ -1,0 +1,207 @@
+// Canvas editing (P1-04): every UI action posts exactly one op batch, and core accepts each batch.
+import { afterEach, describe, expect, it } from 'vitest';
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { applyText } from '@stc/core';
+import type { ModelDoc, ModelOpBatch } from '@stc/schema';
+import { Canvas } from '../src/components/Canvas.js';
+import * as edit from '../src/edit/ops.js';
+import type { CanvasToHost, StateMessage } from '../src/protocol.js';
+import { buildGraph } from '../src/view/graph.js';
+import { exampleModel, exampleRegistry } from './examples.js';
+
+afterEach(cleanup);
+
+/** Applies a batch with core, as the host would; fails the test on any error. */
+function apply(doc: ModelDoc, ops: ModelOpBatch): ModelDoc {
+  const r = applyText('model', JSON.stringify(doc), ops);
+  if (!r.ok) throw new Error(JSON.stringify(r.errors));
+  return JSON.parse(r.text) as ModelDoc;
+}
+
+function setup(doc: ModelDoc = exampleModel('customer'), layer: 'logical' | 'conceptual' | 'physical' = 'logical') {
+  const posted: CanvasToHost[] = [];
+  const state: StateMessage = { type: 'state', version: 7, doc, diagnostics: [], registry: exampleRegistry, physicalStale: false };
+  render(<Canvas state={state} layer={layer} onLayerChange={() => {}} host={{ post: (m) => void posted.push(m) }} />);
+  /** The single batch posted since the last call; asserts exactly one and that core applies it. */
+  const batch = (): ModelOpBatch => {
+    const ops = posted.splice(0).filter((m) => m.type === 'ops');
+    expect(ops).toHaveLength(1);
+    const m = ops[0]!;
+    if (m.type !== 'ops') throw new Error('unreachable');
+    expect(m.baseVersion).toBe(7);
+    apply(doc, m.ops);
+    return m.ops;
+  };
+  return { posted, batch };
+}
+
+const button = (name: string) => screen.getByRole('button', { name });
+const field = (label: string) => screen.getByLabelText(label) as HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement;
+const type = (label: string, value: string) => {
+  const el = field(label);
+  fireEvent.change(el, { target: { value } });
+  fireEvent.blur(el);
+};
+const selectObject = (name: string) => fireEvent.click([...document.querySelectorAll('.stc-node-header')].find((e) => e.textContent === name)!);
+
+describe('canvas actions emit one op batch each', () => {
+  it('adds an object on the current layer', () => {
+    const { batch } = setup();
+    fireEvent.change(field('New object name'), { target: { value: 'Branch' } });
+    fireEvent.click(button('Add object'));
+    expect(batch()).toEqual([{ op: 'addObject', name: 'Branch', layers: ['logical'] }]);
+  });
+
+  it('edits object properties, layers and physicalization', () => {
+    const { batch, posted } = setup();
+    selectObject('Customer');
+    expect(screen.getByRole('complementary', { name: 'Properties of object Customer' })).toBeTruthy();
+    type('Grain', 'One row per customer');
+    expect(batch()).toEqual([{ op: 'updateObject', id: 'obj_customer', set: { grain: 'One row per customer' } }]);
+    type('Name', 'Customer'); // unchanged: no op
+    expect(posted).toEqual([]);
+    type('Volume estimate', 'lots'); // invalid: no op, error shown
+    expect(posted).toEqual([]);
+    expect(screen.getByRole('alert').textContent).toBe('Enter a number.');
+    fireEvent.click(screen.getByRole('checkbox', { name: 'conceptual' }));
+    expect(batch()).toEqual([{ op: 'setLayers', id: 'obj_customer', layers: ['conceptual', 'logical'] }]);
+    fireEvent.change(field('Pattern'), { target: { value: '1:1' } });
+    expect(batch()).toEqual([{ op: 'setPhysicalization', target: 'obj_customer', physicalization: { pattern: '1:1' } }]);
+    fireEvent.change(field('Pattern'), { target: { value: '' } });
+    expect(batch()).toEqual([{ op: 'setPhysicalization', target: 'obj_customer', physicalization: null }]);
+  });
+
+  it('adds, reorders and deletes attributes', () => {
+    const { batch } = setup();
+    selectObject('Customer');
+    fireEvent.change(field('New attribute name'), { target: { value: 'Segment' } });
+    fireEvent.change(field('New attribute type'), { target: { value: 'integer' } });
+    fireEvent.click(button('Add attribute'));
+    expect(batch()).toEqual([{ op: 'addAttribute', objectId: 'obj_customer', name: 'Segment', logicalType: 'integer' }]);
+    fireEvent.click(button('Move Customer number down'));
+    expect(batch()).toEqual([{ op: 'moveAttribute', id: 'att_customer_number', toObjectId: 'obj_customer', index: 1 }]);
+    expect((button('Move Customer number up') as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.click(button('Delete Email'));
+    expect(batch()).toEqual([{ op: 'removeAttribute', id: 'att_email' }]);
+  });
+
+  it('sets attribute type, key, nullability and VVL from the selected row', () => {
+    const doc = structuredClone(exampleModel('customer'));
+    doc.vvls = [{ id: 'vvl_country', name: 'Country', values: [{ code: 'GB' }] }];
+    const { batch } = setup(doc);
+    fireEvent.click(screen.getByText('Birth date', { selector: '.stc-row-name' }).closest('button')!);
+    expect(screen.getByRole('complementary', { name: 'Properties of attribute Birth date' })).toBeTruthy();
+    fireEvent.change(field('Type'), { target: { value: 'timestamp' } });
+    expect(batch()).toEqual([{ op: 'updateAttribute', id: 'att_birth_date', set: { logicalType: 'timestamp' } }]);
+    fireEvent.change(field('Key'), { target: { value: 'alternate' } });
+    expect(batch()).toEqual([{ op: 'updateAttribute', id: 'att_birth_date', set: { keyRole: 'alternate' } }]);
+    fireEvent.change(field('Nullable'), { target: { value: 'false' } });
+    expect(batch()).toEqual([{ op: 'updateAttribute', id: 'att_birth_date', set: { nullable: false } }]);
+    fireEvent.change(field('Valid value list'), { target: { value: 'vvl_country' } });
+    expect(batch()).toEqual([{ op: 'assignVvl', attributeId: 'att_birth_date', vvlRef: 'vvl_country' }]);
+    type('Applicable when (JSON)', '{"op":"isNull","arg":{"attr":"att_birth_date"}}');
+    expect(batch()).toEqual([{ op: 'updateAttribute', id: 'att_birth_date', set: { applicableWhen: { op: 'isNull', arg: { attr: 'att_birth_date' } } } }]);
+  });
+
+  it('offers local and imported VVLs in the picker', () => {
+    const doc = structuredClone(exampleModel('customer'));
+    doc.vvls = [{ id: 'vvl_segment', name: 'Segment', values: [] }];
+    setup(doc);
+    fireEvent.click(screen.getByText('Country', { selector: '.stc-row-name' }).closest('button')!);
+    const values = [...(field('Valid value list') as HTMLSelectElement).options].map((o) => o.value);
+    expect(values).toEqual(['', 'vvl_segment', ...doc.imports.flatMap((i) => i.vvls.map((v) => `${i.model}:${v}`))]);
+  });
+
+  it('sets relationship cardinality, optionality and physicalization', () => {
+    const { batch } = setup();
+    selectObject('Customer');
+    fireEvent.click(button('Customer address'));
+    fireEvent.change(field('Cardinality'), { target: { value: '1:N' } });
+    expect(batch()).toEqual([{ op: 'updateRelationship', id: 'rel_customer_address', set: { cardinality: '1:N' } }]);
+    fireEvent.change(field('To optional (a to need not have a from)'), { target: { value: 'false' } });
+    expect(batch()).toEqual([{ op: 'updateRelationship', id: 'rel_customer_address', set: { toOptional: false } }]);
+    fireEvent.change(field('From optional (a from need not have a to)'), { target: { value: 'true' } });
+    expect(batch()).toEqual([{ op: 'updateRelationship', id: 'rel_customer_address', set: { fromOptional: true } }]);
+    type('Parameters (JSON)', '{"tableName":"cust_addr"}');
+    expect(batch()).toEqual([
+      { op: 'setPhysicalization', target: 'rel_customer_address', physicalization: { pattern: 'bridge', params: { tableName: 'cust_addr' } } },
+    ]);
+    fireEvent.click(button('Delete relationship'));
+    expect(batch()).toEqual([{ op: 'removeRelationship', id: 'rel_customer_address' }]);
+  });
+
+  it('deletes an object with the relationships and diagram placements that would block it', () => {
+    const doc = structuredClone(exampleModel('customer'));
+    doc.diagrams = [{ id: 'dgm_main', name: 'Main', nodes: [{ ref: 'obj_address', x: 0, y: 0 }, { ref: 'obj_customer', x: 400, y: 0 }] }];
+    const { batch } = setup(doc);
+    selectObject('Address');
+    fireEvent.click(button('Delete object'));
+    expect(batch()).toEqual([
+      { op: 'removeRelationship', id: 'rel_customer_address' },
+      { op: 'setLayout', diagramId: 'dgm_main', nodes: [{ ref: 'obj_customer', x: 400, y: 0 }] },
+      { op: 'removeObject', id: 'obj_address' },
+    ]);
+  });
+
+  it('Delete on a focused attribute row removes that attribute; keys typed in the panel trigger no shortcut', () => {
+    const { batch, posted } = setup();
+    fireEvent.keyDown(screen.getByText('Email', { selector: '.stc-row-name' }).closest('button')!, { key: 'Delete' });
+    expect(batch()).toEqual([{ op: 'removeAttribute', id: 'att_email' }]);
+    selectObject('Customer');
+    fireEvent.keyDown(button('Delete object'), { key: 'Backspace' });
+    fireEvent.keyDown(button('Delete object'), { key: 'a' });
+    expect(posted).toEqual([]);
+  });
+
+  it('the physical layer has no properties panel or add form', () => {
+    const { posted } = setup(exampleModel('customer'), 'physical');
+    expect(screen.queryByRole('complementary')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Add object' })).toBeNull();
+    expect(posted).toEqual([]);
+  });
+});
+
+describe('op builders', () => {
+  const doc = (): ModelDoc => {
+    const d = structuredClone(exampleModel('customer'));
+    d.diagrams = [{ id: 'dgm_main', name: 'Main', nodes: [{ ref: 'obj_customer', x: 400, y: 200 }] }];
+    return d;
+  };
+  it('connecting two objects adds a 1:N relationship that core accepts', () => {
+    const d = exampleModel('customer');
+    const ops = edit.connect(d, 'obj_address', 'obj_customer');
+    expect(ops).toEqual([{ op: 'addRelationship', name: 'Address Customer', from: 'obj_address', to: 'obj_customer', cardinality: '1:N' }]);
+    expect(apply(d, ops).relationships).toHaveLength(d.relationships.length + 1);
+  });
+
+  // D23: no builder can name a physical element.
+  it('no builder output targets a tbl_ or col_ id', () => {
+    const d = doc();
+    const all = [
+      edit.addObject('X', 'logical'),
+      edit.removeObject(d, 'obj_customer'),
+      edit.addAttribute('obj_customer', 'X', 'string'),
+      edit.removeAttribute('att_country'),
+      edit.moveAttribute('att_country', 'obj_customer', 0),
+      edit.setField('attribute', 'att_country', 'vvlRef', undefined),
+      edit.setLayers('obj_customer', ['logical']),
+      edit.connect(d, 'obj_customer', 'obj_address'),
+      edit.removeRelationship('rel_customer_address'),
+      edit.setPhysicalization('obj_customer', null),
+    ];
+    expect(JSON.stringify(all)).not.toMatch(/"(tbl|col)_/);
+  });
+});
+
+describe('optionality markers', () => {
+  it('draws D58 marks: fromOptional on the to end, toOptional on the from end', () => {
+    const d = structuredClone(exampleModel('customer'));
+    d.relationships[0] = { ...d.relationships[0]!, fromOptional: true, toOptional: false };
+    expect(buildGraph(d, 'logical').edges[0]!.data).toMatchObject({ fromMark: 'mandatory', toMark: 'optional' });
+    const { container } = render(
+      <Canvas state={{ type: 'state', version: 1, doc: d, diagnostics: [], physicalStale: false }} layer="logical" onLayerChange={() => {}} host={{ post: () => {} }} />,
+    );
+    expect(container.querySelector('marker#stc-many-optional')).not.toBeNull();
+    expect(container.querySelector('marker#stc-one-mandatory')).not.toBeNull();
+  });
+});

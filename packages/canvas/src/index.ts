@@ -7,6 +7,9 @@ export { Canvas, DiagnosticsBanner, LayerToggle, type CanvasProps } from './comp
 export { ObjectNode, KeyIcon, AttrList } from './components/ObjectNode.js';
 export { GhostNode } from './components/GhostNode.js';
 export { TableNode, sourceLabel } from './components/TableNode.js';
-export { CrowsFootEdge, CrowsFootMarkers } from './components/CrowsFootEdge.js';
+export { CrowsFootEdge, CrowsFootMarkers, markerId } from './components/CrowsFootEdge.js';
+export { PropertiesPanel, Field, parseField, type FieldDef, type PropertiesPanelProps } from './components/PropertiesPanel.js';
+export type { Selection } from './components/context.js';
+export * as edit from './edit/ops.js';
 export { Landscape } from './components/Landscape.js';
 export { VvlManager, type VvlManagerProps } from './components/VvlManager.js';
