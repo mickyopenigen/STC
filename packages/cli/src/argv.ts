@@ -148,6 +148,13 @@ export async function runCli(
     .option('--into <model>', 'add to this existing model file')
     .option('--out <file>', 'new model file (default <id>.model.json)')
     .option('--id <modelId>', "new model's ID (default the first table's schema)");
+  leaf(imp, 'unity-catalog', 'import a Unity Catalog schema via read-only information_schema queries (Databricks SQL Statement API)', c.importUnityCatalog, (o: object) => o)
+    .option('--warehouse <id>', 'SQL warehouse ID (required)')
+    .option('--catalog <catalog>', '(required)')
+    .option('--schema <schema>', '(required)')
+    .option('--into <model>', 'add to this existing model file')
+    .option('--out <file>', 'new model file (default <id>.model.json)')
+    .option('--id <modelId>', "new model's ID (default the schema)");
   leaf(program, 'schema <name>', 'print a published JSON Schema', c.schema, (name: string) => ({ name }));
 
   try {

@@ -17,6 +17,10 @@ export interface Host {
   /** `path` as committed at Git revision `ref` (`git show <ref>:<path>`). */
   gitShow(ref: string, path: string): Promise<string>;
   cwd(): string;
+  /** An environment variable (credentials for `stc import unity-catalog`). */
+  env(name: string): string | undefined;
+  /** HTTP for the Databricks SQL Statement API; tests replace it with recorded responses. */
+  fetch: typeof fetch;
 }
 
 /** `message` never repeats the absolute path (output stays machine-independent); the shell adds a relative `file`. */
@@ -37,6 +41,8 @@ export function createNodeHost(cwd: string = process.cwd()): Host {
   );
   return {
     cwd: () => cwd,
+    env: (name) => process.env[name],
+    fetch: (...a) => fetch(...a),
     exists,
     async readText(path) {
       try {

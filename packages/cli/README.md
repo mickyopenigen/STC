@@ -501,6 +501,44 @@ $ stc import ddl build/deploy.sql --out product/product.model.json --id product 
 }
 ```
 
+### `stc import unity-catalog --warehouse <id> --catalog <c> --schema <s> [--out <file> --id <modelId> | --into <model>]`
+
+Imports a Unity Catalog schema the same way as `stc import ddl` (same planner, same report, same `--into`/`--out`/`--id`
+rules; `--id` defaults to the schema). It reads `information_schema` (`tables`, `columns`, `table_constraints`,
+`key_column_usage`, `referential_constraints`) with four read-only `SELECT` statements through the Databricks SQL
+Statement API on the given SQL warehouse; it never writes to the workspace. Partition columns come from
+`partition_index`. CHECK constraints, `CLUSTER BY` and table properties are not in `information_schema`, so they are
+not imported (listed in `unmapped`), and neither are views or FKs to another catalog.
+
+Credentials follow the Databricks CLI: `DATABRICKS_HOST` and `DATABRICKS_TOKEN`, otherwise `host` and `token` from the
+`DATABRICKS_CONFIG_PROFILE` profile (default `DEFAULT`) of `DATABRICKS_CONFIG_FILE` (default `~/.databrickscfg`).
+Only personal access tokens are supported. No credentials exits 2; an HTTP or statement failure exits 3; nothing is
+written in either case.
+
+```console
+$ stc import unity-catalog --warehouse 0000000000000000 --catalog main --schema product --out product/product.model.json --json
+{
+  "ok": true,
+  "exitCode": 0,
+  "data": {
+    "file": "product/product.model.json",
+    "modelId": "product",
+    "ops": 11,
+    "residuals": [],
+    "unmapped": [
+      {
+        "item": "information_schema",
+        "message": "CHECK constraints, CLUSTER BY and table properties are not in information_schema; not imported."
+      }
+    ]
+  },
+  "diagnostics": [],
+  "writes": [
+    "product/product.model.json"
+  ]
+}
+```
+
 ### `stc merge <base> <ours> <theirs> --path <path> [--layout ours|theirs]`
 
 Semantic 3-way merge of a model or ontology file, by ID, for use as a Git merge driver. Enable it once per clone:

@@ -7,6 +7,7 @@ import { join, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { expectGolden } from '../../../tools/golden.js';
+import { unityCatalogQueries } from '@stc/generators';
 import { createNodeHost, runCli } from '../src/index.js';
 
 const EXAMPLES = new URL('../../../examples/retail-lending/models/', import.meta.url);
@@ -229,6 +230,64 @@ describe('P3a ddl-databricks', () => {
       expect((await stc('compile', 'ddl-databricks', file, '--out', `again/${id}`)).exitCode).toBe(0);
       expect(read(`again/${id}/deploy.sql`)).toBe(before);
     }
+  });
+
+  // P3a-05 acceptance: Unity Catalog import against recorded information_schema responses, issuing only SELECTs.
+  describe('stc import unity-catalog', () => {
+    const RECORDED = JSON.parse(readFileSync(new URL('fixtures/unity-catalog/product.json', import.meta.url), 'utf8')) as Record<string, unknown>;
+    const QUERIES = unityCatalogQueries('main');
+    const URL_ = 'https://dbc-fictional.cloud.databricks.invalid';
+    const sent: { statement?: string; parameters?: unknown; warehouse_id?: string }[] = [];
+    /** Serves RECORDED (or `status` with an error body) and checks every request's URL and token. */
+    const uc = (env: Record<string, string>, status = 200) => {
+      sent.length = 0;
+      const fetch = (async (url: string, init: RequestInit) => {
+        expect(url.startsWith(URL_)).toBe(true);
+        expect((init.headers as Record<string, string>).Authorization).toBe('Bearer fictional-token');
+        let key = url.slice(URL_.length);
+        if (init.method === 'POST') {
+          const body = JSON.parse(init.body as string);
+          sent.push(body);
+          key = Object.keys(QUERIES).find((k) => QUERIES[k as keyof typeof QUERIES] === body.statement)!;
+        }
+        return new Response(JSON.stringify(status === 200 ? RECORDED[key] : { error_code: 'PERMISSION_DENIED', message: 'No access to the warehouse.' }), { status });
+      }) as typeof globalThis.fetch;
+      const run = (...argv: string[]) => runCli([...argv, '--json'], { ...createNodeHost(dir), env: (k: string) => env[k], fetch });
+      return async (...argv: string[]) => {
+        const r = await run('import', 'unity-catalog', '--warehouse', 'wh-fictional', '--catalog', 'main', '--schema', 'product', ...argv);
+        return { ...r, result: JSON.parse(r.stdout) };
+      };
+    };
+
+    it('round-trips the product schema via a ~/.databrickscfg profile, issuing only SELECTs', async () => {
+      write('databrickscfg', `[DEFAULT]\nhost = https://elsewhere.invalid\n\n[dev]\nhost = ${URL_.slice('https://'.length)}/\ntoken = fictional-token\n`);
+      expect((await stc('compile', 'ddl-databricks', PRODUCT, '--out', 'build')).exitCode).toBe(0);
+      const before = read('build/deploy.sql');
+      rmSync(join(dir, PRODUCT));
+      const r = await uc({ DATABRICKS_CONFIG_FILE: join(dir, 'databrickscfg'), DATABRICKS_CONFIG_PROFILE: 'dev' })('--out', PRODUCT);
+      expect(r.exitCode).toBe(0);
+      expectGolden(import.meta.url, 'import-unity-catalog-product.json', r.stdout);
+      expect(sent.map((b) => [b.statement?.startsWith('SELECT '), b.warehouse_id, b.parameters])).toEqual(
+        Object.keys(QUERIES).map(() => [true, 'wh-fictional', [{ name: 'schema', value: 'product' }]]),
+      );
+      expect((await stc('physicalize', PRODUCT)).exitCode).toBe(0);
+      expect((await stc('compile', 'ddl-databricks', PRODUCT, '--out', 'again')).exitCode).toBe(0);
+      expect(read('again/deploy.sql')).toBe(before);
+    }, 10_000);
+
+    it('exits 2 without credentials and 3 on an API error, writing nothing', async () => {
+      const before = read(PRODUCT);
+      const none = await uc({ DATABRICKS_CONFIG_FILE: join(dir, 'missing.cfg') })('--into', PRODUCT);
+      expect(none.result).toMatchObject({ exitCode: 2, diagnostics: [{ code: 'CLI_USAGE' }], writes: [] });
+      expect(sent).toEqual([]);
+      const denied = await uc({ DATABRICKS_HOST: URL_, DATABRICKS_TOKEN: 'fictional-token' }, 403)('--into', PRODUCT);
+      expect(denied.result).toMatchObject({
+        exitCode: 3,
+        diagnostics: [{ code: 'CLI_IO', message: 'Databricks SQL Statement API: HTTP 403: No access to the warehouse.' }],
+        writes: [],
+      });
+      expect(read(PRODUCT)).toBe(before);
+    });
   });
 
   it('refuses to overwrite a model without --into, and --into adds only new tables', async () => {

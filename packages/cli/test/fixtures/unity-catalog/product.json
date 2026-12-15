@@ -1,0 +1,131 @@
+{
+  "$comment": "Recorded-shape Databricks SQL Statement API responses for the fictional examples/retail-lending product schema (main.product). Keys: a query of unityCatalogQueries (the POST response) or a GET path.",
+  "tables": {
+    "statement_id": "01f0-fictional-tables",
+    "status": { "state": "PENDING" }
+  },
+  "/api/2.0/sql/statements/01f0-fictional-tables": {
+    "statement_id": "01f0-fictional-tables",
+    "status": { "state": "SUCCEEDED" },
+    "manifest": {
+      "format": "JSON_ARRAY",
+      "schema": {
+        "column_count": 4,
+        "columns": [
+          { "name": "table_name", "type_name": "STRING", "position": 0 },
+          { "name": "table_type", "type_name": "STRING", "position": 1 },
+          { "name": "data_source_format", "type_name": "STRING", "position": 2 },
+          { "name": "comment", "type_name": "STRING", "position": 3 }
+        ]
+      },
+      "total_chunk_count": 1,
+      "total_row_count": 2
+    },
+    "result": {
+      "chunk_index": 0,
+      "row_offset": 0,
+      "row_count": 2,
+      "data_array": [
+        ["account", "MANAGED", "DELTA", "A customer account."],
+        ["loan", "MANAGED", "DELTA", "A loan drawn against an account."]
+      ]
+    }
+  },
+  "columns": {
+    "statement_id": "01f0-fictional-columns",
+    "status": { "state": "SUCCEEDED" },
+    "manifest": {
+      "format": "JSON_ARRAY",
+      "schema": {
+        "column_count": 6,
+        "columns": [
+          { "name": "table_name", "type_name": "STRING", "position": 0 },
+          { "name": "column_name", "type_name": "STRING", "position": 1 },
+          { "name": "full_data_type", "type_name": "STRING", "position": 2 },
+          { "name": "is_nullable", "type_name": "STRING", "position": 3 },
+          { "name": "comment", "type_name": "STRING", "position": 4 },
+          { "name": "partition_index", "type_name": "INT", "position": 5 }
+        ]
+      },
+      "total_chunk_count": 2,
+      "total_row_count": 9
+    },
+    "result": {
+      "chunk_index": 0,
+      "row_offset": 0,
+      "row_count": 3,
+      "next_chunk_index": 1,
+      "next_chunk_internal_link": "/api/2.0/sql/statements/01f0-fictional-columns/result/chunks/1",
+      "data_array": [
+        ["account", "account_number", "string", "NO", null, null],
+        ["account", "opened_on", "date", "NO", null, null],
+        ["account", "currency", "string", "NO", null, null]
+      ]
+    }
+  },
+  "/api/2.0/sql/statements/01f0-fictional-columns/result/chunks/1": {
+    "chunk_index": 1,
+    "row_offset": 3,
+    "row_count": 6,
+    "data_array": [
+      ["loan", "loan_id", "string", "NO", null, null],
+      ["loan", "product_type", "string", "NO", null, null],
+      ["loan", "principal", "decimal(18,2)", "NO", null, null],
+      ["loan", "interest_rate", "decimal(7,4)", "YES", null, null],
+      ["loan", "maturity_date", "date", "YES", null, null],
+      ["loan", "account_number", "string", "YES", null, null]
+    ]
+  },
+  "primaryKeys": {
+    "statement_id": "01f0-fictional-primary-keys",
+    "status": { "state": "SUCCEEDED" },
+    "manifest": {
+      "format": "JSON_ARRAY",
+      "schema": {
+        "column_count": 3,
+        "columns": [
+          { "name": "table_name", "type_name": "STRING", "position": 0 },
+          { "name": "constraint_name", "type_name": "STRING", "position": 1 },
+          { "name": "column_name", "type_name": "STRING", "position": 2 }
+        ]
+      },
+      "total_chunk_count": 1,
+      "total_row_count": 2
+    },
+    "result": {
+      "chunk_index": 0,
+      "row_offset": 0,
+      "row_count": 2,
+      "data_array": [
+        ["account", "account_pk", "account_number"],
+        ["loan", "loan_pk", "loan_id"]
+      ]
+    }
+  },
+  "foreignKeys": {
+    "statement_id": "01f0-fictional-foreign-keys",
+    "status": { "state": "SUCCEEDED" },
+    "manifest": {
+      "format": "JSON_ARRAY",
+      "schema": {
+        "column_count": 6,
+        "columns": [
+          { "name": "table_name", "type_name": "STRING", "position": 0 },
+          { "name": "constraint_name", "type_name": "STRING", "position": 1 },
+          { "name": "column_name", "type_name": "STRING", "position": 2 },
+          { "name": "ref_schema", "type_name": "STRING", "position": 3 },
+          { "name": "ref_table", "type_name": "STRING", "position": 4 },
+          { "name": "ref_column", "type_name": "STRING", "position": 5 }
+        ]
+      },
+      "total_chunk_count": 1,
+      "total_row_count": 1
+    },
+    "result": {
+      "chunk_index": 0,
+      "row_offset": 0,
+      "row_count": 1,
+      "data_array": [["loan", "loan_account_number_fk", "account_number", "product", "account", "account_number"]]
+    }
+  }
+}

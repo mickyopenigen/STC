@@ -25,6 +25,7 @@ import {
   validateApplyInput,
   validateDiffInput,
   validateImportDdlInput,
+  validateImportUnityCatalogInput,
   validateInitInput,
   validateMergeInput,
   validatePhysicalizeInput,
@@ -39,6 +40,7 @@ import {
   type CompileInput,
   type DiffInput,
   type ImportDdlInput,
+  type ImportUnityCatalogInput,
   type InitInput,
   type MergeInput,
   type ModelDoc,
@@ -67,7 +69,8 @@ import {
   type CommandResult,
   type CommandSpec,
 } from './command.js';
-import { parseDatabricksDdl, planImport, verifyImport, type ImportReportItem } from '@stc/generators';
+import { irFromUnityCatalog, parseDatabricksDdl, planImport, unityCatalogQueries, verifyImport, type ImportIR, type ImportReportItem, type UcRows } from '@stc/generators';
+import { databricksAuth, runStatement, UcError } from './unity-catalog.js';
 import { HostError, type Host } from './host.js';
 import { toJson } from './render.js';
 
@@ -533,52 +536,7 @@ export const importDdl: CommandSpec<ImportDdlInput, ImportDdlData> = {
   name: 'import ddl',
   inputSchema: def('importDdl'),
   validateInput: validateImportDdlInput,
-  async run(input, ctx) {
-    const { host } = ctx;
-    if (input.into !== undefined && (input.out !== undefined || input.id !== undefined)) return usage('--into adds to an existing model; it takes no --out or --id.');
-    const ir = parseDatabricksDdl(await host.readText(abs(host, input.file)));
-    let file: string;
-    let base: string;
-    let existing: ModelDoc | undefined;
-    let registry: RegistryView | undefined;
-    if (input.into !== undefined) {
-      file = abs(host, input.into);
-      base = await host.readText(file);
-      const loaded = load(base, modelKind);
-      if (!loaded.ok) return fail(loaded.errors.map(inFile(rel(host, file))));
-      existing = loaded.doc;
-      registry = await discoveredView(ctx, file);
-    }
-    const plan = planImport(ir, existing, { modelId: input.id });
-    if (input.into === undefined) {
-      file = abs(host, input.out ?? `${plan.modelId}.model.json`);
-      if (await host.exists(file)) return usage(`${rel(host, file)} already exists; refusing to overwrite it (use --into to add to it).`);
-      const doc: ModelDoc = {
-        $schema: 'https://schemas.stc.invalid/model.schema.v1.json',
-        formatVersion: '1.1',
-        model: { id: plan.modelId, name: plan.modelId },
-        settings: {},
-        imports: [],
-        vvls: [],
-        objects: [],
-        relationships: [],
-        physical: [],
-        diagrams: [],
-      };
-      base = JSON.stringify(doc);
-    }
-    const f = rel(host, file!);
-    // ops -> validate -> apply, then the generated physical layer (D23), then full validation: nothing invalid is written.
-    const applied = applyText('model', base!, plan.ops, { registry });
-    if (!applied.ok) return fail(applied.errors.map(inFile(f)));
-    const phys = physicalizeText(applied.text, { registry });
-    if (!phys.ok) return fail(phys.errors.map(inFile(f)));
-    const invalid = validateText('model', phys.text, { gate: 'validate', registry }).filter((d) => d.severity === 'error');
-    if (invalid.length) return fail(invalid.map(inFile(f)));
-    const residuals = verifyImport(ir, (load(phys.text, modelKind) as { doc: ModelDoc }).doc, registry);
-    await host.writeTextAtomic(file!, phys.text);
-    return finish({ file: f, modelId: plan.modelId, ops: plan.ops.length, unmapped: plan.unmapped, residuals }, [], [f]);
-  },
+  run: (input, ctx) => importInto(input, ctx, async () => parseDatabricksDdl(await ctx.host.readText(abs(ctx.host, input.file)))),
   renderHuman: (r) =>
     r.data
       ? [
@@ -587,6 +545,83 @@ export const importDdl: CommandSpec<ImportDdlInput, ImportDdlData> = {
           ...r.data.residuals.map((u) => `residual ${u.table ? `${u.table}: ` : ''}${u.item}: ${u.message}`),
         ].join('\n')
       : '',
+};
+
+/** Shared by the import commands: plan, apply, physicalize, validate, verify, then one atomic write. */
+async function importInto(
+  input: { into?: string; out?: string; id?: string },
+  ctx: CommandContext,
+  source: () => Promise<ImportIR | CommandResult<never>>,
+): Promise<CommandResult<ImportDdlData>> {
+  const { host } = ctx;
+  if (input.into !== undefined && (input.out !== undefined || input.id !== undefined)) return usage('--into adds to an existing model; it takes no --out or --id.');
+  const ir = await source();
+  if ('exitCode' in ir) return ir;
+  let file: string;
+  let base: string;
+  let existing: ModelDoc | undefined;
+  let registry: RegistryView | undefined;
+  if (input.into !== undefined) {
+    file = abs(host, input.into);
+    base = await host.readText(file);
+    const loaded = load(base, modelKind);
+    if (!loaded.ok) return fail(loaded.errors.map(inFile(rel(host, file))));
+    existing = loaded.doc;
+    registry = await discoveredView(ctx, file);
+  }
+  const plan = planImport(ir, existing, { modelId: input.id });
+  if (input.into === undefined) {
+    file = abs(host, input.out ?? `${plan.modelId}.model.json`);
+    if (await host.exists(file)) return usage(`${rel(host, file)} already exists; refusing to overwrite it (use --into to add to it).`);
+    const doc: ModelDoc = {
+      $schema: 'https://schemas.stc.invalid/model.schema.v1.json',
+      formatVersion: '1.1',
+      model: { id: plan.modelId, name: plan.modelId },
+      settings: {},
+      imports: [],
+      vvls: [],
+      objects: [],
+      relationships: [],
+      physical: [],
+      diagrams: [],
+    };
+    base = JSON.stringify(doc);
+  }
+  const f = rel(host, file!);
+  // ops -> validate -> apply, then the generated physical layer (D23), then full validation: nothing invalid is written.
+  const applied = applyText('model', base!, plan.ops, { registry });
+  if (!applied.ok) return fail(applied.errors.map(inFile(f)));
+  const phys = physicalizeText(applied.text, { registry });
+  if (!phys.ok) return fail(phys.errors.map(inFile(f)));
+  const invalid = validateText('model', phys.text, { gate: 'validate', registry }).filter((d) => d.severity === 'error');
+  if (invalid.length) return fail(invalid.map(inFile(f)));
+  const residuals = verifyImport(ir, (load(phys.text, modelKind) as { doc: ModelDoc }).doc, registry);
+  await host.writeTextAtomic(file!, phys.text);
+  return finish({ file: f, modelId: plan.modelId, ops: plan.ops.length, unmapped: plan.unmapped, residuals }, [], [f]);
+}
+
+// ── import unity-catalog ─────────────────────────────────────────────────────
+
+export const importUnityCatalog: CommandSpec<ImportUnityCatalogInput, ImportDdlData> = {
+  name: 'import unity-catalog',
+  inputSchema: def('importUnityCatalog'),
+  validateInput: validateImportUnityCatalogInput,
+  run: (input, ctx) =>
+    importInto(input, ctx, async () => {
+      const auth = await databricksAuth(ctx.host);
+      if (typeof auth === 'string') return usage(auth);
+      const rows: Partial<UcRows> = {};
+      try {
+        for (const [k, sql] of Object.entries(unityCatalogQueries(input.catalog)))
+          rows[k as keyof UcRows] = await runStatement(ctx.host, auth, input.warehouse, sql, [{ name: 'schema', value: input.schema }]);
+      } catch (e) {
+        if (!(e instanceof UcError)) throw e;
+        return { ok: false, exitCode: 3, diagnostics: [{ code: 'CLI_IO', severity: 'error', path: '', objectId: null, message: e.message }], writes: [] };
+      }
+      if (!rows.tables!.length) return usage(`No tables in ${input.catalog}.${input.schema} (or no access to them).`);
+      return irFromUnityCatalog(input.catalog, input.schema, rows as UcRows);
+    }),
+  renderHuman: importDdl.renderHuman,
 };
 
 // ── merge ────────────────────────────────────────────────────────────────────
@@ -655,4 +690,4 @@ export const schema: CommandSpec<SchemaInput, { name: string; schema: Record<str
   renderHuman: (r) => (r.data ? toJson(r.data.schema).trimEnd() : ''),
 };
 
-export const commands = { init, validate, show, apply, add, physicalize, registryAdd, registryLink, registryList, diff, compile, importDdl, merge, schema };
+export const commands = { init, validate, show, apply, add, physicalize, registryAdd, registryLink, registryList, diff, compile, importDdl, importUnityCatalog, merge, schema };
