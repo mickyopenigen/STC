@@ -1,0 +1,75 @@
+import { describe, expect, it } from 'vitest';
+import type { ModelDoc } from '@stc/schema';
+import { buildGraph, ends, GRID, typeLabel, VIEW_LAYERS, type ObjectNodeData, type TableNodeData } from '../src/view/graph.js';
+import { exampleModel, exampleModels, exampleRegistry } from './examples.js';
+
+describe('buildGraph', () => {
+  it.each(exampleModels)('%s: every layer projects, on the grid, with edges between shown nodes', (_, doc) => {
+    for (const layer of VIEW_LAYERS) {
+      const g = buildGraph(doc, layer, { registry: exampleRegistry });
+      const ids = new Set(g.nodes.map((n) => n.id));
+      expect(ids.size).toBe(g.nodes.length);
+      for (const n of g.nodes) expect([n.position.x % GRID, n.position.y % GRID]).toEqual([0, 0]);
+      for (const e of g.edges) expect(ids.has(e.source) && ids.has(e.target)).toBe(true);
+      expect(buildGraph(doc, layer, { registry: exampleRegistry })).toEqual(g); // deterministic
+    }
+  });
+
+  it('logical layer shows attributes with type, key and required flag', () => {
+    const g = buildGraph(exampleModel('customer'), 'logical');
+    const customer = g.nodes.find((n) => n.id === 'obj_customer')!.data as ObjectNodeData;
+    expect(customer.attributes![0]).toEqual({ id: 'att_customer_number', name: 'Customer number', type: 'string(12)', key: 'primary', nullable: false });
+    expect(g.edges).toEqual([
+      { id: 'rel_customer_address', source: 'obj_customer', target: 'obj_address', type: 'crowsfoot', data: { label: 'Customer address', fromEnd: 'many', toEnd: 'many' } },
+    ]);
+  });
+
+  it('conceptual layer hides attributes and shows only conceptual objects', () => {
+    const doc: ModelDoc = structuredClone(exampleModel('customer'));
+    doc.objects[1]!.layers = ['conceptual', 'logical'];
+    const g = buildGraph(doc, 'conceptual');
+    expect(g.nodes.map((n) => [n.id, (n.data as ObjectNodeData).attributes])).toEqual([['obj_customer', null]]);
+    expect(g.edges).toEqual([]); // the other end is not conceptual
+  });
+
+  it('uses diagram positions when present', () => {
+    const doc: ModelDoc = structuredClone(exampleModel('customer'));
+    doc.diagrams = [{ id: 'dgm_main', name: 'Main', nodes: [{ ref: 'obj_customer', x: 400, y: 200 }] }];
+    const g = buildGraph(doc, 'logical');
+    expect(g.nodes.find((n) => n.id === 'obj_customer')!.position).toEqual({ x: 400, y: 200 });
+    expect(g.nodes.find((n) => n.id === 'obj_address')!.position.y).toBeGreaterThan(200); // placed below
+    expect(buildGraph(doc, 'physical').nodes.find((n) => n.id === 'tbl_customer')!.position).toEqual({ x: 400, y: 200 });
+  });
+
+  it('physical layer shows generated tables, PK/FK flags and FK edges (cross-model targets skipped)', () => {
+    const g = buildGraph(exampleModel('customer'), 'physical', { registry: exampleRegistry });
+    expect(g.nodes.map((n) => [n.id, (n.data as TableNodeData).pattern])).toEqual([
+      ['tbl_address', '1:1'],
+      ['tbl_customer', 'scd2'],
+      ['tbl_customer_address', 'bridge'],
+      ['tbl_holds', 'bridge'],
+    ]);
+    const bridge = g.nodes.find((n) => n.id === 'tbl_customer_address')!.data as TableNodeData;
+    expect(bridge.columns.every((c) => c.fk)).toBe(true);
+    expect(g.edges.map((e) => [e.source, e.target, e.data.fromEnd, e.data.toEnd])).toEqual([
+      ['tbl_customer_address', 'tbl_customer', 'many', 'one'],
+      ['tbl_customer_address', 'tbl_address', 'many', 'one'],
+      ['tbl_holds', 'tbl_customer', 'many', 'one'],
+    ]);
+  });
+});
+
+describe('labels', () => {
+  it('crow’s-foot ends per cardinality', () => {
+    expect([ends('1:1'), ends('1:N'), ends('M:N')]).toEqual([
+      { fromEnd: 'one', toEnd: 'one' },
+      { fromEnd: 'one', toEnd: 'many' },
+      { fromEnd: 'many', toEnd: 'many' },
+    ]);
+  });
+  it('type labels carry length and precision', () => {
+    expect(typeLabel({ logicalType: 'decimal', precision: 18, scale: 2 })).toBe('decimal(18,2)');
+    expect(typeLabel({ logicalType: 'decimal', precision: 9 })).toBe('decimal(9)');
+    expect(typeLabel({ logicalType: 'date' })).toBe('date');
+  });
+});

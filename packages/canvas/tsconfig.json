@@ -1,0 +1,15 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    // Browser package (webview): DOM lib, bundler resolution, React JSX. Library output only; vite bundles the webview.
+    "module": "ESNext",
+    "moduleResolution": "Bundler",
+    "lib": ["ES2022", "DOM", "DOM.Iterable"],
+    "types": [],
+    "jsx": "react-jsx",
+    "rootDir": "src",
+    "outDir": "dist/lib"
+  },
+  "include": ["src"],
+  "exclude": ["src/main.tsx", "src/harness.tsx"]
+}
