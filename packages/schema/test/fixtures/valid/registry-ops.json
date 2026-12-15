@@ -1,5 +1,5 @@
 [
-  { "op": "addModel", "id": "product", "path": "product/product.model.json" },
+  { "op": "addModel", "id": "product", "path": "product/product.model.json", "dq": "product/product.dq.json" },
   { "op": "addLink", "from": "customer:obj_customer", "to": "product:obj_account", "relationship": "holds", "cardinality": "M:N", "toOptional": false, "physicalization": { "owner": "customer", "pattern": "bridge" } },
   { "op": "removeLink", "id": "lnk_holds" },
   { "op": "removeModel", "id": "product" }

@@ -52,7 +52,7 @@ examples/retail-lending   briefs/   docs/SPEC.md   docs/ARCHITECTURE.md
 
 ## Core conventions (from P0, used by every later brief)
 
-- **IDs:** `<prefix>_<slug>` with prefixes `obj_`, `att_`, `rel_`, `vvl_`, `dgm_`, `lnk_` (registry links), and generated `tbl_`/`col_` for physical objects (D47). Slug comes from the name at creation and is then **immutable**: renames change `name`, never `id`. Collisions get a numeric suffix. Cross-model refs: `<modelId>:<id>`, resolved via a registry object passed into core.
+- **IDs:** `<prefix>_<slug>` with prefixes `obj_`, `att_`, `rel_`, `vvl_`, `dgm_`, `lnk_` (registry links), and generated `tbl_`/`col_` for physical objects (D47); DQ `exp_` (expectation), `scn_` (scenario), `qst_` (baseline question); Noosphere `cpt_` (concept), `prp_` (property), `nrl_` (relation), `trm_` (term), `syn_` (synonym), `mtr_` (metric), `rul_` (rule), `jpt_` (join path), `exm_` (example) (D59). Slug comes from the name at creation and is then **immutable**: renames change `name`, never `id`. Collisions get a numeric suffix. Cross-model refs: `<modelId>:<id>`, resolved via a registry object passed into core.
 - **Model file section order:** `$schema`, `formatVersion`, `model`, `settings`, `imports`, `vvls`, `objects`, `relationships`, `physical`, `diagrams`. Layout coordinates snap to a 20-unit integer grid.
 - **CLI exit codes:** 0 ok, 1 validation failure, 2 usage error, 3 I/O error. Writes are atomic (temp file + rename) and happen only after validation passes.
 - **Validator errors** carry `code`, `severity`, `path` (JSON pointer), `objectId`, `message`. Every error code has a failing fixture and a test.

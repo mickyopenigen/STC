@@ -45,7 +45,7 @@ const modelCases: Case<ModelOp>[] = [
   ['removeImport', [{ op: 'assignVvl', attributeId: 'att_country', vvlRef: null }], { op: 'removeImport', model: 'reference' }, null],
 ];
 const registryCases: Case<RegistryOp>[] = [
-  ['addModel', [], { op: 'addModel', id: 'loan', path: 'loan/loan.model.json' }, null],
+  ['addModel', [], { op: 'addModel', id: 'loan', path: 'loan/loan.model.json', dq: 'loan/loan.dq.json' }, null],
   ['removeModel', [], { op: 'removeModel', id: 'reference' }, null],
   ['addLink', [], { op: 'addLink', from: 'customer:obj_customer', to: 'reference:obj_country', relationship: 'resident of', cardinality: '1:N' }, { op: 'addLink', from: 'customer:tbl_customer', to: 'reference:obj_country', relationship: 'x', cardinality: '1:N' }],
   ['removeLink', [], { op: 'removeLink', id: 'lnk_holds' }, null],
