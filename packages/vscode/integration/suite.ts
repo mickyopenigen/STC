@@ -1,0 +1,163 @@
+// P1 integration tests in a real VS Code (@vscode/test-electron), launched by integration/run.ts on a git-backed temp
+// copy of examples/retail-lending. Bundled to dist-integration/suite.cjs. The webview is out of a test's reach, so
+// the extension's test API (STC_EXTENSION_TEST=1) shows what the host posts to it and posts as the canvas would.
+import { strict as assert } from 'node:assert';
+import { execFileSync } from 'node:child_process';
+import { readFileSync } from 'node:fs';
+import * as vscode from 'vscode';
+import { applyText, modelKind, serialize } from '@stc/core';
+import type { StateMessage } from '@stc/canvas';
+import type { ModelDoc } from '@stc/schema';
+import type { TestApi } from '../src/extension.js';
+
+const CI_SLACK = process.env.CI ? 2 : 1;
+let api: TestApi;
+const root = () => vscode.workspace.workspaceFolders![0]!.uri;
+const customer = () => vscode.Uri.joinPath(root(), 'customer/customer.model.json');
+const git = (...args: string[]) => execFileSync('git', args, { cwd: root().fsPath, stdio: 'pipe' });
+
+/** Resolves with the first state posted for `uri` that satisfies `pred`, after `trigger` runs. */
+async function stateAfter(uri: vscode.Uri, pred: (s: StateMessage) => boolean, trigger: () => unknown, timeout = 10_000): Promise<StateMessage> {
+  let off: vscode.Disposable | undefined;
+  let timer: NodeJS.Timeout | undefined;
+  const found = new Promise<StateMessage>((resolve, reject) => {
+    timer = setTimeout(() => reject(new Error(`no matching state for ${uri.path} within ${timeout} ms`)), timeout);
+    off = api.onPost((u, m) => {
+      if (u === uri.toString() && m.type === 'state' && pred(m)) resolve(m);
+    });
+  });
+  try {
+    await trigger();
+    return await found;
+  } finally {
+    off?.dispose();
+    clearTimeout(timer);
+  }
+}
+
+async function until(check: () => boolean, what: string, timeout = 5000): Promise<void> {
+  const end = performance.now() + timeout;
+  while (!check()) {
+    if (performance.now() > end) throw new Error(`timed out waiting for ${what}`);
+    await new Promise((r) => setTimeout(r, 20));
+  }
+}
+
+const doc = () => vscode.workspace.textDocuments.find((d) => d.uri.toString() === customer().toString())!;
+const names = (s: StateMessage) => s.doc?.objects.map((o) => o.name) ?? [];
+let opened: StateMessage;
+
+const tests: [string, () => Promise<void>][] = [
+  [
+    'AC1: a model opens on the canvas (webview ready -> state) without errors',
+    async () => {
+      const t = performance.now();
+      opened = await stateAfter(customer(), (s) => s.doc !== null, () => vscode.commands.executeCommand('vscode.openWith', customer(), 'stc.modelEditor'), 30_000);
+      console.log(JSON.stringify({ metric: 'vscode.open', ms: Math.round(performance.now() - t) }));
+      assert.deepEqual(opened.diagnostics.filter((d) => d.severity === 'error'), []);
+      assert.deepEqual(names(opened), ['Address', 'Customer']);
+    },
+  ],
+  [
+    'AC2 + AC6: one op batch is one saved edit and one undo step; undo and redo are byte-identical',
+    async () => {
+      const before = doc().getText();
+      const ops = [{ op: 'addObject', name: 'Branch', layers: ['logical'] }];
+      const expected = applyText('model', before, ops);
+      assert.ok(expected.ok);
+      const after = await stateAfter(customer(), (s) => names(s).includes('Branch'), () => api.send(customer().toString(), { type: 'ops', baseVersion: opened.version, ops: ops as never }));
+      assert.equal(doc().getText(), expected.text);
+      assert.equal(readFileSync(customer().fsPath, 'utf8'), expected.text, 'saved to disk (D52)');
+      assert.equal(after.version, doc().version);
+
+      await vscode.commands.executeCommand('undo');
+      await until(() => doc().getText() === before, 'undo to restore the text');
+      await vscode.commands.executeCommand('redo');
+      await until(() => doc().getText() === expected.text, 'redo to restore the edit');
+      await vscode.commands.executeCommand('undo');
+      await until(() => doc().getText() === before, 'second undo');
+      await doc().save();
+    },
+  ],
+  [
+    'AC3: an edit to the JSON text reaches the open canvas within 500 ms',
+    async () => {
+      const model = JSON.parse(doc().getText()) as ModelDoc;
+      model.objects.find((o) => o.id === 'obj_address')!.name = 'Location';
+      const text = serialize(model, modelKind);
+      const t = performance.now();
+      await stateAfter(customer(), (s) => names(s).includes('Location'), async () => {
+        const e = new vscode.WorkspaceEdit();
+        e.replace(customer(), new vscode.Range(doc().positionAt(0), doc().positionAt(doc().getText().length)), text);
+        await vscode.workspace.applyEdit(e);
+      });
+      const ms = performance.now() - t;
+      console.log(JSON.stringify({ metric: 'vscode.textEditToState', ms: Math.round(ms), budget: 500 }));
+      assert.ok(ms < 500 * CI_SLACK, `${ms} ms`);
+      await doc().save();
+    },
+  ],
+  [
+    'AC3: a git checkout of another branch reloads the canvas cleanly, and back again',
+    async () => {
+      // Drop the previous test's saved rename; the file changing on disk is itself a reload.
+      await stateAfter(customer(), (s) => names(s).includes('Address'), () => git('checkout', '--', '.'));
+      const other = await stateAfter(customer(), (s) => names(s).includes('Teller'), () => git('checkout', 'other'));
+      assert.deepEqual(other.diagnostics.filter((d) => d.severity === 'error'), []);
+      assert.equal(doc().isDirty, false);
+      const back = await stateAfter(customer(), (s) => !names(s).includes('Teller'), () => git('checkout', 'main'));
+      assert.deepEqual(names(back), ['Address', 'Customer']);
+      assert.equal(doc().getText(), readFileSync(customer().fsPath, 'utf8'));
+    },
+  ],
+  [
+    'STC: Open Registry Landscape shows the active model\'s canvas in the landscape view',
+    async () => {
+      let shown = false;
+      const off = api.onPost((u, m) => (shown ||= u === customer().toString() && m.type === 'show'));
+      try {
+        await vscode.commands.executeCommand('stc.openRegistryLandscape');
+        await until(() => shown, 'a show message to the canvas');
+      } finally {
+        off.dispose();
+      }
+    },
+  ],
+  [
+    'AC8: the Problems panel shows validator errors on the offending line',
+    async () => {
+      const text = doc().getText();
+      const bad = text.replace('"vvlRef": "reference:vvl_country"', '"vvlRef": "vvl_missing"');
+      assert.notEqual(bad, text);
+      const e = new vscode.WorkspaceEdit();
+      e.replace(customer(), new vscode.Range(doc().positionAt(0), doc().positionAt(text.length)), bad);
+      await vscode.workspace.applyEdit(e);
+      const line = bad.split('\n').findIndex((l) => l.includes('"vvl_missing"'));
+      let found: vscode.Diagnostic | undefined;
+      await until(() => !!(found = vscode.languages.getDiagnostics(customer()).find((d) => d.source === 'stc' && d.code === 'VVL_UNKNOWN')), 'VVL_UNKNOWN in Problems');
+      assert.equal(found!.severity, vscode.DiagnosticSeverity.Error);
+      assert.equal(found!.range.start.line, line, `VVL_UNKNOWN on line ${found!.range.start.line}, expected ${line}`);
+      await vscode.commands.executeCommand('undo');
+      await until(() => doc().getText() === text, 'undo of the bad edit');
+      await until(() => !vscode.languages.getDiagnostics(customer()).some((d) => d.severity === vscode.DiagnosticSeverity.Error), 'errors to clear');
+    },
+  ],
+];
+
+export async function run(): Promise<void> {
+  const ext = vscode.extensions.all.find((e) => e.packageJSON.name === '@stc/vscode');
+  assert.ok(ext, 'the STC extension is loaded');
+  api = (await ext.activate()) as TestApi;
+  assert.ok(api, 'activate returned the test API (STC_EXTENSION_TEST=1)');
+  const failed: string[] = [];
+  for (const [name, test] of tests) {
+    try {
+      await test();
+      console.log(`  ok   ${name}`);
+    } catch (e) {
+      failed.push(name);
+      console.log(`  FAIL ${name}\n${e instanceof Error ? e.stack : String(e)}`);
+    }
+  }
+  if (failed.length) throw new Error(`${failed.length} of ${tests.length} integration test(s) failed`);
+}

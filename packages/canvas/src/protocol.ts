@@ -38,7 +38,13 @@ export interface RejectedMessage {
   diagnostics: Diagnostic[];
 }
 
-export type HostToCanvas = StateMessage | RejectedMessage;
+/** Switches the canvas to a view, e.g. for `STC: Open Registry Landscape`. View state only; nothing is edited. */
+export interface ShowMessage {
+  type: 'show';
+  view: 'landscape';
+}
+
+export type HostToCanvas = StateMessage | RejectedMessage | ShowMessage;
 
 // ── canvas → host ──────────────────────────────────────────────────────────
 
@@ -69,5 +75,5 @@ export interface HostPort {
 
 export function isHostToCanvas(data: unknown): data is HostToCanvas {
   const type = (data as { type?: unknown } | null)?.type;
-  return type === 'state' || type === 'rejected';
+  return type === 'state' || type === 'rejected' || type === 'show';
 }

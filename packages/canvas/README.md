@@ -8,6 +8,7 @@ The diagram webview for `*.model.json` (P1). It renders host state and emits mes
 |---|---|---|
 | host → canvas | `{ type: 'state', version, doc, diagnostics, registry?, physicalStale, ghosts? }` | The latest parse of the TextDocument. `doc: null` means the text is invalid, so the canvas shows `diagnostics` instead. `ghosts` holds `{ ref, object, path }` for each `<modelId>:<objectId>` ref the model's diagrams place, resolved from the registry; without it, ghost nodes show only the object id. |
 | host → canvas | `{ type: 'rejected', baseVersion, diagnostics }` | An op batch was refused. Fresh `state` follows. |
+| host → canvas | `{ type: 'show', view: 'landscape' }` | Switch to the landscape view (`STC: Open Registry Landscape`). View state only. |
 | canvas → host | `{ type: 'ready' }` | The webview is listening. Reply with `state`. |
 | canvas → host | `{ type: 'ops', baseVersion, ops }` | One user action: one batch, one `WorkspaceEdit`, one undo step. Never targets physical elements (D23). |
 | canvas → host | `{ type: 'goToSource', location }` | Reveal a model or registry location (`SourceLocation` from `@stc/core/query`). |

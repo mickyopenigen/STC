@@ -4,7 +4,7 @@
 
 You are building **STC (Schema Template Construct)**. `docs/SPEC.md` is the source of truth; `briefs/` holds the phase you are working on. Read both before writing code.
 
-**Current state:** P0 is complete: `packages/schema`, `packages/core` and `packages/cli` (the `stc` binary) build, and `examples/retail-lending` validates clean with a current physical layer. `packages/cli/test/acceptance.test.ts` maps every P0 acceptance criterion to a test against `examples/`. Next: P1 (VS Code + canvas), P2 (Noosphere/DQ/Cogitator) and P3a, per the brief order below.
+**Current state:** P0 is complete: `packages/schema`, `packages/core` and `packages/cli` (the `stc` binary) build, and `examples/retail-lending` validates clean with a current physical layer. `packages/cli/test/acceptance.test.ts` maps every P0 acceptance criterion to a test against `examples/`. P1 (`packages/vscode`, `packages/canvas`) is built: `packages/vscode/test/acceptance.test.ts` maps every P1 acceptance criterion to a test, and `pnpm --filter @stc/vscode test:integration` runs it in a real VS Code. One P1 gap remains: models cannot create diagrams until #64 (needs:mike) adds diagram ops. Next: finish #64, then P2 (Noosphere/DQ/Cogitator) and P3a, per the brief order below.
 
 **Brief order:** P0 → P1 → P2 → P3a → P3b. P1 and P2 need only P0; P3a needs P0; P3b needs P2 and P3a. `W1-forge-plugin.md` is Forge, built in a separate repo after P2, not here.
 
