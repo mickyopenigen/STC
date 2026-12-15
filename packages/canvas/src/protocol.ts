@@ -1,0 +1,62 @@
+// Canvas ↔ host message protocol (ARCHITECTURE §9, Decision 11). The host (packages/vscode) owns the
+// TextDocument and applies ops; the canvas renders `state` and emits op batches. Shared by both sides.
+import type { Diagnostic } from '@stc/core';
+import type { SourceLocation } from '@stc/core/query';
+import type { ModelDoc, ModelOpBatch, RegistryDoc } from '@stc/schema';
+
+// ── host → canvas ──────────────────────────────────────────────────────────
+
+/** The whole document as the host last parsed it. Sent on load, after every edit and on external changes. */
+export interface StateMessage {
+  type: 'state';
+  /** TextDocument version the state was read from; echoed back as `baseVersion` on ops. */
+  version: number;
+  /** Null when the text does not parse or fails the schema; `diagnostics` then say why and editing is off. */
+  doc: ModelDoc | null;
+  diagnostics: Diagnostic[];
+  /** The workspace registry, for registry-link sources in "driven by" tooltips. */
+  registry?: RegistryDoc;
+  /** True when the stored physical section differs from what physicalize would produce now. */
+  physicalStale: boolean;
+}
+
+/** An op batch the host refused (stale baseVersion or validation failure). Fresh state follows. */
+export interface RejectedMessage {
+  type: 'rejected';
+  baseVersion: number;
+  diagnostics: Diagnostic[];
+}
+
+export type HostToCanvas = StateMessage | RejectedMessage;
+
+// ── canvas → host ──────────────────────────────────────────────────────────
+
+/** The webview is listening; the host replies with `state`. */
+export interface ReadyMessage {
+  type: 'ready';
+}
+
+/** One user action = one batch = one WorkspaceEdit = one undo step. Never targets physical elements (D23). */
+export interface OpsMessage {
+  type: 'ops';
+  baseVersion: number;
+  ops: ModelOpBatch;
+}
+
+/** "Go to source": reveal a model or registry location (from @stc/core/query drivenBy). */
+export interface GoToSourceMessage {
+  type: 'goToSource';
+  location: SourceLocation;
+}
+
+export type CanvasToHost = ReadyMessage | OpsMessage | GoToSourceMessage;
+
+/** What the canvas needs from its host: VS Code's webview API, or a stub in the harness and tests. */
+export interface HostPort {
+  post(message: CanvasToHost): void;
+}
+
+export function isHostToCanvas(data: unknown): data is HostToCanvas {
+  const type = (data as { type?: unknown } | null)?.type;
+  return type === 'state' || type === 'rejected';
+}

@@ -1,0 +1,92 @@
+/* Colours come from VS Code theme tokens (light, dark, high contrast); fallbacks serve the standalone harness. */
+:root {
+  --stc-bg: var(--vscode-editor-background, #ffffff);
+  --stc-fg: var(--vscode-editor-foreground, #1f2328);
+  --stc-muted: var(--vscode-descriptionForeground, #656d76);
+  --stc-node-bg: var(--vscode-editorWidget-background, #f6f8fa);
+  --stc-border: var(--vscode-contrastBorder, var(--vscode-editorWidget-border, #d0d7de));
+  --stc-header-bg: var(--vscode-sideBarSectionHeader-background, #eaeef2);
+  --stc-accent: var(--vscode-focusBorder, #0969da);
+  --stc-link: var(--vscode-textLink-foreground, #0969da);
+  --stc-badge-bg: var(--vscode-badge-background, #ddf4ff);
+  --stc-badge-fg: var(--vscode-badge-foreground, #0969da);
+  --stc-key: var(--vscode-charts-yellow, #9a6700);
+  --stc-fk: var(--vscode-charts-blue, #0969da);
+  --stc-edge: var(--vscode-editorLineNumber-foreground, #8c959f);
+  --stc-error-bg: var(--vscode-inputValidation-errorBackground, #ffebe9);
+  --stc-error-border: var(--vscode-inputValidation-errorBorder, #cf222e);
+  --stc-warn-bg: var(--vscode-inputValidation-warningBackground, #fff8c5);
+  --stc-warn-border: var(--vscode-inputValidation-warningBorder, #9a6700);
+  --stc-font: var(--vscode-font-family, system-ui, sans-serif);
+  --stc-mono: var(--vscode-editor-font-family, ui-monospace, monospace);
+}
+@media (prefers-color-scheme: dark) {
+  :root:not(.vscode-light) {
+    --stc-bg: var(--vscode-editor-background, #0d1117);
+    --stc-fg: var(--vscode-editor-foreground, #e6edf3);
+    --stc-muted: var(--vscode-descriptionForeground, #8d96a0);
+    --stc-node-bg: var(--vscode-editorWidget-background, #161b22);
+    --stc-border: var(--vscode-contrastBorder, var(--vscode-editorWidget-border, #30363d));
+    --stc-header-bg: var(--vscode-sideBarSectionHeader-background, #21262d);
+    --stc-badge-bg: var(--vscode-badge-background, #1f3a5f);
+    --stc-badge-fg: var(--vscode-badge-foreground, #79c0ff);
+    --stc-error-bg: var(--vscode-inputValidation-errorBackground, #3c1618);
+    --stc-warn-bg: var(--vscode-inputValidation-warningBackground, #3a2e05);
+  }
+}
+
+html, body, #root { height: 100%; margin: 0; }
+body { background: var(--stc-bg); color: var(--stc-fg); font-family: var(--stc-font); font-size: 13px; }
+
+.stc-canvas { position: relative; display: flex; flex-direction: column; height: 100%; }
+.stc-flow { flex: 1; min-height: 0; }
+.stc-flow .react-flow { --xy-background-color: var(--stc-bg); --xy-edge-stroke: var(--stc-edge); }
+.stc-toolbar { display: flex; align-items: center; gap: 12px; padding: 6px 10px; border-bottom: 1px solid var(--stc-border); }
+.stc-title { color: var(--stc-muted); }
+.stc-empty { padding: 16px; color: var(--stc-muted); }
+.stc-sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+
+.stc-layers { display: inline-flex; border: 1px solid var(--stc-border); border-radius: 4px; padding: 0; margin: 0; }
+.stc-layer { padding: 3px 10px; cursor: pointer; }
+.stc-layer input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+.stc-layer-on { background: var(--stc-accent); color: var(--vscode-button-foreground, #fff); }
+.stc-layer:has(input:focus-visible) { outline: 2px solid var(--stc-accent); outline-offset: 1px; }
+
+.stc-banner { margin: 6px 10px; padding: 6px 10px; border: 1px solid; border-radius: 4px; }
+.stc-banner ul { margin: 4px 0 0; padding-left: 18px; }
+.stc-banner-error { background: var(--stc-error-bg); border-color: var(--stc-error-border); }
+.stc-banner-warn { background: var(--stc-warn-bg); border-color: var(--stc-warn-border); }
+
+.stc-node { min-width: 220px; background: var(--stc-node-bg); color: var(--stc-fg); border: 1px solid var(--stc-border); border-radius: 4px; }
+.stc-node-physical { border-style: dashed; }
+.react-flow__node.selected .stc-node { outline: 2px solid var(--stc-accent); }
+.stc-node-header { padding: 6px 8px; font-weight: 600; background: var(--stc-header-bg); border-bottom: 1px solid var(--stc-border); }
+.stc-node-header:focus-visible, .stc-row:focus-visible { outline: 2px solid var(--stc-accent); outline-offset: -2px; }
+.stc-rows { list-style: none; margin: 0; padding: 2px 0; }
+.stc-row { display: flex; align-items: center; gap: 6px; height: 22px; padding: 0 8px; }
+.stc-row-key { width: 12px; display: inline-flex; }
+.stc-key-primary, .stc-key-alternate { color: var(--stc-key); }
+.stc-key-alternate { opacity: 0.6; }
+.stc-key-foreign { color: var(--stc-fk); }
+.stc-row-name { flex: 1; white-space: nowrap; }
+.stc-row-type { color: var(--stc-muted); font-family: var(--stc-mono); font-size: 12px; }
+.stc-badge, .stc-chip { padding: 0 5px; border-radius: 8px; font-size: 11px; background: var(--stc-badge-bg); color: var(--stc-badge-fg); }
+.stc-chip { font-weight: normal; margin-left: 6px; }
+.stc-anchor { opacity: 0; pointer-events: none; }
+
+.stc-drivenby { position: absolute; left: 0; top: 100%; margin-top: 4px; z-index: 10; min-width: 100%; max-width: 420px; padding: 6px 8px;
+  background: var(--vscode-editorHoverWidget-background, var(--stc-node-bg)); border: 1px solid var(--vscode-editorHoverWidget-border, var(--stc-border)); border-radius: 4px; }
+.stc-drivenby ul { margin: 2px 0; padding-left: 14px; }
+.stc-drivenby-h { margin-top: 4px; color: var(--stc-muted); }
+.stc-link { background: none; border: 0; padding: 0; color: var(--stc-link); cursor: pointer; font: inherit; text-align: left; }
+.stc-link:hover { text-decoration: underline; }
+
+.stc-edge { stroke: var(--stc-edge); }
+.stc-marker { fill: none; stroke: var(--stc-edge); stroke-width: 1.5; }
+.stc-markers { position: absolute; }
+.stc-edge-label { position: absolute; padding: 0 4px; font-size: 11px; color: var(--stc-muted); background: var(--stc-bg); }
+
+.stc-harness { display: flex; flex-direction: column; height: 100%; }
+.stc-harness header { display: flex; gap: 12px; padding: 6px 10px; align-items: center; }
+.stc-harness output { color: var(--stc-muted); font-family: var(--stc-mono); font-size: 12px; }
+.stc-harness .stc-canvas { flex: 1; min-height: 0; }
