@@ -1,0 +1,43 @@
+{
+  "$schema": "https://schemas.stc.invalid/model.schema.v1.json",
+  "formatVersion": "1.2",
+  "model": {
+    "id": "fixture",
+    "name": "fixture"
+  },
+  "settings": {},
+  "imports": [],
+  "vvls": [],
+  "objects": [
+    {
+      "attributes": [],
+      "id": "obj_party",
+      "layers": [
+        "logical"
+      ],
+      "name": "party",
+      "supertype": "obj_person"
+    },
+    {
+      "attributes": [],
+      "id": "obj_person",
+      "layers": [
+        "logical"
+      ],
+      "name": "person",
+      "supertype": "obj_party"
+    },
+    {
+      "attributes": [],
+      "id": "obj_robot",
+      "layers": [
+        "logical"
+      ],
+      "name": "robot",
+      "supertype": "obj_missing"
+    }
+  ],
+  "relationships": [],
+  "physical": [],
+  "diagrams": []
+}

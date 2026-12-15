@@ -10,6 +10,7 @@ import { namingProblem } from './naming.js';
 import { bridge, pinMatches, withForeignKey, type BridgeInput, type Connection, type End } from './patterns/bridge.js';
 import { keyAttributes, oneToOne } from './patterns/one-to-one.js';
 import { scd2 } from './patterns/scd2.js';
+import { realizedBySupertype, subtypeRollup, subtypeSplit } from './patterns/subtype.js';
 import { physicalType, type TypedValue } from './types.js';
 
 /** Stamped into generatedBy; keep equal to packages/core/package.json "version" (checked by a test). */
@@ -31,13 +32,13 @@ export interface PhysCtx {
 
 export type PatternInput = { kind: 'object'; object: ModelObject; path: string } | BridgeInput;
 
-/** Pattern registry entry (P3a adds subtype.*). Object patterns take `object` inputs; bridge takes `bridge` inputs. */
+/** Pattern registry entry. Object patterns take `object` inputs; bridge takes `bridge` inputs. */
 export interface PatternDef {
   id: string;
   expand(input: PatternInput, ctx: PhysCtx): PhysicalObject[];
 }
 
-export const PATTERNS: readonly PatternDef[] = [oneToOne, bridge, scd2];
+export const PATTERNS: readonly PatternDef[] = [oneToOne, bridge, scd2, subtypeRollup, subtypeSplit];
 
 export interface PhysicalizeResult {
   /** Sorted by ID. */
@@ -67,10 +68,12 @@ export function physicalize(model: ModelDoc, registry?: RegistryView, patterns: 
     if (!foreign.has(m.model.id)) foreign.set(m.model.id, objectTables(m, context(m), pattern)); // their diagnostics are theirs
     return foreign.get(m.model.id) ?? [];
   };
-  const endOf = (end: End['end'], m: ModelDoc, objectId: string): Omit<End, 'keys'> & { object: ModelObject } | undefined => {
+  // keyObject: whose keys the table carries (the supertype for a rolled-up subtype).
+  const endOf = (end: End['end'], m: ModelDoc, objectId: string): Omit<End, 'keys'> & { object: ModelObject; keyObject: ModelObject } | undefined => {
     const object = m.objects.find((o) => o.id === objectId);
     const table = tablesOf(m).find((t) => t.realizes.includes(objectId));
-    return object && table ? { end, modelId: m.model.id, foreign: m !== model, table, object } : undefined;
+    const keyObject = m.objects.find((o) => o.id === table?.realizes[0]);
+    return object && table && keyObject ? { end, modelId: m.model.id, foreign: m !== model, table, object, keyObject } : undefined;
   };
 
   const connect = (c: Connection & { cardinality: Cardinality; toOptional: boolean | undefined; bridged: boolean; fkReferences: FkReferences | undefined; from: ReturnType<typeof endOf>; to: ReturnType<typeof endOf> }): void => {
@@ -80,7 +83,17 @@ export function physicalize(model: ModelDoc, registry?: RegistryView, patterns: 
     const withKeys = (e: NonNullable<typeof c.from>): End | undefined => {
       const sk = refs === 'surrogateKey' ? e.table.columns.find((x) => x.role === 'surrogateKey') : undefined;
       if (sk) return { ...e, keys: [{ slug: `${e.table.id.slice('tbl_'.length)}_sk`, col: sk }] };
-      const keys = keyAttributes(e.object).flatMap((a) => {
+      // A subtype.split subtype table is keyed by its supertype's key, held in the FK its own object realizes.
+      const inherited = e.table.foreignKeys?.find((f) => f.realizes === e.object.id);
+      if (inherited) {
+        return {
+          ...e,
+          keys: inherited.columns.flatMap((id) => e.table.columns.filter((x) => x.id === id)).map((col) =>
+            col.realizes ? { attr: col.realizes, slug: col.realizes.slice('att_'.length), col } : { slug: `${e.table.id.slice('tbl_'.length)}_sk`, col },
+          ),
+        };
+      }
+      const keys = keyAttributes(e.keyObject).flatMap((a) => {
         const col = e.table.columns.find((x) => x.realizes === a.id);
         return col ? [{ attr: a.id, slug: a.id.slice('att_'.length), col }] : [];
       });
@@ -108,8 +121,9 @@ export function physicalize(model: ModelDoc, registry?: RegistryView, patterns: 
     } else if (to.foreign) {
       ctx.invalid(c.path, c.source, `${c.source} puts FK columns on ${c.to.object.id}, which is not in the owner model ${model.model.id}.`);
     } else {
-      // FK columns go on the `to` (many) side; NOT NULL only when every `to` must relate to a `from` (D58).
-      tables.splice(tables.indexOf(to.table), 1, withForeignKey(to.table, from, c, ctx, c.toOptional !== false));
+      // FK columns go on the `to` (many) side; NOT NULL only when every `to` must relate to a `from` (D58)
+      // and every row is a `to` (not so for a subtype rolled up into its supertype's table).
+      tables.splice(tables.indexOf(to.table), 1, withForeignKey(to.table, from, c, ctx, c.toOptional !== false || c.to.keyObject !== c.to.object));
     }
   };
 
@@ -203,7 +217,7 @@ function context(model: ModelDoc): PhysCtx {
 function objectTables(model: ModelDoc, ctx: PhysCtx, pattern: (id: string) => PatternDef): PhysicalObject[] {
   return model.objects
     .map((object, i) => ({ object, path: `/objects/${i}` }))
-    .filter(({ object }) => object.layers.includes('logical'))
+    .filter(({ object }) => object.layers.includes('logical') && !realizedBySupertype(object, model.objects))
     .sort((a, b) => byId(a.object, b.object))
     .flatMap(({ object, path }) => pattern(object.physicalization?.pattern ?? '1:1').expand({ kind: 'object', object, path }, ctx));
 }

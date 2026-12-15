@@ -934,6 +934,10 @@
         "grain": {
           "type": "string"
         },
+        "supertype": {
+          "description": "This object is a subtype of that local object (no cycles). The supertype's physicalization pattern subtype.rollup or subtype.split decides the tables.",
+          "$ref": "#/$defs/objectId"
+        },
         "businessKey": {
           "type": "array",
           "items": {
@@ -1013,7 +1017,9 @@
         "pattern": {
           "enum": [
             "1:1",
-            "scd2"
+            "scd2",
+            "subtype.rollup",
+            "subtype.split"
           ]
         },
         "params": {
@@ -1037,6 +1043,11 @@
               "items": {
                 "$ref": "#/$defs/keyValue"
               }
+            },
+            "discriminatorColumn": {
+              "description": "Pins the physical name of the subtype.rollup discriminator column (default <supertype_slug>_type).",
+              "type": "string",
+              "minLength": 1
             },
             "columns": {
               "description": "Per-attribute overrides.",
@@ -1332,7 +1343,8 @@
             "validFrom",
             "validTo",
             "isCurrent",
-            "audit"
+            "audit",
+            "discriminator"
           ]
         }
       },

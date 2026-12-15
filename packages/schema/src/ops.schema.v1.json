@@ -80,6 +80,7 @@
               "grain",
               "realizes",
               "rules",
+              "supertype",
               "temporalPattern",
               "volumeEstimate"
             ]

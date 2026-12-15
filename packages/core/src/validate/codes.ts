@@ -58,6 +58,11 @@ export const CODES = {
     gates: ALL,
     description: 'realizes must link a logical object to a conceptual object (D3a).',
   },
+  SUPERTYPE_INVALID: {
+    severity: 'error',
+    gates: ALL,
+    description: 'An object supertype names an object that does not exist, or the supertype chain loops back to the object.',
+  },
   LAYER_PHYSICAL_IN_OBJECTS: {
     severity: 'error',
     gates: ALL,
