@@ -34,6 +34,7 @@ const suites: Record<string, { validate: Validator<unknown>; invalid: Invalid[] 
       ['bridge pattern on an object', (d) => (d.objects[1].physicalization.pattern = 'bridge'), '/objects/1/physicalization/pattern'],
       ['scd2 pattern on a relationship', (d) => (d.relationships[0].physicalization.pattern = 'scd2'), '/relationships/0/physicalization/pattern'],
       ['cross-model relationship endpoint', (d) => (d.relationships[0].to = 'product:obj_account'), '/relationships/0/to'],
+      ['non-boolean relationship optionality (D58)', (d) => (d.relationships[0].toOptional = 'yes'), '/relationships/0/toOptional'],
       ['VVL value without code', (d) => delete d.vvls[0].values[0].code, '/vvls/0/values/0'],
     ],
   },
@@ -43,6 +44,7 @@ const suites: Record<string, { validate: Validator<unknown>; invalid: Invalid[] 
       ['link physicalization without owner (D44)', (d) => delete d.links[0].physicalization.owner, '/links/0/physicalization'],
       ['unqualified link endpoint', (d) => (d.links[0].from = 'obj_customer'), '/links/0/from'],
       ['link id without lnk_ prefix (D47)', (d) => (d.links[0].id = 'holds'), '/links/0/id'],
+      ['non-boolean link optionality (D58)', (d) => (d.links[0].fromOptional = 1), '/links/0/fromOptional'],
       ['absolute model path', (d) => (d.models[0].path = '/customer/customer.model.json'), '/models/0/path'],
     ],
   },
@@ -65,7 +67,10 @@ const suites: Record<string, { validate: Validator<unknown>; invalid: Invalid[] 
   },
   'registry-ops': {
     validate: v.validateRegistryOps,
-    invalid: [['addLink without cardinality', (d) => delete d[1].cardinality, '/1']],
+    invalid: [
+      ['addLink without cardinality', (d) => delete d[1].cardinality, '/1'],
+      ['non-boolean addLink optionality (D58)', (d) => (d[1].toOptional = null), '/1/toOptional'],
+    ],
   },
   'cli-result': {
     validate: v.validateCliResult,

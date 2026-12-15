@@ -287,6 +287,12 @@
         },
         "cardinality": {
           "$ref": "model.schema.v1.json#/$defs/cardinality"
+        },
+        "fromOptional": {
+          "$ref": "model.schema.v1.json#/$defs/fromOptional"
+        },
+        "toOptional": {
+          "$ref": "model.schema.v1.json#/$defs/toOptional"
         }
       },
       "required": [
@@ -326,6 +332,12 @@
             },
             "cardinality": {
               "$ref": "model.schema.v1.json#/$defs/cardinality"
+            },
+            "fromOptional": {
+              "$ref": "model.schema.v1.json#/$defs/fromOptional"
+            },
+            "toOptional": {
+              "$ref": "model.schema.v1.json#/$defs/toOptional"
             }
           },
           "additionalProperties": false
@@ -334,7 +346,9 @@
           "type": "array",
           "items": {
             "enum": [
-              "description"
+              "description",
+              "fromOptional",
+              "toOptional"
             ]
           },
           "uniqueItems": true,
@@ -866,6 +880,12 @@
         },
         "cardinality": {
           "$ref": "model.schema.v1.json#/$defs/cardinality"
+        },
+        "fromOptional": {
+          "$ref": "model.schema.v1.json#/$defs/fromOptional"
+        },
+        "toOptional": {
+          "$ref": "model.schema.v1.json#/$defs/toOptional"
         },
         "physicalization": {
           "$ref": "registry.schema.v1.json#/$defs/linkPhysicalization"

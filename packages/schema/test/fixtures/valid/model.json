@@ -195,8 +195,10 @@
     {
       "cardinality": "M:N",
       "from": "obj_customer",
+      "fromOptional": false,
       "id": "rel_customer_address",
       "name": "lives at",
+      "toOptional": true,
       "physicalization": {
         "params": {
           "fkColumns": [

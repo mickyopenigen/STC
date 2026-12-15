@@ -73,7 +73,7 @@ export function physicalize(model: ModelDoc, registry?: RegistryView, patterns: 
     return object && table ? { end, modelId: m.model.id, foreign: m !== model, table, object } : undefined;
   };
 
-  const connect = (c: Connection & { cardinality: Cardinality; bridged: boolean; fkReferences: FkReferences | undefined; from: ReturnType<typeof endOf>; to: ReturnType<typeof endOf> }): void => {
+  const connect = (c: Connection & { cardinality: Cardinality; toOptional: boolean | undefined; bridged: boolean; fkReferences: FkReferences | undefined; from: ReturnType<typeof endOf>; to: ReturnType<typeof endOf> }): void => {
     if (!c.from || !c.to) return; // a conceptual-only end has no table
     // Override -> setting -> surrogateKey; a target without a surrogate is referenced by its key attributes.
     const refs = c.fkReferences ?? model.settings.fkReferences ?? 'surrogateKey';
@@ -108,8 +108,8 @@ export function physicalize(model: ModelDoc, registry?: RegistryView, patterns: 
     } else if (to.foreign) {
       ctx.invalid(c.path, c.source, `${c.source} puts FK columns on ${c.to.object.id}, which is not in the owner model ${model.model.id}.`);
     } else {
-      // FK columns go on the `to` (many) side; optional because participation is not modelled.
-      tables.splice(tables.indexOf(to.table), 1, withForeignKey(to.table, from, c, ctx, true));
+      // FK columns go on the `to` (many) side; NOT NULL only when every `to` must relate to a `from` (D58).
+      tables.splice(tables.indexOf(to.table), 1, withForeignKey(to.table, from, c, ctx, c.toOptional !== false));
     }
   };
 
@@ -128,6 +128,7 @@ export function physicalize(model: ModelDoc, registry?: RegistryView, patterns: 
         tableNamePath: `${path}/physicalization/params/tableName`,
         fkReferences: r.physicalization?.params?.fkReferences,
         cardinality: r.cardinality,
+        toOptional: r.toOptional,
         bridged: r.physicalization?.pattern === 'bridge',
         from: endOf('from', model, r.from),
         to: endOf('to', model, r.to),
@@ -157,6 +158,7 @@ export function physicalize(model: ModelDoc, registry?: RegistryView, patterns: 
       tableNamePath: '',
       fkReferences: l.physicalization.params?.fkReferences,
       cardinality: l.cardinality,
+      toOptional: l.toOptional,
       bridged: l.physicalization.pattern === 'bridge',
       from: ends[0],
       to: ends[1],

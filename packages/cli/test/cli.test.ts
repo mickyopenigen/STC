@@ -254,7 +254,7 @@ describe('stc registry', () => {
       }
       const link = await run('registry', 'link', 'customer:obj_customer', 'product:obj_account', '--relationship', 'holds', '--cardinality', 'M:N', '--owner', 'customer', '--pattern', 'bridge');
       expect(link.exitCode).toBe(0);
-      expect(readFileSync(join(fresh, 'registry.json'), 'utf8')).toBe(readFileSync(new URL('registry.json', LENDING), 'utf8'));
+      expect(readFileSync(join(fresh, 'registry.json'), 'utf8')).toBe(readFileSync(new URL('registry.json', LENDING), 'utf8').replace('"1.0"', '"1.1"')); // new files are written at the current minor (D56, D58)
       const list = await run('registry', 'list');
       expectGolden(import.meta.url, 'registry-list.json', list.stdout);
     } finally {

@@ -1163,6 +1163,12 @@
         "cardinality": {
           "$ref": "#/$defs/cardinality"
         },
+        "fromOptional": {
+          "$ref": "#/$defs/fromOptional"
+        },
+        "toOptional": {
+          "$ref": "#/$defs/toOptional"
+        },
         "physicalization": {
           "$ref": "#/$defs/relationshipPhysicalization"
         }
@@ -1383,6 +1389,14 @@
         "y"
       ],
       "additionalProperties": false
+    },
+    "fromOptional": {
+      "description": "D58: true = an instance of `from` need not relate to any `to` (drawn as a circle on the `to` end). Absent = unspecified, not mandatory.",
+      "type": "boolean"
+    },
+    "toOptional": {
+      "description": "D58: true = an instance of `to` need not relate to any `from` (drawn as a circle on the `from` end); false makes the derived FK columns NOT NULL. Absent = unspecified, not mandatory.",
+      "type": "boolean"
     }
   }
 }
