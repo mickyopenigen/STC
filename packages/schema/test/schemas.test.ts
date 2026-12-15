@@ -63,6 +63,7 @@ const suites: Record<string, { validate: Validator<unknown>; invalid: Invalid[] 
       ['object physicalization pattern on a relationship', (d) => (d[19].physicalization = { pattern: 'scd2' }), '/19/physicalization'],
       ['unset of an unknown field', (d) => (d[4].unset = ['colour']), '/4/unset/0'],
       ['negative move index', (d) => (d[6].index = -1), '/6/index'],
+      ['updateDiagram without a name', (d) => (d[23].set = {}), '/23/set'],
     ],
   },
   'registry-ops': {

@@ -41,7 +41,10 @@ const modelCases: Case<ModelOp>[] = [
   ['setPhysicalization', [], { op: 'setPhysicalization', target: 'obj_customer', physicalization: null }, { op: 'setPhysicalization', target: 'tbl_customer', physicalization: null }],
   ['setLayers', [], { op: 'setLayers', id: 'obj_address', layers: ['conceptual', 'logical'] }, { op: 'setLayers', id: 'tbl_address', layers: ['logical'] }],
   ['setLayout', [], { op: 'setLayout', diagramId: 'dgm_main', nodes: [{ ref: 'obj_address', x: 40, y: 60 }] }, { op: 'setLayout', diagramId: 'dgm_main', nodes: [{ ref: 'tbl_address', x: 0, y: 0 }] }],
-  ['addImport', [], { op: 'addImport', model: 'product', vvls: ['vvl_product_type'] }, { op: 'addImport', model: 'product', vvls: ['tbl_product'] }],
+  ['addDiagram', [], { op: 'addDiagram', name: 'Addresses', nodes: [{ ref: 'obj_address', x: 40, y: 20 }] }, { op: 'addDiagram', name: 'x', nodes: [{ ref: 'tbl_address', x: 0, y: 0 }] }],
+  ['updateDiagram', [], { op: 'updateDiagram', id: 'dgm_main', set: { name: 'Overview' } }, null],
+  ['removeDiagram', [{ op: 'addDiagram', name: 'Archive' }], { op: 'removeDiagram', id: 'dgm_main' }, null],
+  ['addImport', [],{ op: 'addImport', model: 'product', vvls: ['vvl_product_type'] }, { op: 'addImport', model: 'product', vvls: ['tbl_product'] }],
   ['removeImport', [{ op: 'assignVvl', attributeId: 'att_country', vvlRef: null }], { op: 'removeImport', model: 'reference' }, null],
 ];
 const registryCases: Case<RegistryOp>[] = [
@@ -131,6 +134,25 @@ describe('applyOps on the model', () => {
       modelKind,
     );
     expect(r.ok && r.applied.map((o) => ('id' in o ? o.id : undefined))).toEqual(['obj_customer_2', 'att_status_2']);
+  });
+
+  it('adds a diagram with a slug id, suffixed on collision, and rejects a taken id or an unknown node', () => {
+    const r = applyOps(model.doc, [{ op: 'addDiagram', name: 'Main' }], modelKind);
+    expect(r.ok && r.applied).toEqual([{ op: 'addDiagram', id: 'dgm_main_2', name: 'Main' }]);
+    expect(r.ok && r.doc.diagrams.at(-1)).toEqual({ id: 'dgm_main_2', name: 'Main', nodes: [] });
+    const bad = (op: ModelOp) => {
+      const x = applyOps(model.doc, [op], modelKind);
+      return !x.ok && x.errors.map((e) => [e.code, e.objectId]);
+    };
+    expect(bad({ op: 'addDiagram', id: 'dgm_main', name: 'Again' })).toEqual([['OP_ID_TAKEN', 'dgm_main']]);
+    expect(bad({ op: 'addDiagram', name: 'X', nodes: [{ ref: 'obj_gone', x: 0, y: 0 }] })).toEqual([['OP_TARGET_NOT_FOUND', 'obj_gone']]);
+    expect(bad({ op: 'updateDiagram', id: 'dgm_gone', set: { name: 'X' } })).toEqual([['OP_TARGET_NOT_FOUND', 'dgm_gone']]);
+    expect(bad({ op: 'removeDiagram', id: 'dgm_gone' })).toEqual([['OP_TARGET_NOT_FOUND', 'dgm_gone']]);
+  });
+
+  it('removeDiagram inverse restores the name and nodes', () => {
+    const r = applyOps(model.doc, [{ op: 'removeDiagram', id: 'dgm_main' }], modelKind);
+    expect(r.ok && r.inverse).toEqual([{ op: 'addDiagram', ...model.doc.diagrams[0] }]);
   });
 
   it('rejects removing a referenced attribute', () => {
