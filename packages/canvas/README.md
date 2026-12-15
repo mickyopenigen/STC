@@ -6,7 +6,7 @@ The diagram webview for `*.model.json` (P1). It renders host state and emits mes
 
 | Direction | Message | Meaning |
 |---|---|---|
-| host → canvas | `{ type: 'state', version, doc, diagnostics, registry?, physicalStale }` | The latest parse of the TextDocument. `doc: null` means the text is invalid, so the canvas shows `diagnostics` instead. |
+| host → canvas | `{ type: 'state', version, doc, diagnostics, registry?, physicalStale, ghosts? }` | The latest parse of the TextDocument. `doc: null` means the text is invalid, so the canvas shows `diagnostics` instead. `ghosts` holds `{ ref, object, path }` for each `<modelId>:<objectId>` ref the model's diagrams place, resolved from the registry; without it, ghost nodes show only the object id. |
 | host → canvas | `{ type: 'rejected', baseVersion, diagnostics }` | An op batch was refused. Fresh `state` follows. |
 | canvas → host | `{ type: 'ready' }` | The webview is listening. Reply with `state`. |
 | canvas → host | `{ type: 'ops', baseVersion, ops }` | One user action: one batch, one `WorkspaceEdit`, one undo step. Never targets physical elements (D23). |
@@ -18,7 +18,25 @@ The diagram webview for `*.model.json` (P1). It renders host state and emits mes
 - **Logical** shows objects with attribute rows: a key icon, the type, a required marker and a VVL badge.
 - **Physical** shows the generated tables and is read-only. Hovering over or focusing a table or column shows what drives it (`drivenBy`), with "Go to source" links.
 
-Edges use crow's-foot ends derived from `cardinality`.
+Edges use crow's-foot ends derived from `cardinality`. Registry links are drawn between objects on the same diagram.
+
+## Editing
+
+Every action posts one `ops` batch at the state's `version`; the host applies it. Nothing here edits a physical table or a ghost.
+
+| Action | Ops |
+|---|---|
+| Drag an object (conceptual/logical, model has a diagram) | `setLayout` with every shown node, snapped to the 20-unit grid. A drop within half a grid step of the start posts nothing. |
+| **Auto-layout** (dagre, left to right) | `setLayout` for the chosen diagram; positions are grid-snapped and deterministic. |
+| `A` on a selected or focused object (logical) | `addAttribute` named "New attribute", type `string` |
+| `F2`, then **Rename** | `updateObject` `set.name` |
+| `Delete` / `Backspace` | `removeObject` (core refuses it while the object is referenced) |
+| `/` or `Ctrl+F` | Focuses **Search objects**; `Enter` selects and centres the first match |
+| **Valid value lists** panel | `addVvl`, `updateVvl` (name), `addVvlValue`, `updateVvlValue` (label), `deprecateVvlValue`; each VVL lists the attributes using it, with "Go to source" |
+
+- **Diagrams:** the **Diagram** picker switches between the model's named diagrams. Each shows every object of the layer; the diagram stores positions. With no diagram, positions are computed and layout actions are off: there is no op that creates a diagram yet.
+- **Ghost nodes:** a diagram node ref `<modelId>:<objectId>` from another model renders read-only, dotted, with **Open source model** (`goToSource`). They can be moved on this model's diagram.
+- **Landscape:** registry models as clusters, holding the objects registry links connect, with the links between them. Read-only.
 
 ## Build outputs
 

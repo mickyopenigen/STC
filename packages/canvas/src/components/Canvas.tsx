@@ -1,14 +1,19 @@
-import { useEffect, useMemo, useState } from 'react';
-import { Background, Controls, ReactFlow, type ColorMode, type Edge, type Node } from '@xyflow/react';
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
+import { Background, Controls, ReactFlow, type ColorMode, type Edge, type Node, type NodeChange, type ReactFlowInstance } from '@xyflow/react';
 import type { Diagnostic } from '@stc/core';
+import type { ModelOp } from '@stc/schema';
 import type { HostPort, StateMessage } from '../protocol.js';
-import { buildGraph, GRID, VIEW_LAYERS, type ViewLayer } from '../view/graph.js';
+import { buildGraph, GRID, pickDiagram, VIEW_LAYERS, type ViewLayer } from '../view/graph.js';
+import { autoLayoutOps, moveOps } from '../view/layout.js';
 import { CanvasEnvContext, type CanvasEnv } from './context.js';
 import { CrowsFootEdge, CrowsFootMarkers } from './CrowsFootEdge.js';
+import { GhostNode } from './GhostNode.js';
+import { Landscape } from './Landscape.js';
 import { ObjectNode } from './ObjectNode.js';
 import { TableNode } from './TableNode.js';
+import { VvlManager } from './VvlManager.js';
 
-const nodeTypes = { object: ObjectNode, table: TableNode };
+const nodeTypes = { object: ObjectNode, ghost: GhostNode, table: TableNode };
 const edgeTypes = { crowsfoot: CrowsFootEdge };
 
 const LAYER_LABEL: Record<ViewLayer, string> = { conceptual: 'Conceptual', logical: 'Logical', physical: 'Physical' };
@@ -68,67 +73,234 @@ export interface CanvasProps {
   rejected?: readonly Diagnostic[];
 }
 
+const SHORTCUTS = 'Shortcuts on a selected object: A adds an attribute, F2 renames, Delete removes. / or Ctrl+F searches.';
+
 /**
- * Renders host state for one layer. Holds no model state and applies nothing (ARCHITECTURE §9).
- * Every layer is display-only here; physical stays that way for good (D23): its nodes are never
- * draggable, connectable or deletable, and nothing in the canvas builds ops for physical elements.
+ * Renders host state for one layer and turns user actions into op batches for the host. Holds no model
+ * state and applies nothing (ARCHITECTURE §9): selection, viewport and an in-progress drag are view state.
+ * Physical (D23) and ghost nodes are never draggable-for-edit, connectable or deletable, and no handler here
+ * builds an op for them: shortcuts act only on this model's objects on the conceptual and logical layers.
  */
 export function Canvas({ state, layer, onLayerChange, host, rejected }: CanvasProps) {
   const colorMode = useColorMode();
   const doc = state?.doc ?? null;
-  const graph = useMemo(() => (doc ? buildGraph(doc, layer, state?.registry ? { registry: state.registry } : {}) : null), [doc, layer, state?.registry]);
+  const [diagramId, setDiagramId] = useState<string>();
+  const [mode, setMode] = useState<'diagram' | 'landscape'>('diagram');
+  const [showVvls, setShowVvls] = useState(false);
+  const [selected, setSelected] = useState<string | null>(null);
+  const [drag, setDrag] = useState<{ id: string; position: { x: number; y: number } } | null>(null);
+  const [renaming, setRenaming] = useState<string | null>(null);
+  const [query, setQuery] = useState('');
+  const [notice, setNotice] = useState('');
+  const [flow, setFlow] = useState<ReactFlowInstance | null>(null);
+  const searchRef = useRef<HTMLInputElement>(null);
+
+  // Fresh host state supersedes the optimistic position of a dropped node.
+  useEffect(() => setDrag(null), [state]);
+
+  const registry = state?.registry;
+  const ghosts = state?.ghosts;
+  const diagram = doc ? pickDiagram(doc, diagramId) : undefined;
+  const graph = useMemo(
+    () =>
+      doc
+        ? buildGraph(doc, layer, { ...(diagram ? { diagramId: diagram.id } : {}), ...(registry ? { registry } : {}), ...(ghosts ? { ghosts } : {}) })
+        : null,
+    [doc, layer, diagram, registry, ghosts],
+  );
+  const editable = doc !== null && layer !== 'physical';
+  // Moving a ghost only changes this model's diagram, so ghosts drag like local objects.
+  const canLayout = editable && diagram !== undefined;
   const nodes = useMemo<Node[]>(
-    () => (graph?.nodes ?? []).map((n) => ({ ...n, draggable: false, connectable: false, deletable: false, selectable: true })),
-    [graph],
+    () =>
+      (graph?.nodes ?? []).map((n) => ({
+        ...n,
+        ...(drag?.id === n.id ? { position: drag.position } : {}),
+        draggable: canLayout && n.type !== 'table',
+        connectable: false,
+        deletable: false,
+        selectable: true,
+        selected: n.id === selected,
+      })),
+    [graph, drag, canLayout, selected],
   );
   const edges = useMemo<Edge[]>(() => (graph?.edges ?? []).map((e) => ({ ...e, deletable: false, reconnectable: false, selectable: true })), [graph]);
-  const env = useMemo<CanvasEnv | null>(() => (doc ? { doc, host, ...(state?.registry ? { registry: state.registry } : {}) } : null), [doc, host, state?.registry]);
+  const env = useMemo<CanvasEnv | null>(() => (doc ? { doc, host, ...(registry ? { registry } : {}) } : null), [doc, host, registry]);
 
   if (!state) return <div className="stc-canvas stc-empty">Waiting for the model…</div>;
   const errors = state.diagnostics.filter((d) => d.severity === 'error');
+  const emit = (ops: ModelOp[]) => host.post({ type: 'ops', baseVersion: state.version, ops });
+  // Ghost (qualified) and physical ids never match: only this model's objects can be edited.
+  const localObject = (id: string | null | undefined) => (editable && id ? doc!.objects.find((o) => o.id === id) : undefined);
+  const renamingObject = localObject(renaming);
+
+  const onNodesChange = (changes: Iterable<NodeChange>) => {
+    for (const c of changes) {
+      if (c.type === 'position' && c.position) setDrag({ id: c.id, position: c.position });
+      if (c.type === 'select') setSelected((s) => (c.selected ? c.id : s === c.id ? null : s));
+    }
+  };
+
+  const jump = () => {
+    const q = query.trim().toLowerCase();
+    const all = graph?.nodes ?? [];
+    const hit = q ? (all.find((n) => n.data.name.toLowerCase() === q) ?? all.find((n) => n.data.name.toLowerCase().includes(q) || n.id.includes(q))) : undefined;
+    if (!hit) return setNotice(q ? `No object matches "${query.trim()}".` : '');
+    setNotice(`Showing ${hit.data.name}.`);
+    setSelected(hit.id);
+    void flow?.fitView({ nodes: [{ id: hit.id }], maxZoom: 1, duration: 200 });
+    document.querySelector<HTMLElement>(`.react-flow__node[data-id="${hit.id}"]`)?.focus();
+  };
+
+  const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
+    const target = e.target as HTMLElement;
+    if (target.closest('input, textarea, select')) return;
+    if (e.key === '/' || ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'f')) {
+      e.preventDefault();
+      searchRef.current?.focus();
+      return;
+    }
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
+    const obj = localObject(target.closest<HTMLElement>('.react-flow__node')?.dataset.id ?? selected);
+    if (!obj) return;
+    if (e.key === 'Delete' || e.key === 'Backspace') emit([{ op: 'removeObject', id: obj.id }]);
+    else if (e.key === 'F2') setRenaming(obj.id);
+    else if (e.key.toLowerCase() === 'a' && layer === 'logical') emit([{ op: 'addAttribute', objectId: obj.id, name: 'New attribute', logicalType: 'string' }]);
+    else return;
+    e.preventDefault();
+  };
 
   return (
-    <div className={`stc-canvas stc-layer-${layer}`}>
+    <div className={`stc-canvas stc-layer-${layer}`} onKeyDown={onKeyDown}>
       <div className="stc-toolbar">
         <LayerToggle value={layer} onChange={onLayerChange} />
+        <button type="button" aria-pressed={mode === 'landscape'} onClick={() => setMode(mode === 'landscape' ? 'diagram' : 'landscape')}>
+          Landscape
+        </button>
+        {doc && doc.diagrams.length > 0 && (
+          <label>
+            Diagram{' '}
+            <select value={diagram?.id} onChange={(e) => setDiagramId(e.target.value)}>
+              {doc.diagrams.map((d) => (
+                <option key={d.id} value={d.id}>
+                  {d.name}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
+        {doc && (
+          <button
+            type="button"
+            disabled={!canLayout || mode !== 'diagram'}
+            title={diagram ? 'Arrange this diagram automatically' : 'This model has no diagram to save a layout in'}
+            onClick={() => graph && diagram && emit(autoLayoutOps(diagram.id, diagram.nodes, graph))}
+          >
+            Auto-layout
+          </button>
+        )}
+        {doc && (
+          <button type="button" aria-pressed={showVvls} onClick={() => setShowVvls(!showVvls)}>
+            Valid value lists
+          </button>
+        )}
+        {doc && (
+          <input
+            ref={searchRef}
+            type="search"
+            aria-label="Search objects"
+            aria-keyshortcuts="/ Control+F"
+            placeholder="Search objects (/)"
+            list="stc-search-list"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            onKeyDown={(e) => e.key === 'Enter' && jump()}
+          />
+        )}
+        <datalist id="stc-search-list">
+          {graph?.nodes.map((n) => <option key={n.id} value={n.data.name} />)}
+        </datalist>
         {doc && <span className="stc-title">{doc.model.name}</span>}
+        <span aria-live="polite" className="stc-notice">
+          {notice}
+        </span>
       </div>
+      {renamingObject && (
+        <form
+          className="stc-inline-form stc-rename"
+          onSubmit={(e) => {
+            e.preventDefault();
+            const name = String(new FormData(e.currentTarget).get('name') ?? '').trim();
+            if (name && name !== renamingObject.name) emit([{ op: 'updateObject', id: renamingObject.id, set: { name } }]);
+            setRenaming(null);
+          }}
+        >
+          <label>
+            Rename {renamingObject.name}{' '}
+            <input name="name" defaultValue={renamingObject.name} autoFocus onKeyDown={(e) => e.key === 'Escape' && setRenaming(null)} />
+          </label>
+          <button type="submit">Rename</button>
+          <button type="button" onClick={() => setRenaming(null)}>
+            Cancel
+          </button>
+        </form>
+      )}
       {!doc && <DiagnosticsBanner title="The model cannot be shown until these problems are fixed." diagnostics={state.diagnostics} />}
       {doc && errors.length > 0 && <DiagnosticsBanner title="The model has validation errors." diagnostics={errors} />}
       {rejected && rejected.length > 0 && <DiagnosticsBanner title="The last change was rejected." diagnostics={rejected} />}
-      {doc && layer === 'physical' && state.physicalStale && (
+      {doc && mode === 'diagram' && layer === 'physical' && state.physicalStale && (
         <div className="stc-banner stc-banner-warn" role="status">
           The physical layer is out of date with the logical model. Run <strong>STC: Physicalize</strong> to regenerate it.
         </div>
       )}
-      {env && (
-        <CanvasEnvContext.Provider value={env}>
-          <CrowsFootMarkers />
-          {nodes.length === 0 && <div className="stc-empty">No {LAYER_LABEL[layer].toLowerCase()} elements in this model.</div>}
-          <div className="stc-flow">
-            <ReactFlow
-              nodes={nodes}
-              edges={edges}
-              nodeTypes={nodeTypes}
-              edgeTypes={edgeTypes}
-              forceColorMode={colorMode}
-              nodesDraggable={false}
-              nodesConnectable={false}
-              edgesReconnectable={false}
-              deleteKeyCode={null}
-              snapToGrid
-              snapGrid={[GRID, GRID]}
-              fitView
-              minZoom={0.1}
-              onlyRenderVisibleElements
-              proOptions={{ hideAttribution: true }}
-            >
-              <Background gap={GRID} />
-              <Controls showInteractive={false} />
-            </ReactFlow>
-          </div>
-        </CanvasEnvContext.Provider>
-      )}
+      <div className="stc-body">
+        {mode === 'landscape' &&
+          (registry ? (
+            <Landscape registry={registry} {...(doc ? { doc } : {})} {...(ghosts ? { ghosts } : {})} {...(colorMode ? { colorMode } : {})} />
+          ) : (
+            <div className="stc-empty">No registry was found for this workspace, so there is no landscape to show.</div>
+          ))}
+        {mode === 'diagram' && env && (
+          <CanvasEnvContext.Provider value={env}>
+            <CrowsFootMarkers />
+            {nodes.length === 0 && <div className="stc-empty">No {LAYER_LABEL[layer].toLowerCase()} elements in this model.</div>}
+            <div className="stc-flow" aria-describedby="stc-shortcuts">
+              <p id="stc-shortcuts" className="stc-sr-only">
+                {SHORTCUTS}
+              </p>
+              <ReactFlow
+                nodes={nodes}
+                edges={edges}
+                nodeTypes={nodeTypes}
+                edgeTypes={edgeTypes}
+                forceColorMode={colorMode}
+                onInit={setFlow}
+                onNodesChange={onNodesChange}
+                onNodeDragStop={(_, node) => {
+                  const ops = graph && diagram ? moveOps(diagram.id, diagram.nodes, graph, node.id, node.position) : null;
+                  if (ops) emit(ops);
+                  else setDrag(null);
+                }}
+                nodesDraggable={canLayout}
+                nodesConnectable={false}
+                edgesReconnectable={false}
+                deleteKeyCode={null}
+                snapToGrid
+                snapGrid={[GRID, GRID]}
+                fitView
+                minZoom={0.1}
+                onlyRenderVisibleElements
+                proOptions={{ hideAttribution: true }}
+              >
+                <Background gap={GRID} />
+                <Controls showInteractive={false} />
+              </ReactFlow>
+            </div>
+          </CanvasEnvContext.Provider>
+        )}
+        {doc && showVvls && <VvlManager doc={doc} editable emit={emit} goTo={(location) => host.post({ type: 'goToSource', location })} />}
+      </div>
     </div>
   );
 }
+

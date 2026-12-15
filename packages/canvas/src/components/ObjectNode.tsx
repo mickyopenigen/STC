@@ -1,6 +1,6 @@
 import { memo } from 'react';
 import { Handle, Position, type Node, type NodeProps } from '@xyflow/react';
-import type { ObjectNodeData } from '../view/graph.js';
+import type { AttrRow, ObjectNodeData } from '../view/graph.js';
 
 export function KeyIcon({ kind }: { kind: 'primary' | 'alternate' | 'foreign' }) {
   const label = `${kind} key`;
@@ -23,6 +23,28 @@ export function Anchors() {
   );
 }
 
+export function AttrList({ rows }: { rows: readonly AttrRow[] }) {
+  return (
+    <ul className="stc-rows">
+      {rows.map((a) => (
+        <li key={a.id} className="stc-row" title={a.id}>
+          <span className="stc-row-key">{a.key && <KeyIcon kind={a.key} />}</span>
+          <span className="stc-row-name">
+            {a.name}
+            {!a.nullable && <span aria-label="required"> *</span>}
+          </span>
+          <span className="stc-row-type">{a.type}</span>
+          {a.vvl !== undefined && (
+            <span className="stc-badge" title={`Valid value list: ${a.vvl}`}>
+              {a.vvl}
+            </span>
+          )}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
 export const ObjectNode = memo(function ObjectNode({ data }: NodeProps<Node<ObjectNodeData>>) {
   return (
     <div className="stc-node" role="group" aria-label={`Object ${data.name}`}>
@@ -30,25 +52,7 @@ export const ObjectNode = memo(function ObjectNode({ data }: NodeProps<Node<Obje
       <div className="stc-node-header" title={data.id}>
         {data.name}
       </div>
-      {data.attributes && (
-        <ul className="stc-rows">
-          {data.attributes.map((a) => (
-            <li key={a.id} className="stc-row" title={a.id}>
-              <span className="stc-row-key">{a.key && <KeyIcon kind={a.key} />}</span>
-              <span className="stc-row-name">
-                {a.name}
-                {!a.nullable && <span aria-label="required"> *</span>}
-              </span>
-              <span className="stc-row-type">{a.type}</span>
-              {a.vvl !== undefined && (
-                <span className="stc-badge" title={`Valid value list: ${a.vvl}`}>
-                  {a.vvl}
-                </span>
-              )}
-            </li>
-          ))}
-        </ul>
-      )}
+      {data.attributes && <AttrList rows={data.attributes} />}
     </div>
   );
 });

@@ -2,7 +2,7 @@
 // TextDocument and applies ops; the canvas renders `state` and emits op batches. Shared by both sides.
 import type { Diagnostic } from '@stc/core';
 import type { SourceLocation } from '@stc/core/query';
-import type { ModelDoc, ModelOpBatch, RegistryDoc } from '@stc/schema';
+import type { ModelDoc, ModelObject, ModelOpBatch, RegistryDoc } from '@stc/schema';
 
 // ── host → canvas ──────────────────────────────────────────────────────────
 
@@ -18,6 +18,17 @@ export interface StateMessage {
   registry?: RegistryDoc;
   /** True when the stored physical section differs from what physicalize would produce now. */
   physicalStale: boolean;
+  /** Imported objects that this model's diagrams place (`<modelId>:<objectId>` refs), for read-only ghost nodes. */
+  ghosts?: GhostObject[];
+}
+
+/** An object from another registry model, as the host resolved it. The canvas never edits it. */
+export interface GhostObject {
+  /** The qualified ref as written in the diagram: `<modelId>:<objectId>`. */
+  ref: string;
+  object: ModelObject;
+  /** JSON pointer to the object in its own model file, for "Open source model". */
+  path: string;
 }
 
 /** An op batch the host refused (stale baseVersion or validation failure). Fresh state follows. */
