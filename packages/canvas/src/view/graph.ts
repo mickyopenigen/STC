@@ -1,6 +1,6 @@
 // Pure projection of a model onto what the canvas draws for one layer. No React, no DOM, no model logic
 // beyond reading: the canvas never derives or changes model state.
-import type { Attribute, Cardinality, ModelDoc, ModelObject, PhysicalObject, RegistryDoc } from '@stc/schema';
+import type { Attribute, Cardinality, ModelDoc, ModelObject, PhysicalObject, RegistryDoc, Relationship } from '@stc/schema';
 import type { GhostObject } from '../protocol.js';
 
 export type ViewLayer = 'conceptual' | 'logical' | 'physical';
@@ -14,6 +14,8 @@ const ROW_H = 22;
 const GAP = 60;
 
 export type End = 'one' | 'many';
+/** Inner crow's-foot symbol: circle (optional) or bar (mandatory); absent when unspecified (D58). */
+export type Mark = 'optional' | 'mandatory';
 
 export interface AttrRow {
   id: string;
@@ -40,6 +42,8 @@ export interface ObjectNodeData {
   name: string;
   /** Null on the conceptual layer, which hides attributes. */
   attributes: AttrRow[] | null;
+  /** The attribute selected in the properties panel, if it is on this object (view state, set by the canvas). */
+  selectedAttr?: string;
   [key: string]: unknown;
 }
 
@@ -78,6 +82,8 @@ export interface EdgeData {
   label: string;
   fromEnd: End;
   toEnd: End;
+  fromMark?: Mark;
+  toMark?: Mark;
   [key: string]: unknown;
 }
 
@@ -99,6 +105,15 @@ export function ends(c: Cardinality): { fromEnd: End; toEnd: End } {
   if (c === '1:1') return { fromEnd: 'one', toEnd: 'one' };
   if (c === '1:N') return { fromEnd: 'one', toEnd: 'many' };
   return { fromEnd: 'many', toEnd: 'many' };
+}
+
+const mark = (optional: boolean | undefined): Mark | undefined => (optional === undefined ? undefined : optional ? 'optional' : 'mandatory');
+
+/** Optionality marks per D58: fromOptional is drawn on the `to` end, toOptional on the `from` end. */
+export function marks(r: Pick<Relationship, 'fromOptional' | 'toOptional'>): { fromMark?: Mark; toMark?: Mark } {
+  const fromMark = mark(r.toOptional);
+  const toMark = mark(r.fromOptional);
+  return { ...(fromMark ? { fromMark } : {}), ...(toMark ? { toMark } : {}) };
 }
 
 export function typeLabel(a: Pick<Attribute, 'logicalType' | 'length' | 'precision' | 'scale'>): string {
@@ -185,13 +200,13 @@ function logicalGraph(
   const shown = new Set(nodes.map((n) => n.id));
   const edges: ViewEdge[] = doc.relationships
     .filter((r) => shown.has(r.from) && shown.has(r.to))
-    .map((r) => ({ id: r.id, source: r.from, target: r.to, type: 'crowsfoot', data: { label: r.name, ...ends(r.cardinality) } }));
+    .map((r) => ({ id: r.id, source: r.from, target: r.to, type: 'crowsfoot', data: { label: r.name, ...ends(r.cardinality), ...marks(r) } }));
   // Registry links between objects on this diagram (a local end is written qualified in the registry).
   const local = (ref: string): string => (ref.startsWith(`${doc.model.id}:`) ? ref.slice(doc.model.id.length + 1) : ref);
   for (const l of opts.registry?.links ?? []) {
     const [source, target] = [local(l.from), local(l.to)];
     if (shown.has(source) && shown.has(target) && (source !== l.from || target !== l.to)) {
-      edges.push({ id: l.id, source, target, type: 'crowsfoot', data: { label: l.relationship, ...ends(l.cardinality) } });
+      edges.push({ id: l.id, source, target, type: 'crowsfoot', data: { label: l.relationship, ...ends(l.cardinality), ...marks(l) } });
     }
   }
   return { nodes, edges };

@@ -18,7 +18,7 @@ The diagram webview for `*.model.json` (P1). It renders host state and emits mes
 - **Logical** shows objects with attribute rows: a key icon, the type, a required marker and a VVL badge.
 - **Physical** shows the generated tables and is read-only. Hovering over or focusing a table or column shows what drives it (`drivenBy`), with "Go to source" links.
 
-Edges use crow's-foot ends derived from `cardinality`. Registry links are drawn between objects on the same diagram.
+Edges use crow's-foot ends derived from `cardinality`, plus an inner circle (optional) or bar (mandatory) from `fromOptional` / `toOptional` (D58: `fromOptional` is drawn on the `to` end, `toOptional` on the `from` end; nothing when unspecified). Registry links are drawn between objects on the same diagram.
 
 ## Editing
 
@@ -30,9 +30,17 @@ Every action posts one `ops` batch at the state's `version`; the host applies it
 | **Auto-layout** (dagre, left to right) | `setLayout` for the chosen diagram; positions are grid-snapped and deterministic. |
 | `A` on a selected or focused object (logical) | `addAttribute` named "New attribute", type `string` |
 | `F2`, then **Rename** | `updateObject` `set.name` |
-| `Delete` / `Backspace` | `removeObject` (core refuses it while the object is referenced) |
+| `Delete` / `Backspace` on an object | `removeRelationship` for its relationships, `setLayout` without it for each diagram that places it, then `removeObject` (core still refuses other references). On a focused attribute row: `removeAttribute`. |
+| Toolbar **Add object** | `addObject` on the current layer |
+| Drag from an object's right handle to another's left handle | `addRelationship` (1:N, named after both ends) |
+| Click a node header, attribute row or relationship edge | Selects it for the properties panel (view state only) |
+| Properties panel fields (SPEC §6) | `updateObject` / `updateAttribute` / `updateRelationship` with `set`, or `unset` when cleared; cardinality and optionality are relationship fields; the VVL picker (local plus imported VVLs) uses `assignVvl`; layers use `setLayers` |
+| Panel attribute list: **Up** / **Down** / **Delete** / **Add attribute** | `moveAttribute` / `removeAttribute` / `addAttribute` |
+| Panel physicalization pattern and params (JSON) | `setPhysicalization` (`null` when cleared) |
 | `/` or `Ctrl+F` | Focuses **Search objects**; `Enter` selects and centres the first match |
 | **Valid value lists** panel | `addVvl`, `updateVvl` (name), `addVvlValue`, `updateVvlValue` (label), `deprecateVvlValue`; each VVL lists the attributes using it, with "Go to source" |
+
+Panel text fields commit on blur or Enter and only when the value changed; invalid numbers or JSON show an inline error and post nothing. Expressions, rules and distribution hints are edited as JSON. Op builders live in `src/edit/ops.ts` (layout ops in `src/view/layout.ts`).
 
 - **Diagrams:** the **Diagram** picker switches between the model's named diagrams. Each shows every object of the layer; the diagram stores positions. With no diagram, positions are computed and layout actions are off: there is no op that creates a diagram yet.
 - **Ghost nodes:** a diagram node ref `<modelId>:<objectId>` from another model renders read-only, dotted, with **Open source model** (`goToSource`). They can be moved on this model's diagram.

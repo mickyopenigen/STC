@@ -1,18 +1,38 @@
 import { memo } from 'react';
 import { BaseEdge, EdgeLabelRenderer, getSmoothStepPath, type Edge, type EdgeProps } from '@xyflow/react';
-import type { EdgeData } from '../view/graph.js';
+import type { EdgeData, End, Mark } from '../view/graph.js';
 
-/** SVG marker defs for crow's-foot ends; render once per canvas. Tip sits at x=20, on the node border. */
+// Marker paths in a 30x20 box whose tip (x=30) sits on the node border: the cardinality symbol next to
+// the node, the optionality symbol (D58) further out.
+const END_PATH: Record<End, string> = { one: 'M0 10H30M23 3V17', many: 'M0 10H30M18 10L30 2M18 10L30 18' };
+const MARK_PATH: Record<Mark, string> = { optional: 'M15 10a4 4 0 1 1-8 0a4 4 0 1 1 8 0', mandatory: 'M13 3V17' };
+const MARKS: (Mark | undefined)[] = [undefined, 'optional', 'mandatory'];
+
+/** Marker id for one edge end. */
+export const markerId = (end: End, mark?: Mark): string => `stc-${end}${mark ? `-${mark}` : ''}`;
+
+/** SVG marker defs for crow's-foot ends, with or without an optionality mark; render once per canvas. */
 export function CrowsFootMarkers() {
   return (
     <svg className="stc-markers" aria-hidden="true" width="0" height="0">
       <defs>
-        <marker id="stc-one" viewBox="0 0 20 20" refX="20" refY="10" markerWidth="20" markerHeight="20" markerUnits="userSpaceOnUse" orient="auto-start-reverse">
-          <path d="M0 10H20M13 3V17" className="stc-marker" />
-        </marker>
-        <marker id="stc-many" viewBox="0 0 20 20" refX="20" refY="10" markerWidth="20" markerHeight="20" markerUnits="userSpaceOnUse" orient="auto-start-reverse">
-          <path d="M0 10H20M8 10L20 2M8 10L20 18" className="stc-marker" />
-        </marker>
+        {(['one', 'many'] as const).flatMap((end) =>
+          MARKS.map((m) => (
+            <marker
+              key={markerId(end, m)}
+              id={markerId(end, m)}
+              viewBox="0 0 30 20"
+              refX="30"
+              refY="10"
+              markerWidth="30"
+              markerHeight="20"
+              markerUnits="userSpaceOnUse"
+              orient="auto-start-reverse"
+            >
+              <path d={m ? END_PATH[end] + MARK_PATH[m] : END_PATH[end]} className="stc-marker" />
+            </marker>
+          )),
+        )}
       </defs>
     </svg>
   );
@@ -23,7 +43,13 @@ export const CrowsFootEdge = memo(function CrowsFootEdge(props: EdgeProps<Edge<E
   const data = props.data!;
   return (
     <>
-      <BaseEdge id={props.id} path={path} className="stc-edge" markerStart={`url(#stc-${data.fromEnd})`} markerEnd={`url(#stc-${data.toEnd})`} />
+      <BaseEdge
+        id={props.id}
+        path={path}
+        className="stc-edge"
+        markerStart={`url(#${markerId(data.fromEnd, data.fromMark)})`}
+        markerEnd={`url(#${markerId(data.toEnd, data.toMark)})`}
+      />
       <EdgeLabelRenderer>
         <div className="stc-edge-label nodrag nopan" style={{ transform: `translate(-50%, -50%) translate(${labelX}px, ${labelY}px)` }}>
           {data.label}

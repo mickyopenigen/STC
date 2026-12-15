@@ -1,0 +1,334 @@
+// Properties and physicalization side panel for the selected object, attribute or relationship. It reads
+// the model from props and emits one op batch per commit; it never changes the model itself.
+import { useId, useState, type FormEvent } from 'react';
+import type { Layer, LogicalType, ModelDoc, ModelOpBatch, ObjectPhysicalization, RelationshipPhysicalization } from '@stc/schema';
+import * as edit from '../edit/ops.js';
+import type { Selection } from './context.js';
+
+type Options = readonly (readonly [value: string, label: string])[];
+type FieldKind = 'text' | 'number' | 'scalar' | 'bool' | 'list' | 'json' | { options: Options };
+
+export interface FieldDef {
+  key: string;
+  label: string;
+  kind: FieldKind;
+  required?: boolean;
+  /** Label of the empty choice in a select; empty unsets the field. */
+  unsetLabel?: string;
+}
+
+const opts = (values: readonly string[]): { options: Options } => ({ options: values.map((v) => [v, v] as const) });
+
+// SPEC §6 field lists. Expressions (D51), rules and distribution hints are edited as JSON.
+const OBJECT_FIELDS: FieldDef[] = [
+  { key: 'name', label: 'Name', kind: 'text', required: true },
+  { key: 'description', label: 'Description', kind: 'text' },
+  { key: 'grain', label: 'Grain', kind: 'text' },
+  { key: 'businessKey', label: 'Business key (attribute ids)', kind: 'list' },
+  { key: 'volumeEstimate', label: 'Volume estimate', kind: 'number' },
+  { key: 'temporalPattern', label: 'Temporal pattern', kind: opts(['snapshot', 'scd2', 'event']) },
+  { key: 'realizes', label: 'Realizes (object refs)', kind: 'list' },
+  { key: 'rules', label: 'Rules (JSON)', kind: 'json' },
+];
+
+const attributeFields = (vvls: Options): FieldDef[] => [
+  { key: 'name', label: 'Name', kind: 'text', required: true },
+  { key: 'logicalType', label: 'Type', kind: opts(edit.LOGICAL_TYPES), required: true },
+  { key: 'length', label: 'Length', kind: 'number' },
+  { key: 'precision', label: 'Precision', kind: 'number' },
+  { key: 'scale', label: 'Scale', kind: 'number' },
+  { key: 'nullable', label: 'Nullable', kind: 'bool' },
+  { key: 'keyRole', label: 'Key', kind: opts(['primary', 'alternate']), unsetLabel: '(none)' },
+  { key: 'vvlRef', label: 'Valid value list', kind: { options: vvls }, unsetLabel: '(none)' },
+  { key: 'businessName', label: 'Business name', kind: 'text' },
+  { key: 'description', label: 'Description', kind: 'text' },
+  { key: 'synonyms', label: 'Synonyms', kind: 'list' },
+  { key: 'min', label: 'Min', kind: 'scalar' },
+  { key: 'max', label: 'Max', kind: 'scalar' },
+  { key: 'pattern', label: 'Pattern (regex)', kind: 'text' },
+  { key: 'unique', label: 'Unique', kind: 'bool' },
+  { key: 'default', label: 'Default', kind: 'scalar' },
+  { key: 'distribution', label: 'Distribution hints (JSON)', kind: 'json' },
+  { key: 'applicableWhen', label: 'Applicable when (JSON)', kind: 'json' },
+  { key: 'derivation', label: 'Derivation (JSON)', kind: 'json' },
+  { key: 'classification', label: 'Classification', kind: 'text' },
+  { key: 'owner', label: 'Owner', kind: 'text' },
+  { key: 'steward', label: 'Steward', kind: 'text' },
+  { key: 'sourceLineage', label: 'Source lineage', kind: 'list' },
+];
+
+const relationshipFields = (objects: Options): FieldDef[] => [
+  { key: 'name', label: 'Name', kind: 'text', required: true },
+  { key: 'description', label: 'Description', kind: 'text' },
+  { key: 'from', label: 'From', kind: { options: objects }, required: true },
+  { key: 'to', label: 'To', kind: { options: objects }, required: true },
+  { key: 'cardinality', label: 'Cardinality', kind: opts(['1:1', '1:N', 'M:N']), required: true },
+  { key: 'fromOptional', label: 'From optional (a from need not have a to)', kind: 'bool', unsetLabel: '(unspecified)' },
+  { key: 'toOptional', label: 'To optional (a to need not have a from)', kind: 'bool', unsetLabel: '(unspecified)' },
+];
+
+function format(kind: FieldKind, v: unknown): string {
+  if (v === undefined) return '';
+  if (kind === 'list') return (v as string[]).join(', ');
+  if (kind === 'json') return JSON.stringify(v, null, 2);
+  return String(v);
+}
+
+/** Text from an input to a field value; undefined means unset. */
+export function parseField(kind: FieldKind, text: string): { value: unknown } | { error: string } {
+  const t = text.trim();
+  if (t === '') return { value: undefined };
+  const num = Number(t);
+  switch (kind) {
+    case 'number':
+      return Number.isFinite(num) ? { value: num } : { error: 'Enter a number.' };
+    case 'scalar':
+      return { value: t === 'true' ? true : t === 'false' ? false : Number.isFinite(num) ? num : t };
+    case 'bool':
+      return { value: t === 'true' };
+    case 'list':
+      return { value: t.split(',').map((s) => s.trim()).filter(Boolean) };
+    case 'json':
+      try {
+        return { value: JSON.parse(t) as unknown };
+      } catch {
+        return { error: 'Enter valid JSON.' };
+      }
+    default:
+      return { value: t };
+  }
+}
+
+/** One labelled field. Selects commit on change; text commits on blur or Enter, and only when the value changed. */
+export function Field({ def, value, onCommit }: { def: FieldDef; value: unknown; onCommit(value: unknown): void }) {
+  const id = useId();
+  const [error, setError] = useState<string | null>(null);
+  const shown = format(def.kind, value);
+  const commit = (text: string) => {
+    const r = parseField(def.kind, text);
+    if ('error' in r) return setError(r.error);
+    if (r.value === undefined && def.required) return setError(`${def.label} is required.`);
+    setError(null);
+    if (JSON.stringify(r.value) !== JSON.stringify(value)) onCommit(r.value);
+  };
+  let input;
+  if (def.kind === 'bool' || typeof def.kind === 'object') {
+    const options: Options = def.kind === 'bool' ? [['true', 'Yes'], ['false', 'No']] : def.kind.options;
+    input = (
+      <select id={id} value={shown} onChange={(e) => commit(e.target.value)}>
+        {!def.required && <option value="">{def.unsetLabel ?? '(not set)'}</option>}
+        {options.map(([v, l]) => (
+          <option key={v} value={v}>
+            {l}
+          </option>
+        ))}
+        {shown && !options.some(([v]) => v === shown) && <option value={shown}>{shown}</option>}
+      </select>
+    );
+  } else if (def.kind === 'json') {
+    input = <textarea id={id} key={shown} defaultValue={shown} rows={3} onBlur={(e) => commit(e.target.value)} />;
+  } else {
+    input = <input id={id} key={shown} defaultValue={shown} onBlur={(e) => commit(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()} />;
+  }
+  return (
+    <div className="stc-field">
+      <label htmlFor={id}>{def.label}</label>
+      {input}
+      {error && (
+        <div className="stc-field-error" role="alert">
+          {error}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function Fields({ defs, values, onCommit }: { defs: FieldDef[]; values: object; onCommit(key: string, value: unknown): void }) {
+  return (
+    <>
+      {defs.map((d) => (
+        <Field key={d.key} def={d} value={(values as Record<string, unknown>)[d.key]} onCommit={(v) => onCommit(d.key, v)} />
+      ))}
+    </>
+  );
+}
+
+/** Pattern plus params (JSON). Objects need a pattern; a relationship with neither uses FK columns. */
+function PhysicalizationEditor({
+  target,
+  value,
+  patterns,
+  patternRequired,
+  emit,
+}: {
+  target: string;
+  value: ObjectPhysicalization | RelationshipPhysicalization | undefined;
+  patterns: readonly string[];
+  patternRequired: boolean;
+  emit(ops: ModelOpBatch): void;
+}) {
+  const pattern = value?.pattern;
+  const set = (p: unknown, params: unknown) => {
+    const next = { ...(p !== undefined ? { pattern: p } : {}), ...(params !== undefined ? { params } : {}) };
+    const empty = patternRequired ? p === undefined : !Object.keys(next).length;
+    emit(edit.setPhysicalization(target, empty ? null : (next as ObjectPhysicalization)));
+  };
+  return (
+    <section className="stc-panel-section" aria-label="Physicalization">
+      <h3>Physicalization</h3>
+      <Field def={{ key: 'pattern', label: 'Pattern', kind: opts(patterns), unsetLabel: patternRequired ? '(none)' : 'FK columns' }} value={pattern} onCommit={(p) => set(p, value?.params)} />
+      {(pattern !== undefined || !patternRequired) && (
+        <Field def={{ key: 'params', label: 'Parameters (JSON)', kind: 'json' }} value={value?.params} onCommit={(params) => set(pattern, params)} />
+      )}
+    </section>
+  );
+}
+
+export interface PropertiesPanelProps {
+  doc: ModelDoc;
+  selection: Selection;
+  select(s: Selection): void;
+  emit(ops: ModelOpBatch): void;
+}
+
+export function PropertiesPanel({ doc, selection, select, emit }: PropertiesPanelProps) {
+  const [newName, setNewName] = useState('');
+  const [newType, setNewType] = useState<LogicalType>('string');
+  const object = selection?.kind === 'object' ? doc.objects.find((o) => o.id === selection.id) : undefined;
+  const owner = selection?.kind === 'attribute' ? doc.objects.find((o) => o.attributes.some((a) => a.id === selection.id)) : undefined;
+  const attribute = owner?.attributes.find((a) => a.id === selection!.id);
+  const rel = selection?.kind === 'relationship' ? doc.relationships.find((r) => r.id === selection.id) : undefined;
+
+  if (object) {
+    const addAttribute = (e: FormEvent) => {
+      e.preventDefault();
+      if (!newName.trim()) return;
+      emit(edit.addAttribute(object.id, newName.trim(), newType));
+      setNewName('');
+    };
+    const toggleLayer = (l: Layer, on: boolean) => {
+      const layers = (['conceptual', 'logical'] as const).filter((x) => (x === l ? on : object.layers.includes(x)));
+      if (layers.length) emit(edit.setLayers(object.id, layers as [Layer, ...Layer[]]));
+    };
+    const n = object.attributes.length;
+    return (
+      <aside className="stc-panel" aria-label={`Properties of object ${object.name}`}>
+        <h2>{object.name}</h2>
+        <button
+          type="button"
+          onClick={() => {
+            emit(edit.removeObject(doc, object.id));
+            select(null);
+          }}
+        >
+          Delete object
+        </button>
+        <Fields defs={OBJECT_FIELDS} values={object} onCommit={(k, v) => emit(edit.setField('object', object.id, k, v))} />
+        <fieldset className="stc-field">
+          <legend>Layers</legend>
+          {(['conceptual', 'logical'] as const).map((l) => (
+            <label key={l}>
+              <input type="checkbox" checked={object.layers.includes(l)} onChange={(e) => toggleLayer(l, e.target.checked)} /> {l}
+            </label>
+          ))}
+        </fieldset>
+        <section className="stc-panel-section" aria-label="Attributes">
+          <h3>Attributes</h3>
+          <ol className="stc-panel-list">
+            {object.attributes.map((a, i) => (
+              <li key={a.id}>
+                <button type="button" className="stc-link" onClick={() => select({ kind: 'attribute', id: a.id })}>
+                  {a.name}
+                </button>
+                <button type="button" aria-label={`Move ${a.name} up`} disabled={i === 0} onClick={() => emit(edit.moveAttribute(a.id, object.id, i - 1))}>
+                  Up
+                </button>
+                <button type="button" aria-label={`Move ${a.name} down`} disabled={i === n - 1} onClick={() => emit(edit.moveAttribute(a.id, object.id, i + 1))}>
+                  Down
+                </button>
+                <button type="button" aria-label={`Delete ${a.name}`} onClick={() => emit(edit.removeAttribute(a.id))}>
+                  Delete
+                </button>
+              </li>
+            ))}
+          </ol>
+          <form className="stc-inline-form" onSubmit={addAttribute}>
+            <input aria-label="New attribute name" placeholder="Attribute name" value={newName} onChange={(e) => setNewName(e.target.value)} />
+            <select aria-label="New attribute type" value={newType} onChange={(e) => setNewType(e.target.value as LogicalType)}>
+              {edit.LOGICAL_TYPES.map((t) => (
+                <option key={t}>{t}</option>
+              ))}
+            </select>
+            <button type="submit">Add attribute</button>
+          </form>
+        </section>
+        <section className="stc-panel-section" aria-label="Relationships">
+          <h3>Relationships</h3>
+          <ul className="stc-panel-list">
+            {doc.relationships
+              .filter((r) => r.from === object.id || r.to === object.id)
+              .map((r) => (
+                <li key={r.id}>
+                  <button type="button" className="stc-link" onClick={() => select({ kind: 'relationship', id: r.id })}>
+                    {r.name}
+                  </button>
+                </li>
+              ))}
+          </ul>
+        </section>
+        <PhysicalizationEditor target={object.id} value={object.physicalization} patterns={['1:1', 'scd2']} patternRequired emit={emit} />
+      </aside>
+    );
+  }
+
+  if (owner && attribute) {
+    const vvls: Options = [
+      ...doc.vvls.map((v) => [v.id, v.name] as const),
+      ...doc.imports.flatMap((i) => i.vvls.map((v) => [`${i.model}:${v}`, `${i.model}:${v}`] as const)),
+    ];
+    return (
+      <aside className="stc-panel" aria-label={`Properties of attribute ${attribute.name}`}>
+        <h2>{attribute.name}</h2>
+        <button type="button" className="stc-link" onClick={() => select({ kind: 'object', id: owner.id })}>
+          Back to {owner.name}
+        </button>{' '}
+        <button
+          type="button"
+          onClick={() => {
+            emit(edit.removeAttribute(attribute.id));
+            select({ kind: 'object', id: owner.id });
+          }}
+        >
+          Delete attribute
+        </button>
+        <Fields defs={attributeFields(vvls)} values={attribute} onCommit={(k, v) => emit(edit.setField('attribute', attribute.id, k, v))} />
+      </aside>
+    );
+  }
+
+  if (rel) {
+    const objects: Options = doc.objects.map((o) => [o.id, o.name] as const);
+    return (
+      <aside className="stc-panel" aria-label={`Properties of relationship ${rel.name}`}>
+        <h2>{rel.name}</h2>
+        <button
+          type="button"
+          onClick={() => {
+            emit(edit.removeRelationship(rel.id));
+            select(null);
+          }}
+        >
+          Delete relationship
+        </button>
+        <Fields defs={relationshipFields(objects)} values={rel} onCommit={(k, v) => emit(edit.setField('relationship', rel.id, k, v))} />
+        <PhysicalizationEditor target={rel.id} value={rel.physicalization} patterns={['bridge']} patternRequired={false} emit={emit} />
+      </aside>
+    );
+  }
+
+  return (
+    <aside className="stc-panel" aria-label="Properties">
+      <p className="stc-muted">Select an object, attribute or relationship to edit it.</p>
+    </aside>
+  );
+}

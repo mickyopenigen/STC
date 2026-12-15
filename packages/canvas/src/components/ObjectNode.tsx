@@ -1,6 +1,7 @@
-import { memo } from 'react';
+import { memo, useContext } from 'react';
 import { Handle, Position, type Node, type NodeProps } from '@xyflow/react';
 import type { AttrRow, ObjectNodeData } from '../view/graph.js';
+import { SelectContext } from './context.js';
 
 export function KeyIcon({ kind }: { kind: 'primary' | 'alternate' | 'foreign' }) {
   const label = `${kind} key`;
@@ -13,46 +14,74 @@ export function KeyIcon({ kind }: { kind: 'primary' | 'alternate' | 'foreign' })
   );
 }
 
-/** Hidden, non-connectable handles: edges need anchor points, editing them is not offered here. */
-export function Anchors() {
+/** Edge anchor points. Connectable ones are visible: drag from an object's right handle to another's left to relate them. */
+export function Anchors({ connectable = false }: { connectable?: boolean }) {
+  const cls = connectable ? 'stc-handle' : 'stc-anchor';
   return (
     <>
-      <Handle type="target" position={Position.Left} isConnectable={false} className="stc-anchor" />
-      <Handle type="source" position={Position.Right} isConnectable={false} className="stc-anchor" />
+      <Handle type="target" position={Position.Left} isConnectable={connectable} className={cls} />
+      <Handle type="source" position={Position.Right} isConnectable={connectable} className={cls} />
     </>
   );
 }
 
-export function AttrList({ rows }: { rows: readonly AttrRow[] }) {
+/** Attribute rows. With `onSelect` each row is a button that selects that attribute (local objects only). */
+export function AttrList({ rows, selectedId, onSelect }: { rows: readonly AttrRow[]; selectedId?: string; onSelect?(id: string): void }) {
   return (
     <ul className="stc-rows">
-      {rows.map((a) => (
-        <li key={a.id} className="stc-row" title={a.id}>
-          <span className="stc-row-key">{a.key && <KeyIcon kind={a.key} />}</span>
-          <span className="stc-row-name">
-            {a.name}
-            {!a.nullable && <span aria-label="required"> *</span>}
-          </span>
-          <span className="stc-row-type">{a.type}</span>
-          {a.vvl !== undefined && (
-            <span className="stc-badge" title={`Valid value list: ${a.vvl}`}>
-              {a.vvl}
+      {rows.map((a) => {
+        const cells = (
+          <>
+            <span className="stc-row-key">{a.key && <KeyIcon kind={a.key} />}</span>
+            <span className="stc-row-name">
+              {a.name}
+              {!a.nullable && <span aria-label="required"> *</span>}
             </span>
-          )}
-        </li>
-      ))}
+            <span className="stc-row-type">{a.type}</span>
+            {a.vvl !== undefined && (
+              <span className="stc-badge" title={`Valid value list: ${a.vvl}`}>
+                {a.vvl}
+              </span>
+            )}
+          </>
+        );
+        return onSelect ? (
+          <li key={a.id}>
+            <button
+              type="button"
+              className="stc-row"
+              title={a.id}
+              data-attr={a.id}
+              aria-pressed={selectedId === a.id}
+              onClick={(e) => {
+                e.stopPropagation(); // keep the node click from selecting the object instead
+                onSelect(a.id);
+              }}
+            >
+              {cells}
+            </button>
+          </li>
+        ) : (
+          <li key={a.id} className="stc-row" title={a.id}>
+            {cells}
+          </li>
+        );
+      })}
     </ul>
   );
 }
 
-export const ObjectNode = memo(function ObjectNode({ data }: NodeProps<Node<ObjectNodeData>>) {
+export const ObjectNode = memo(function ObjectNode({ data, isConnectable }: NodeProps<Node<ObjectNodeData>>) {
+  const select = useContext(SelectContext);
   return (
     <div className="stc-node" role="group" aria-label={`Object ${data.name}`}>
-      <Anchors />
-      <div className="stc-node-header" title={data.id}>
+      <Anchors connectable={isConnectable} />
+      <button type="button" className="stc-node-header" title={data.id} onClick={() => select({ kind: 'object', id: data.id })}>
         {data.name}
-      </div>
-      {data.attributes && <AttrList rows={data.attributes} />}
+      </button>
+      {data.attributes && (
+        <AttrList rows={data.attributes} {...(data.selectedAttr ? { selectedId: data.selectedAttr } : {})} onSelect={(id) => select({ kind: 'attribute', id })} />
+      )}
     </div>
   );
 });

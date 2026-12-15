@@ -86,6 +86,23 @@ body { background: var(--stc-bg); color: var(--stc-fg); font-family: var(--stc-f
 .stc-markers { position: absolute; }
 .stc-edge-label { position: absolute; padding: 0 4px; font-size: 11px; color: var(--stc-muted); background: var(--stc-bg); }
 
+/* Editing: node header and rows are buttons (selection), so reset button chrome. */
+.stc-node-header, .stc-row { width: 100%; box-sizing: border-box; border: 0; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.stc-row { background: none; }
+.stc-rows > li { list-style: none; }
+.stc-row[aria-pressed='true'] { background: var(--vscode-list-activeSelectionBackground, #ddf4ff); color: var(--vscode-list-activeSelectionForeground, inherit); }
+.stc-handle { width: 10px; height: 10px; background: var(--stc-accent); border: 1px solid var(--stc-bg); }
+.stc-panel button, .stc-panel input, .stc-panel select, .stc-panel textarea, .stc-inline-form input, .stc-inline-form button {
+  font: inherit; color: var(--vscode-input-foreground, inherit); background: var(--vscode-input-background, var(--stc-bg)); border: 1px solid var(--vscode-input-border, var(--stc-border)); border-radius: 2px; }
+.stc-panel .stc-link { border: 0; background: none; color: var(--stc-link); }
+.stc-panel :focus-visible, .stc-inline-form :focus-visible, .stc-node-header:focus-visible, .stc-row:focus-visible { outline: 2px solid var(--stc-accent); outline-offset: -2px; }
+.stc-field { display: flex; flex-direction: column; gap: 2px; margin: 6px 0; border: 0; padding: 0; }
+.stc-field textarea { font-family: var(--stc-mono); font-size: 12px; }
+.stc-field-error { color: var(--stc-error-border); font-size: 12px; }
+.stc-panel-list { margin: 0; padding-left: 18px; }
+.stc-panel-list li { display: flex; gap: 4px; align-items: center; margin: 2px 0; }
+.stc-panel-list li > :first-child { flex: 1; }
+
 .stc-harness { display: flex; flex-direction: column; height: 100%; }
 .stc-harness header { display: flex; gap: 12px; padding: 6px 10px; align-items: center; }
 .stc-harness output { color: var(--stc-muted); font-family: var(--stc-mono); font-size: 12px; }
