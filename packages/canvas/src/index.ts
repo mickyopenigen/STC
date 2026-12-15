@@ -1,7 +1,12 @@
 export * from './protocol.js';
 export * from './view/graph.js';
+export * from './view/landscape.js';
+export { autoLayout, autoLayoutOps, moveOps } from './view/layout.js';
 export { App, type AppProps } from './App.js';
 export { Canvas, DiagnosticsBanner, LayerToggle, type CanvasProps } from './components/Canvas.js';
-export { ObjectNode, KeyIcon } from './components/ObjectNode.js';
+export { ObjectNode, KeyIcon, AttrList } from './components/ObjectNode.js';
+export { GhostNode } from './components/GhostNode.js';
 export { TableNode, sourceLabel } from './components/TableNode.js';
 export { CrowsFootEdge, CrowsFootMarkers } from './components/CrowsFootEdge.js';
+export { Landscape } from './components/Landscape.js';
+export { VvlManager, type VvlManagerProps } from './components/VvlManager.js';

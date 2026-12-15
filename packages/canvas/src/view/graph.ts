@@ -1,6 +1,7 @@
 // Pure projection of a model onto what the canvas draws for one layer. No React, no DOM, no model logic
 // beyond reading: the canvas never derives or changes model state.
-import type { Attribute, Cardinality, ModelDoc, PhysicalObject, RegistryDoc } from '@stc/schema';
+import type { Attribute, Cardinality, ModelDoc, ModelObject, PhysicalObject, RegistryDoc } from '@stc/schema';
+import type { GhostObject } from '../protocol.js';
 
 export type ViewLayer = 'conceptual' | 'logical' | 'physical';
 export const VIEW_LAYERS: readonly ViewLayer[] = ['conceptual', 'logical', 'physical'];
@@ -42,6 +43,21 @@ export interface ObjectNodeData {
   [key: string]: unknown;
 }
 
+/** An imported object placed on this model's diagram: read-only, rendered distinctly. */
+export interface GhostNodeData {
+  kind: 'ghost';
+  /** Qualified ref `<modelId>:<objectId>`; also the node id and the diagram node ref. */
+  id: string;
+  modelId: string;
+  objectId: string;
+  /** The object's name when the host resolved it, else its id. */
+  name: string;
+  attributes: AttrRow[] | null;
+  /** Pointer into the source model, when known. */
+  path: string;
+  [key: string]: unknown;
+}
+
 export interface TableNodeData {
   kind: 'table';
   id: string;
@@ -53,9 +69,9 @@ export interface TableNodeData {
 
 export interface ViewNode {
   id: string;
-  type: 'object' | 'table';
+  type: 'object' | 'ghost' | 'table';
   position: { x: number; y: number };
-  data: ObjectNodeData | TableNodeData;
+  data: ObjectNodeData | GhostNodeData | TableNodeData;
 }
 
 export interface EdgeData {
@@ -91,7 +107,10 @@ export function typeLabel(a: Pick<Attribute, 'logicalType' | 'length' | 'precisi
   return a.logicalType;
 }
 
-const snap = (n: number): number => Math.round(n / GRID) * GRID;
+export const snap = (n: number): number => Math.round(n / GRID) * GRID;
+export const NODE_W = 260;
+/** Rendered height estimate, for placement and auto-layout. */
+export const nodeHeight = (rows: number): number => HEADER_H + rows * ROW_H;
 
 /** Places nodes without a diagram position in a fixed grid below the positioned ones (deterministic). */
 function placer(positioned: { y: number; h: number }[]): (h: number) => { x: number; y: number } {
@@ -106,48 +125,80 @@ function placer(positioned: { y: number; h: number }[]): (h: number) => { x: num
   };
 }
 
-/** Diagram positions by object ref, from the named diagram or the model's first one. */
-function diagramPositions(doc: ModelDoc, diagramId?: string): Map<string, { x: number; y: number }> {
-  const d = doc.diagrams.find((g) => g.id === diagramId) ?? doc.diagrams[0];
-  return new Map((d?.nodes ?? []).map((n) => [n.ref, { x: n.x, y: n.y }]));
+/** The named diagram, or the model's first one. */
+export function pickDiagram(doc: ModelDoc, diagramId?: string): ModelDoc['diagrams'][number] | undefined {
+  return doc.diagrams.find((g) => g.id === diagramId) ?? doc.diagrams[0];
 }
 
-export function buildGraph(doc: ModelDoc, layer: ViewLayer, opts: { diagramId?: string; registry?: RegistryDoc } = {}): ViewGraph {
-  const positions = diagramPositions(doc, opts.diagramId);
-  return layer === 'physical' ? physicalGraph(doc, positions, opts.registry) : logicalGraph(doc, layer, positions);
+export interface GraphOptions {
+  diagramId?: string;
+  registry?: RegistryDoc;
+  ghosts?: readonly GhostObject[];
 }
 
-function logicalGraph(doc: ModelDoc, layer: 'conceptual' | 'logical', positions: Map<string, { x: number; y: number }>): ViewGraph {
+export function buildGraph(doc: ModelDoc, layer: ViewLayer, opts: GraphOptions = {}): ViewGraph {
+  const diagram = pickDiagram(doc, opts.diagramId);
+  const positions = new Map((diagram?.nodes ?? []).map((n) => [n.ref, { x: n.x, y: n.y }]));
+  if (layer === 'physical') return physicalGraph(doc, positions, opts.registry);
+  // Ghosts: imported objects this diagram places. Refs qualified with this model's own id are local.
+  const own = `${doc.model.id}:`;
+  const ghostRefs = (diagram?.nodes ?? []).map((n) => n.ref).filter((r) => r.includes(':') && !r.startsWith(own));
+  return logicalGraph(doc, layer, positions, ghostRefs, opts);
+}
+
+function attrRows(o: ModelObject, vvlNames: ReadonlyMap<string, string>): AttrRow[] {
+  return o.attributes.map((a) => ({
+    id: a.id,
+    name: a.name,
+    type: typeLabel(a),
+    nullable: a.nullable ?? true,
+    ...(a.keyRole ? { key: a.keyRole } : {}),
+    ...(a.vvlRef !== undefined ? { vvl: vvlNames.get(a.vvlRef) ?? a.vvlRef } : {}),
+  }));
+}
+
+function logicalGraph(
+  doc: ModelDoc,
+  layer: 'conceptual' | 'logical',
+  positions: Map<string, { x: number; y: number }>,
+  ghostRefs: string[],
+  opts: GraphOptions,
+): ViewGraph {
   const vvlNames = new Map(doc.vvls.map((v) => [v.id, v.name]));
   const objects = doc.objects.filter((o) => (o.layers as string[]).includes(layer));
-  const height = (rows: number): number => HEADER_H + rows * ROW_H;
-  const place = placer(objects.flatMap((o) => (positions.has(o.id) ? [{ y: positions.get(o.id)!.y, h: height(o.attributes.length) }] : [])));
+  const place = placer(objects.flatMap((o) => (positions.has(o.id) ? [{ y: positions.get(o.id)!.y, h: nodeHeight(o.attributes.length) }] : [])));
 
   const nodes: ViewNode[] = objects.map((o) => {
-    const attributes =
-      layer === 'conceptual'
-        ? null
-        : o.attributes.map((a) => ({
-            id: a.id,
-            name: a.name,
-            type: typeLabel(a),
-            nullable: a.nullable ?? true,
-            ...(a.keyRole ? { key: a.keyRole } : {}),
-            ...(a.vvlRef !== undefined ? { vvl: vvlNames.get(a.vvlRef) ?? a.vvlRef } : {}),
-          }));
-    const position = positions.get(o.id) ?? place(height(attributes?.length ?? 0));
+    const attributes = layer === 'conceptual' ? null : attrRows(o, vvlNames);
+    const position = positions.get(o.id) ?? place(nodeHeight(attributes?.length ?? 0));
     return { id: o.id, type: 'object', position, data: { kind: 'object', id: o.id, name: o.name, attributes } };
   });
+  for (const ref of ghostRefs) {
+    const [modelId, objectId] = ref.split(':') as [string, string];
+    const g = opts.ghosts?.find((x) => x.ref === ref);
+    // VVL names of another model are not known here; badges show the raw ref.
+    const attributes = layer === 'conceptual' || !g ? null : attrRows(g.object, new Map());
+    const data: GhostNodeData = { kind: 'ghost', id: ref, modelId, objectId, name: g?.object.name ?? objectId, attributes, path: g?.path ?? '' };
+    nodes.push({ id: ref, type: 'ghost', position: positions.get(ref)!, data });
+  }
 
   const shown = new Set(nodes.map((n) => n.id));
   const edges: ViewEdge[] = doc.relationships
     .filter((r) => shown.has(r.from) && shown.has(r.to))
     .map((r) => ({ id: r.id, source: r.from, target: r.to, type: 'crowsfoot', data: { label: r.name, ...ends(r.cardinality) } }));
+  // Registry links between objects on this diagram (a local end is written qualified in the registry).
+  const local = (ref: string): string => (ref.startsWith(`${doc.model.id}:`) ? ref.slice(doc.model.id.length + 1) : ref);
+  for (const l of opts.registry?.links ?? []) {
+    const [source, target] = [local(l.from), local(l.to)];
+    if (shown.has(source) && shown.has(target) && (source !== l.from || target !== l.to)) {
+      edges.push({ id: l.id, source, target, type: 'crowsfoot', data: { label: l.relationship, ...ends(l.cardinality) } });
+    }
+  }
   return { nodes, edges };
 }
 
 function physicalGraph(doc: ModelDoc, positions: Map<string, { x: number; y: number }>, registry: RegistryDoc | undefined): ViewGraph {
-  const height = (t: PhysicalObject): number => HEADER_H + t.columns.length * ROW_H;
+  const height = (t: PhysicalObject): number => nodeHeight(t.columns.length);
   // A table sits where the object it realizes sits on the diagram; bridges and the rest are placed after.
   const anchor = (t: PhysicalObject): { x: number; y: number } | undefined => positions.get(t.realizes[0]);
   const place = placer(doc.physical.flatMap((t) => (anchor(t) ? [{ y: anchor(t)!.y, h: height(t) }] : [])));
