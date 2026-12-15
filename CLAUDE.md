@@ -10,6 +10,16 @@ You are building **STC (Schema Template Construct)**. `docs/SPEC.md` is the sour
 
 **Spec status labels:** `LOCKED` = Mike decided, build to it. `DEFAULT` = build to it, but flag it if it fights you. `OPEN` / `DEFERRED` = do not build.
 
+## Work tracking (GitHub issues)
+
+Work is tracked as issues on `mickyopenigen/STC`: one milestone and one `epic` issue per phase, with each ticket a sub-issue of its epic. Tickets record their dependencies with GitHub's "blocked by" links. Issues are the handoff point between agents, so read the issue before you start and leave anything the next agent needs on it. All issues are also on the [STC project board](https://github.com/users/mickyopenigen/projects/2) (project #2). When you pick an issue up, set its board Status to "In Progress"; closing the issue moves it to "Done".
+
+1. Only pick up an issue labelled `status:ready`, and prefer the agent named in its `agent:*` label. Assign it, swap the label to `status:in-progress`, then run `gh issue develop <n> --base main --checkout`.
+2. Work on that issue's own branch only. Never commit to `main`.
+3. Open a PR into `main` whose body says `Closes #<n>`, then swap the label to `status:in-review`. Merge only once CI is green and the Definition of done holds.
+4. After the merge, check every issue the merged one blocks. If all of its blockers are now closed, swap it from `status:blocked` to `status:ready`.
+5. For a product question, comment on the issue, add `needs:mike` and stop (golden rule 9).
+
 ## Golden rules
 
 1. **Work one brief at a time.** Don't build ahead into later phases; don't build anything marked OPEN or DEFERRED in docs/SPEC.md.
@@ -46,6 +56,7 @@ examples/retail-lending   briefs/   docs/SPEC.md   docs/ARCHITECTURE.md
 - **Model file section order:** `$schema`, `formatVersion`, `model`, `settings`, `imports`, `vvls`, `objects`, `relationships`, `physical`, `diagrams`. Layout coordinates snap to a 20-unit integer grid.
 - **CLI exit codes:** 0 ok, 1 validation failure, 2 usage error, 3 I/O error. Writes are atomic (temp file + rename) and happen only after validation passes.
 - **Validator errors** carry `code`, `severity`, `path` (JSON pointer), `objectId`, `message`. Every error code has a failing fixture and a test.
+- **Canvas theming:** colours, borders and fonts come only from the `--stc-*` tokens defined in `packages/canvas/src/theme.css` (which map to `--vscode-*` variables with fallbacks). Never hard-code a colour in a component or another stylesheet; add a token instead. P3b `stc publish` reuses `theme.css` rather than copying it, so the look can change in one place.
 
 ## Commands
 
