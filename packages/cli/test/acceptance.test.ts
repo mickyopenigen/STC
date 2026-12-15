@@ -4,6 +4,7 @@
 import { cpSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, sep } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { expectGolden } from '../../../tools/golden.js';
 import { createNodeHost, runCli } from '../src/index.js';
@@ -244,7 +245,7 @@ describe('P3a ddl-databricks', () => {
   });
 
   it('alter --from a Git ref loads the model file at that revision', async () => {
-    const repo = (...argv: string[]) => runCli([...argv, '--json'], createNodeHost(EXAMPLES.pathname));
+    const repo = (...argv: string[]) => runCli([...argv, '--json'], createNodeHost(fileURLToPath(EXAMPLES)));
     const out = join(dir, 'build');
     const r = await repo('compile', 'ddl-databricks', PRODUCT, '--out', out, '--mode', 'alter', '--from', 'HEAD');
     expect(r.exitCode).toBe(0);
