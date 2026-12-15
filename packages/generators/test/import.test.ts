@@ -3,7 +3,7 @@ import { applyText, createRegistryView, load, modelKind, physicalize, physicaliz
 import type { ModelDoc } from '@stc/schema';
 import { describe, expect, it } from 'vitest';
 import { expectGolden } from '../../../tools/golden.js';
-import { ddlDatabricks, parseDatabricksDdl, planImport, verifyImport, type DdlDatabricksOptions, type ImportIR } from '../src/index.js';
+import { ddlDatabricks, irFromUnityCatalog, parseDatabricksDdl, planImport, unityCatalogQueries, verifyImport, type DdlDatabricksOptions, type ImportIR } from '../src/index.js';
 
 const models = new URL('../../../examples/retail-lending/models/', import.meta.url);
 const reg = load(readFileSync(new URL('registry.json', models), 'utf8'), registryKind);
@@ -113,5 +113,53 @@ describe('import ddl of hand-written DDL', () => {
       "No CREATE TABLE for nowhere earlier in the file (near 'CHECK').",
       "Expected a name (near '(').",
     ]);
+  });
+});
+
+describe('irFromUnityCatalog (P3a-05)', () => {
+  it('issues only SELECT statements and quotes the catalog', () => {
+    const qs = Object.values(unityCatalogQueries('odd`cat'));
+    expect(qs.every((q) => q.startsWith('SELECT ') && q.includes('`odd``cat`.information_schema.'))).toBe(true);
+  });
+
+  it('maps rows to the IR: partitions by index, multi-column FKs, views, non-Delta and cross-catalog FKs reported', () => {
+    const ir = irFromUnityCatalog('main', 'sales', {
+      tables: [
+        { table_name: 'line', table_type: 'MANAGED', data_source_format: 'DELTA', comment: 'A line.' },
+        { table_name: 'raw', table_type: 'EXTERNAL', data_source_format: 'CSV', comment: null },
+        { table_name: 'v', table_type: 'VIEW', data_source_format: null, comment: null },
+      ],
+      columns: [
+        { table_name: 'line', column_name: 'order_id', full_data_type: 'string', is_nullable: 'NO', comment: null, partition_index: null },
+        { table_name: 'line', column_name: 'line_no', full_data_type: 'int', is_nullable: 'NO', comment: 'Position.', partition_index: '1' },
+        { table_name: 'line', column_name: 'region', full_data_type: 'string', is_nullable: 'YES', comment: null, partition_index: '0' },
+      ],
+      primaryKeys: [
+        { table_name: 'line', constraint_name: 'line_pk', column_name: 'order_id' },
+        { table_name: 'line', constraint_name: 'line_pk', column_name: 'line_no' },
+      ],
+      foreignKeys: [
+        { table_name: 'line', constraint_name: 'line_order_fk', column_name: 'order_id', ref_schema: 'orders', ref_table: 'order', ref_column: 'id' },
+        { table_name: 'line', constraint_name: 'line_order_fk', column_name: 'line_no', ref_schema: 'orders', ref_table: 'order', ref_column: 'n' },
+        { table_name: 'line', constraint_name: 'line_x_fk', column_name: 'region', ref_schema: null, ref_table: null, ref_column: null },
+      ],
+    });
+    expect(ir.views).toEqual([{ catalog: 'main', schema: 'sales', name: 'v', query: '' }]);
+    expect(ir.tables[0]).toEqual({
+      catalog: 'main',
+      schema: 'sales',
+      name: 'line',
+      comment: 'A line.',
+      columns: [
+        { name: 'order_id', type: 'string', notNull: true },
+        { name: 'line_no', type: 'int', notNull: true, comment: 'Position.' },
+        { name: 'region', type: 'string', notNull: false },
+      ],
+      primaryKey: { name: 'line_pk', columns: ['order_id', 'line_no'] },
+      foreignKeys: [{ name: 'line_order_fk', columns: ['order_id', 'line_no'], references: { catalog: 'main', schema: 'orders', name: 'order', columns: ['id', 'n'] } }],
+      checks: [],
+      partitionBy: ['region', 'line_no'],
+    });
+    expect(ir.unmapped.map((u) => [u.table, u.item])).toEqual([[undefined, 'information_schema'], ['line', 'line_x_fk'], ['raw', 'USING CSV']]);
   });
 });

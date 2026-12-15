@@ -1,0 +1,20 @@
+{
+  "ok": true,
+  "exitCode": 0,
+  "data": {
+    "file": "product/product.model.json",
+    "modelId": "product",
+    "ops": 11,
+    "residuals": [],
+    "unmapped": [
+      {
+        "item": "information_schema",
+        "message": "CHECK constraints, CLUSTER BY and table properties are not in information_schema; not imported."
+      }
+    ]
+  },
+  "diagnostics": [],
+  "writes": [
+    "product/product.model.json"
+  ]
+}

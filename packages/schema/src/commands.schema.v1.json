@@ -41,6 +41,9 @@
       "$ref": "#/$defs/importDdl"
     },
     {
+      "$ref": "#/$defs/importUnityCatalog"
+    },
+    {
       "$ref": "#/$defs/merge"
     },
     {
@@ -518,6 +521,48 @@
       },
       "required": [
         "file"
+      ],
+      "additionalProperties": false
+    },
+    "importUnityCatalog": {
+      "title": "ImportUnityCatalogInput",
+      "description": "stc import unity-catalog --warehouse <id> --catalog <c> --schema <s> (D29): read-only information_schema SELECTs via the Databricks SQL Statement API",
+      "type": "object",
+      "properties": {
+        "warehouse": {
+          "description": "SQL warehouse ID.",
+          "type": "string",
+          "minLength": 1
+        },
+        "catalog": {
+          "description": "Unity Catalog catalog.",
+          "type": "string",
+          "minLength": 1
+        },
+        "schema": {
+          "description": "Schema in the catalog to import.",
+          "type": "string",
+          "minLength": 1
+        },
+        "into": {
+          "description": "Existing model file to add the import to; without it a new model file is created.",
+          "type": "string",
+          "minLength": 1
+        },
+        "out": {
+          "description": "New model file; default <id>.model.json in the current directory. Not with into.",
+          "type": "string",
+          "minLength": 1
+        },
+        "id": {
+          "description": "ID of the new model; default the schema. Not with into.",
+          "$ref": "model.schema.v1.json#/$defs/modelId"
+        }
+      },
+      "required": [
+        "warehouse",
+        "catalog",
+        "schema"
       ],
       "additionalProperties": false
     },
