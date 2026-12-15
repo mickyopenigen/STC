@@ -9,5 +9,6 @@
   "registryLink": { "cardinality": "M:N", "from": "customer:obj_customer", "owner": "customer", "pattern": "bridge", "relationship": "holds", "to": "product:obj_account" },
   "registryList": {},
   "diff": { "a": "v1/customer.model.json", "b": "v2/customer.model.json", "format": "json" },
+  "compile": { "file": "customer/customer.model.json", "options": { "mode": "create" }, "out": "build/ddl", "registry": true, "target": "ddl-databricks" },
   "schema": { "name": "model" }
 }

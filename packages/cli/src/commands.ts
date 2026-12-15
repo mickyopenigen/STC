@@ -1,4 +1,5 @@
 import { dirname, join, resolve } from 'node:path';
+import { Ajv2020 } from 'ajv/dist/2020.js';
 import {
   applyText,
   checkCanonical,
@@ -9,6 +10,7 @@ import {
   parseJson,
   physicalizeText,
   registryKind,
+  schemaDiagnostics,
   slugify,
   validateText,
   type Change,
@@ -18,6 +20,7 @@ import {
 import {
   schemas,
   validateAddInput,
+  validateCompileInput,
   validateApplyInput,
   validateDiffInput,
   validateInitInput,
@@ -30,6 +33,7 @@ import {
   validateValidateInput,
   type AddInput,
   type ApplyInput,
+  type CompileInput,
   type DiffInput,
   type InitInput,
   type ModelDoc,
@@ -422,6 +426,68 @@ export const diff: CommandSpec<DiffInput, { changes: Change[] }> = {
       : '',
 };
 
+// ── compile ──────────────────────────────────────────────────────────────────
+
+// Targets ship plain JSON Schemas; CLI option values arrive as strings, so coerce (and fill defaults).
+const ajv = new Ajv2020({ allErrors: true, coerceTypes: true, useDefaults: true, strict: false });
+
+/** A relative POSIX path that stays inside --out: no empty, `.` or `..` segments, no `\` or `:` (drive letters). */
+const safeArtifactPath = (p: string): boolean => !/[\\:]/.test(p) && p.split('/').every((s) => s !== '' && s !== '.' && s !== '..');
+
+interface CompileData {
+  target: string;
+  out: string;
+  artifacts: { path: string; mediaType: string }[];
+}
+
+export const compile: CommandSpec<CompileInput, CompileData> = {
+  name: 'compile',
+  inputSchema: def('compile'),
+  validateInput: validateCompileInput,
+  async run(input, ctx) {
+    const { host, targets } = ctx;
+    const target = targets.get(input.target);
+    if (!target) return usage(`Unknown compile target '${input.target}'. Known: ${targets.list().map((t) => t.id).join(', ') || '(none)'}.`);
+    const options = structuredClone(input.options ?? {});
+    const bad = schemaDiagnostics(ajv.compile(target.optionsSchema), options);
+    if (bad.length) return { ...usage(''), diagnostics: bad.map((d) => ({ ...d, code: 'CLI_USAGE', message: `options${d.path}: ${d.message}` })) };
+
+    const file = abs(host, input.file);
+    const f = rel(host, file);
+    const regPath = await registryPath(host, input.registry, dirname(file));
+    let view: RegistryView | undefined;
+    if (regPath) {
+      const r = await loadRegistry(host, regPath);
+      if (!r.ok) return fail(r.errors);
+      view = r.reg.view;
+    } else view = await discoveredView(ctx, file);
+    const text = await host.readText(file);
+    // Compile only a valid model (that includes a current physical layer).
+    const invalid = validateText('model', text, { gate: 'validate', registry: view }).filter((d) => d.severity === 'error');
+    if (invalid.length) return fail(invalid.map(inFile(f)));
+    const model = (load(text, modelKind) as { doc: ModelDoc }).doc;
+
+    const checked = (target.check?.(model, view, options) ?? []).map(inFile(f));
+    if (checked.some((d) => d.severity === 'error')) return finish<CompileData>(undefined, checked);
+    const artifacts = target.compile(model, view, options);
+    const seen = new Set<string>();
+    for (const a of artifacts) {
+      if (!safeArtifactPath(a.path) || seen.has(a.path)) throw new Error(`Compile target '${target.id}' returned an unsafe or duplicate artifact path '${a.path}'.`);
+      seen.add(a.path);
+    }
+    const out = abs(host, input.out ?? '.');
+    const writes: string[] = [];
+    for (const a of artifacts) {
+      const path = join(out, a.path);
+      await host.writeTextAtomic(path, a.content);
+      writes.push(rel(host, path));
+    }
+    const data = { target: target.id, out: rel(host, out), artifacts: artifacts.map(({ path, mediaType }) => ({ path, mediaType })) };
+    return finish(data, checked, writes);
+  },
+  renderHuman: (r) => (r.data ? `Compiled ${r.data.artifacts.length} artifact(s) with ${r.data.target} into ${r.data.out}.` : ''),
+};
+
 // ── schema ───────────────────────────────────────────────────────────────────
 
 export const schema: CommandSpec<SchemaInput, { name: string; schema: Record<string, unknown> }> = {
@@ -432,4 +498,4 @@ export const schema: CommandSpec<SchemaInput, { name: string; schema: Record<str
   renderHuman: (r) => (r.data ? toJson(r.data.schema).trimEnd() : ''),
 };
 
-export const commands = { init, validate, show, apply, add, physicalize, registryAdd, registryLink, registryList, diff, schema };
+export const commands = { init, validate, show, apply, add, physicalize, registryAdd, registryLink, registryList, diff, compile, schema };

@@ -1,6 +1,8 @@
 import { cpSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import type { ErrorCode } from '@stc/core';
+import { createTargetRegistry, type CompileTarget } from '@stc/generators';
 import { schemas } from '@stc/schema';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { expectGolden } from '../../../tools/golden.js';
@@ -267,6 +269,53 @@ describe('stc registry', () => {
     expect((await stc('registry', 'link', 'customer:obj_customer', 'product:obj_gone', '--relationship', 'x', '--cardinality', 'M:N')).exitCode).toBe(1);
     expect((await stc('registry', 'link', 'customer:obj_customer', 'product:obj_account', '--relationship', 'x', '--cardinality', 'M:N', '--owner', 'customer')).exitCode).toBe(2);
     expect(read('registry.json')).toBe(before);
+  });
+});
+
+describe('stc compile', () => {
+  // A test target: one artifact listing the model's object names; `--prefix bad` is refused by check.
+  const echo: CompileTarget<{ prefix: string; upper?: boolean }> = {
+    id: 'test-echo',
+    kind: 'ddl',
+    version: '1',
+    optionsSchema: {
+      type: 'object',
+      properties: { prefix: { type: 'string', default: 'out' }, upper: { type: 'boolean' } },
+      additionalProperties: false,
+    },
+    check: (_m, _r, o) =>
+      o.prefix === 'bad' ? [{ code: 'TEST_REFUSED' as ErrorCode, severity: 'error', path: '', objectId: null, message: 'refused' }] : [],
+    compile: (m, _r, o) => [
+      { path: `${o.prefix}/objects.txt`, mediaType: 'text/plain', content: m.objects.map((x) => (o.upper ? x.name.toUpperCase() : x.name)).join('\n') + '\n' },
+    ],
+  };
+  const targets = createTargetRegistry([echo as CompileTarget]);
+  const compile = (...argv: string[]) => runCli([...argv, '--json'], createNodeHost(dir), targets);
+
+  it('compiles a registered target under --out; generate is an alias', async () => {
+    const r = await compile('compile', 'test-echo', CUSTOMER, '--out', 'build', '--upper');
+    expect(r.exitCode).toBe(0);
+    expectGolden(import.meta.url, 'compile-test-echo.json', r.stdout);
+    expect(read('build/out/objects.txt')).toMatch(/^CUSTOMER\n/);
+    const g = await compile('generate', 'test-echo', '--prefix=gen', CUSTOMER, '--out', 'build');
+    expect(g.exitCode).toBe(0);
+    expect(read('build/gen/objects.txt')).toMatch(/^Customer\n/);
+  });
+
+  it('unknown target and bad options exit 2; a check error exits 1; nothing is written', async () => {
+    expect((await compile('compile', 'nope', CUSTOMER)).exitCode).toBe(2);
+    expect((await stc('compile', 'nope', CUSTOMER)).exitCode).toBe(2);
+    const bad = JSON.parse((await compile('compile', 'test-echo', CUSTOMER, '--colour', 'red')).stdout);
+    expect(bad).toMatchObject({ exitCode: 2, diagnostics: [{ code: 'CLI_USAGE' }] });
+    expect((await compile('compile', 'test-echo', CUSTOMER, 'extra.model.json')).exitCode).toBe(2);
+    const refused = JSON.parse((await compile('compile', 'test-echo', CUSTOMER, '--prefix', 'bad')).stdout);
+    expect(refused).toMatchObject({ exitCode: 1, diagnostics: [{ code: 'TEST_REFUSED', file: CUSTOMER }], writes: [] });
+    expect(readdirSync(dir).sort()).toEqual(['customer', 'product', 'reference', 'registry.json']);
+  });
+
+  it('refuses an artifact path that escapes --out', async () => {
+    const escape: CompileTarget = { ...(echo as CompileTarget), id: 'escape', compile: () => [{ path: '../x.txt', mediaType: 'text/plain', content: 'x\n' }] };
+    await expect(runCli(['compile', 'escape', CUSTOMER], createNodeHost(dir), createTargetRegistry([escape]))).rejects.toThrow(/unsafe/);
   });
 });
 
