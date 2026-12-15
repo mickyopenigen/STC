@@ -8,6 +8,7 @@ The VS Code extension (P1). It opens `*.model.json` in the STC canvas (`@stc/can
 - **Text edits, undo/redo, git checkout and CLI writes** reach the canvas through `onDidChangeTextDocument`. The document is re-parsed after 100 ms and `state` is posted. The state that follows the canvas's own batch is posted immediately and is not sent a second time.
 - **Invalid documents.** `state.doc` is `null` when the text does not load, so the canvas shows its error banner and editing is disabled. Validator diagnostics go to the Problems panel with line ranges (`attachRanges`). The ranges are added after the state is posted, so the pointer-map parse is not on the sync path.
 - **Registry.** The `registry.json` nearest above the model is loaded with every registered model. Open, possibly dirty, documents are used in place of the files on disk (ARCHITECTURE §8).
+- **Ghosts.** `state.ghosts` holds every `<modelId>:<objectId>` object the model's diagrams place, resolved from the registry with its JSON pointer, so ghost nodes show the object and "Open source model" goes to it.
 
 ## Commands
 
@@ -16,7 +17,7 @@ The VS Code extension (P1). It opens `*.model.json` in the STC canvas (`@stc/can
 | `STC: New Model` | Prompts for a name and writes `<slug>.model.json` next to the active model, or in the first workspace folder. It goes through the same load, validate and serialize path as `stc init`, then opens the file on the canvas. |
 | `STC: Validate` | Validates the active model against the workspace registry and puts the results in the Problems panel. |
 | `STC: Physicalize` | Regenerates the physical section (`physicalizeText`) as one undoable edit and saves it. A refusal goes to the Problems panel. |
-| `STC: Open Registry Landscape` | For now this opens `registry.json` as text. The landscape canvas view comes with #21. |
+| `STC: Open Registry Landscape` | Opens the active model's canvas (or, with none active, the first model in the workspace registry) in the landscape view: registry models as clusters with the links between them. |
 | `STC: Reopen as Text` | Reopens the canvas tab in the JSON text editor. It is also on the editor title bar. |
 
 ## Build and run
@@ -25,6 +26,29 @@ The VS Code extension (P1). It opens `*.model.json` in the STC canvas (`@stc/can
 
 ## Tests
 
+P1's acceptance criteria map to tests as follows (`test/acceptance.test.ts` lists the same map in its header):
+
+| Criterion (briefs/P1-canvas.md) | Test |
+|---|---|
+| 1. Every example renders; layer toggle | `test/acceptance.test.ts` AC1, through the real host; `packages/canvas/test/render.test.tsx` |
+| 2. One op batch per action; file equals `stc apply` | `test/acceptance.test.ts` AC2: the canvas `App` wired to `Session`, every batch compared with the CLI's `apply` on a copy of the examples (`test/harness.ts`) |
+| 3. Text edit reaches the canvas within 500 ms; checkout reloads | `test/acceptance.test.ts` AC3; real VS Code: `integration/suite.ts` |
+| 4. No canvas path modifies a physical object | `test/acceptance.test.ts` AC4; `packages/canvas/test/render.test.tsx`, `edit.test.tsx` |
+| 5. Sub-grid drag, no file change | `test/acceptance.test.ts` AC5 (a real React Flow drag); `packages/canvas/test/layout.test.ts` |
+| 6. Undo/redo byte-identical | `test/acceptance.test.ts` AC6; real VS Code undo stack: `integration/suite.ts` |
+| 7. 500 objects / 10,000 attributes open < 3 s, pan interactively | `test/perf.test.ts`; panning in a real webview is the manual check below |
+| 8. Problems panel line ranges | `test/session.test.ts` "diagnostic ranges"; real Problems panel: `integration/suite.ts` |
+
+Models have no diagrams until an op can create one (#64), so the diagram criteria (2 for auto-layout and drags, 5) run on a test fixture that adds a diagram.
+
+**Manual check (criterion 7, panning).** Generate the perf model (the `bigModel()` ops in `test/perf.test.ts`, applied with `stc apply`), open it on the canvas and drag the pane: it must follow the pointer without visible stutter. All 500 nodes and 10,000 attribute rows mount on open (fit-view zooms out to show them all). A pan only changes the viewport transform, so rows are not virtualized.
+
+**Performance trend.** `test/perf.test.ts` appends each measurement (`host.open`, `host.sync`, `canvas.render`, `canvas.update`, `canvas.panStep`) as a JSON line to `$STC_PERF_LOG`. CI sets it, prints the lines in the job summary and uploads them as the `perf-<os>` artifact. Budgets are soft in CI (2x).
+
+**Integration (`pnpm --filter @stc/vscode test:integration`).** Downloads VS Code 1.95.3 into `.vscode-test/`, builds `integration/suite.ts` and runs it against a temporary repository of the examples with a second branch. It covers open, op batch to saved edit, undo/redo, text edit to state within 500 ms, branch checkout, the landscape command and Problems ranges. The extension returns a test API from `activate` only when `STC_EXTENSION_TEST=1`. Run `pnpm -r build` first; on Linux without a display use `xvfb-run -a`. CI runs it on Linux.
+
+Unit tests:
+
 - `test/session.test.ts` covers the protocol: stale `baseVersion`, rejected batches, one edit and one undo entry per batch, byte parity with `applyText`, echo skipping and batch ordering. It also checks that diagnostic ranges land on the right lines.
 - `test/registry.test.ts` covers registry discovery and dirty-document overrides.
-- `test/perf.test.ts` times a generated 500-object / 10,000-attribute model. The host must open it in under 3 s, and one op batch must reach state in under 500 ms. CI allows twice these times.
+- `test/perf.test.ts` times a generated 500-object / 10,000-attribute model: host open (< 3 s), op batch to state (< 500 ms), canvas first render (< 3 s), canvas re-render after an edit (< 500 ms) and a pan step (< 50 ms).

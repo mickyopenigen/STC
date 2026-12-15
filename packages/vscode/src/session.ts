@@ -2,7 +2,8 @@
 // The TextDocument is the source of truth: the canvas sends op batches, the host applies them through core and
 // writes the result back as one minimal edit (one undo step), then posts fresh state.
 import { applyText, load, modelKind, validateText, type RegistryView } from '@stc/core';
-import type { CanvasToHost, HostToCanvas, StateMessage } from '@stc/canvas';
+import type { CanvasToHost, GhostObject, HostToCanvas, StateMessage } from '@stc/canvas';
+import type { ModelDoc } from '@stc/schema';
 
 /** The parts of a TextDocument a session needs. */
 export interface SessionDoc {
@@ -20,6 +21,7 @@ export interface SessionDoc {
 export function buildState(text: string, version: number, registry?: RegistryView): StateMessage {
   const loaded = load(text, modelKind);
   const diagnostics = validateText('model', text, { gate: 'validate', registry });
+  const ghosts = loaded.ok && registry ? ghostsFor(loaded.doc, registry) : [];
   return {
     type: 'state',
     version,
@@ -27,7 +29,19 @@ export function buildState(text: string, version: number, registry?: RegistryVie
     diagnostics,
     ...(registry ? { registry: registry.doc } : {}),
     physicalStale: diagnostics.some((d) => d.code === 'PHYSICAL_DRIFT' || d.code === 'PHYSICAL_ENGINE_VERSION'),
+    ...(ghosts.length ? { ghosts } : {}),
   };
+}
+
+/** Objects of other registry models that this model's diagrams place (`<modelId>:<objectId>`), sorted by ref. */
+export function ghostsFor(doc: ModelDoc, registry: RegistryView): GhostObject[] {
+  const refs = [...new Set(doc.diagrams.flatMap((d) => d.nodes.map((n) => n.ref)).filter((r) => r.includes(':')))].sort();
+  return refs.flatMap((ref) => {
+    const at = ref.indexOf(':');
+    const objects = registry.model(ref.slice(0, at))?.objects ?? [];
+    const i = objects.findIndex((o) => o.id === ref.slice(at + 1));
+    return i < 0 ? [] : [{ ref, object: objects[i]!, path: `/objects/${i}` }];
+  });
 }
 
 /** The smallest single replacement turning `a` into `b`: trims the common prefix and suffix. */
@@ -43,6 +57,7 @@ export class Session {
   /** Op batches run one at a time, so each sees the version the previous one produced. */
   private queue: Promise<void> = Promise.resolve();
   private postedVersion = -1;
+  private pendingLandscape = false;
 
   constructor(
     private readonly doc: SessionDoc,
@@ -56,6 +71,13 @@ export class Session {
     const version = this.doc.version;
     this.postedVersion = version;
     this.post(buildState(this.doc.getText(), version, registry));
+    if (this.pendingLandscape) this.showLandscape();
+  }
+
+  /** Asks the canvas for the landscape view; held until the canvas has had its first state. */
+  showLandscape(): void {
+    this.pendingLandscape = this.postedVersion < 0;
+    if (!this.pendingLandscape) this.post({ type: 'show', view: 'landscape' });
   }
 
   /** For (debounced) document changes: skips the version an op batch already posted (the canvas's own echo). */

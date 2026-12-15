@@ -1,8 +1,12 @@
 import { applyText, attachRanges } from '@stc/core';
-import type { StateMessage } from '@stc/canvas';
+import type { RejectedMessage, StateMessage } from '@stc/canvas';
 import { describe, expect, it } from 'vitest';
-import { buildState, minimalEdit } from '../src/session.js';
-import { exampleText, session } from './fake.js';
+import { readFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import type { ModelDoc } from '@stc/schema';
+import { workspaceRegistry } from '../src/registry.js';
+import { buildState, ghostsFor, minimalEdit } from '../src/session.js';
+import { exampleText, MODELS, session } from './fake.js';
 
 const REFERENCE = 'reference/reference.model.json';
 const addLoan = [
@@ -61,7 +65,7 @@ describe('canvas protocol (host side)', () => {
     expect(doc.edits).toBe(0);
     expect(posted).toHaveLength(1);
     expect(posted[0]!.type).toBe('rejected');
-    expect(posted[0]!.diagnostics.length).toBeGreaterThan(0);
+    expect((posted[0] as RejectedMessage).diagnostics.length).toBeGreaterThan(0);
   });
 
   it('skips its own echo but re-posts on external changes', async () => {
@@ -73,6 +77,29 @@ describe('canvas protocol (host side)', () => {
     await s.refresh();
     expect(posted).toHaveLength(2);
     expect((posted[1] as StateMessage).doc?.objects.map((o) => o.id)).not.toContain('obj_loan');
+  });
+});
+
+describe('ghosts and views', () => {
+  it('fills ghosts for imported objects the diagrams place, from the registry', async () => {
+    const reg = await workspaceRegistry(join(MODELS, 'customer'), (p) => readFile(p, 'utf8').catch(() => undefined));
+    const doc = JSON.parse(exampleText('customer/customer.model.json')) as ModelDoc;
+    doc.diagrams = [{ id: 'dgm_main', name: 'Main', nodes: [{ ref: 'obj_customer', x: 0, y: 0 }, { ref: 'product:obj_account', x: 400, y: 0 }, { ref: 'product:obj_nope', x: 800, y: 0 }] }];
+    const ghosts = ghostsFor(doc, reg!.view);
+    const i = reg!.view.model('product')!.objects.findIndex((o) => o.id === 'obj_account');
+    expect(ghosts).toEqual([{ ref: 'product:obj_account', object: reg!.view.model('product')!.objects[i], path: `/objects/${i}` }]);
+    expect(buildState(JSON.stringify(doc), 1, reg!.view).ghosts).toEqual(ghosts);
+    expect(buildState(exampleText(REFERENCE), 1, reg!.view).ghosts).toBeUndefined();
+  });
+
+  it('holds a landscape request until the canvas has had its first state', async () => {
+    const { posted, s } = session(exampleText(REFERENCE));
+    s.showLandscape();
+    expect(posted).toEqual([]);
+    await s.receive({ type: 'ready' });
+    expect(posted.map((m) => m.type)).toEqual(['state', 'show']);
+    s.showLandscape();
+    expect(posted.map((m) => m.type)).toEqual(['state', 'show', 'show']);
   });
 });
 

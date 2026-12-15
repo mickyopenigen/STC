@@ -132,4 +132,14 @@ describe('App', () => {
     act(() => send({ type: 'rejected', baseVersion: 1, diagnostics: [{ code: 'JSON_PARSE', severity: 'error', path: '', objectId: null, message: 'stale' }] }));
     expect(screen.getByRole('alert').textContent).toContain('rejected');
   });
+
+  it('switches to the landscape view when the host sends show (STC: Open Registry Landscape)', () => {
+    const { host } = fakeHost();
+    let send: (m: HostToCanvas) => void = () => {};
+    render(<App host={host} subscribe={(l) => ((send = l), () => {})} />);
+    act(() => send(stateFor(exampleModel('customer'))));
+    expect(screen.getByRole('button', { name: 'Landscape' }).getAttribute('aria-pressed')).toBe('false');
+    act(() => send({ type: 'show', view: 'landscape' }));
+    expect(screen.getByRole('button', { name: 'Landscape' }).getAttribute('aria-pressed')).toBe('true');
+  });
 });

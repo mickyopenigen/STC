@@ -16,17 +16,19 @@ export function App({ host, subscribe, initialLayer = 'logical' }: AppProps) {
   const [state, setState] = useState<StateMessage | null>(null);
   const [rejected, setRejected] = useState<Diagnostic[]>([]);
   const [layer, setLayer] = useState<ViewLayer>(initialLayer);
+  const [landscapeRequest, setLandscapeRequest] = useState(0);
 
   useEffect(() => {
     const off = subscribe((m) => {
       if (m.type === 'state') {
         setState(m);
         setRejected([]);
-      } else setRejected(m.diagnostics);
+      } else if (m.type === 'show') setLandscapeRequest((n) => n + 1);
+      else setRejected(m.diagnostics);
     });
     host.post({ type: 'ready' });
     return off;
   }, [host, subscribe]);
 
-  return <Canvas state={state} layer={layer} onLayerChange={setLayer} host={host} rejected={rejected} />;
+  return <Canvas state={state} layer={layer} onLayerChange={setLayer} host={host} rejected={rejected} landscapeRequest={landscapeRequest} />;
 }

@@ -73,6 +73,8 @@ export interface CanvasProps {
   host: HostPort;
   /** Diagnostics from the last rejected op batch, until the next state arrives. */
   rejected?: readonly Diagnostic[];
+  /** Changes (from 0) each time the host asks for the landscape view. */
+  landscapeRequest?: number;
 }
 
 function AddObjectForm({ onAdd }: { onAdd(name: string): void }) {
@@ -101,7 +103,7 @@ const SHORTCUTS ='Shortcuts on a selected object: A adds an attribute, F2 rename
  * Physical (D23) and ghost nodes are never draggable-for-edit, connectable or deletable, and no handler here
  * builds an op for them: shortcuts act only on this model's objects on the conceptual and logical layers.
  */
-export function Canvas({ state, layer, onLayerChange, host, rejected }: CanvasProps) {
+export function Canvas({ state, layer, onLayerChange, host, rejected, landscapeRequest }: CanvasProps) {
   const colorMode = useColorMode();
   const doc = state?.doc ?? null;
   const [diagramId, setDiagramId] = useState<string>();
@@ -115,6 +117,10 @@ export function Canvas({ state, layer, onLayerChange, host, rejected }: CanvasPr
   const [notice, setNotice] = useState('');
   const [flow, setFlow] = useState<ReactFlowInstance | null>(null);
   const searchRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    if (landscapeRequest) setMode('landscape');
+  }, [landscapeRequest]);
 
   // Fresh host state supersedes the optimistic position of a dropped node.
   useEffect(() => setDrag(null), [state]);

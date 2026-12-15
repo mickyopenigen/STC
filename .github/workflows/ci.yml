@@ -23,7 +23,32 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm -r build
       - run: pnpm -r test
+        env:
+          # P1 criterion 7: perf measurements as JSON lines; the summary and artifact record the trend per run.
+          STC_PERF_LOG: ${{ runner.temp }}/perf.jsonl
+      - name: Record performance trend
+        if: always()
+        shell: bash
+        run: |
+          if [ -f "$RUNNER_TEMP/perf.jsonl" ]; then
+            { echo "### Performance (${{ matrix.os }})"; echo '```'; cat "$RUNNER_TEMP/perf.jsonl"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          fi
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: perf-${{ matrix.os }}
+          path: ${{ runner.temp }}/perf.jsonl
+          if-no-files-found: ignore
       - run: pnpm -r lint
+      # P1 criteria 3, 6 and 8 in a real VS Code (@vscode/test-electron); Linux only, under a virtual display.
+      - uses: actions/cache@v4
+        if: runner.os == 'Linux'
+        with:
+          path: packages/vscode/.vscode-test
+          key: vscode-test-1.95.3
+      - name: VS Code integration tests
+        if: runner.os == 'Linux'
+        run: xvfb-run -a pnpm --filter @stc/vscode test:integration
       # Generated Databricks DDL goldens must parse as Databricks SQL (P3a); sqlglot is a Python dev tool only.
       - uses: actions/setup-python@v5
         with:

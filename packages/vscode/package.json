@@ -63,7 +63,8 @@
   "scripts": {
     "build": "tsc -p tsconfig.json && vite build",
     "test": "vitest run",
-    "lint": "eslint ."
+    "lint": "eslint .",
+    "test:integration": "vite build -c vite.integration.config.ts && node --experimental-strip-types integration/run.ts"
   },
   "dependencies": {
     "@stc/canvas": "workspace:*",
@@ -71,7 +72,14 @@
     "@stc/schema": "workspace:*"
   },
   "devDependencies": {
+    "@stc/cli": "workspace:*",
+    "@testing-library/react": "^16.3.3",
+    "@types/react": "^19.3.4",
     "@types/vscode": "~1.95.0",
+    "@vscode/test-electron": "^3.1.0",
+    "jsdom": "^31.3.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
     "vite": "^8.4.3"
   }
 }

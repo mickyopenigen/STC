@@ -12,12 +12,14 @@ export class FakeDoc implements SessionDoc {
   edits = 0;
   saves = 0;
   undoStack: string[] = [];
+  redoStack: string[] = [];
   constructor(public text: string) {}
   getText(): string {
     return this.text;
   }
   async edit(start: number, end: number, text: string): Promise<boolean> {
     this.undoStack.push(this.text);
+    this.redoStack = [];
     this.set(this.text.slice(0, start) + text + this.text.slice(end));
     this.edits++;
     this.saves++;
@@ -29,7 +31,12 @@ export class FakeDoc implements SessionDoc {
     this.version++;
   }
   undo(): void {
+    this.redoStack.push(this.text);
     this.set(this.undoStack.pop()!);
+  }
+  redo(): void {
+    this.undoStack.push(this.text);
+    this.set(this.redoStack.pop()!);
   }
 }
 

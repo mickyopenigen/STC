@@ -15,7 +15,7 @@ import {
   type Diagnostic,
 } from '@stc/core';
 import type { SourceLocation } from '@stc/core/query';
-import type { CanvasToHost } from '@stc/canvas';
+import type { CanvasToHost, HostToCanvas } from '@stc/canvas';
 import type { ModelDoc } from '@stc/schema';
 import { workspaceRegistry, type ReadText } from './registry.js';
 import { minimalEdit, Session } from './session.js';
@@ -25,6 +25,18 @@ const VIEW_TYPE = 'stc.modelEditor';
 const DEBOUNCE_MS = 100;
 
 let problems: vscode.DiagnosticCollection;
+
+/**
+ * Returned by `activate` only when STC_EXTENSION_TEST=1 (the @vscode/test-electron suite in integration/): it sees
+ * what the host posts to each canvas and can post as a canvas would, since tests cannot reach into the webview.
+ */
+export interface TestApi {
+  onPost(listener: (uri: string, message: HostToCanvas) => void): vscode.Disposable;
+  send(uri: string, message: CanvasToHost): Promise<void>;
+}
+const testPosts = new Set<(uri: string, message: HostToCanvas) => void>();
+/** The open canvas sessions by document URI. */
+const sessions = new Map<string, Session>();
 
 /** Open (possibly dirty) documents win over the file on disk (ARCHITECTURE §8). */
 const readText: ReadText = async (path) => {
@@ -94,6 +106,7 @@ function canvasProvider(context: vscode.ExtensionContext): vscode.CustomTextEdit
         { get version() { return document.version; }, getText: () => document.getText(), edit: (s, e, t) => replace(document, s, e, t) },
         (m) => {
           const text = document.getText();
+          testPosts.forEach((l) => l(document.uri.toString(), m));
           // Ranges for the Problems panel only after the canvas has its state (sync budget).
           void panel.webview.postMessage(m).then(() => {
             if (m.type === 'state' && document.version === m.version) problems.set(document.uri, attachRanges(text, m.diagnostics).map(toVscode));
@@ -101,6 +114,7 @@ function canvasProvider(context: vscode.ExtensionContext): vscode.CustomTextEdit
         },
         async () => (await registryFor(document.uri))?.view,
       );
+      sessions.set(document.uri.toString(), session);
       let timer: NodeJS.Timeout | undefined;
       const subs = [
         // Typing, undo/redo, git checkout and CLI writes all arrive here.
@@ -113,6 +127,7 @@ function canvasProvider(context: vscode.ExtensionContext): vscode.CustomTextEdit
       ];
       panel.onDidDispose(() => {
         clearTimeout(timer);
+        sessions.delete(document.uri.toString());
         subs.forEach((s) => s.dispose());
         problems.delete(document.uri);
       });
@@ -181,15 +196,21 @@ async function newModel(): Promise<void> {
   await vscode.commands.executeCommand('vscode.openWith', uri, VIEW_TYPE);
 }
 
+/** Opens the active model's canvas (or the registry's first model) in the landscape view. */
 async function openRegistryLandscape(): Promise<void> {
-  const uri = activeModelUri();
-  const path = (uri && (await registryFor(uri))?.path) ?? (await vscode.workspace.findFiles('**/registry.json', '**/node_modules/**', 1))[0]?.fsPath;
-  if (!path) return void vscode.window.showWarningMessage('No registry.json in this workspace.');
-  // shortcut: opens registry.json as text until the canvas landscape view exists (#21); then render it in a webview.
-  await vscode.window.showTextDocument(vscode.Uri.file(path));
+  let uri = activeModelUri();
+  if (!uri) {
+    const path = (await vscode.workspace.findFiles('**/registry.json', '**/node_modules/**', 1))[0]?.fsPath;
+    const reg = path ? await workspaceRegistry(dirname(path), readText) : undefined;
+    const first = reg?.view.doc.models[0];
+    if (reg && first) uri = vscode.Uri.file(resolve(dirname(reg.path), first.path));
+  }
+  if (!uri) return void vscode.window.showWarningMessage('Open a *.model.json file, or add a registry.json to this workspace.');
+  await vscode.commands.executeCommand('vscode.openWith', uri, VIEW_TYPE);
+  sessions.get(uri.toString())?.showLandscape();
 }
 
-export function activate(context: vscode.ExtensionContext): void {
+export function activate(context: vscode.ExtensionContext): TestApi | undefined {
   problems = vscode.languages.createDiagnosticCollection('stc');
   context.subscriptions.push(
     problems,
@@ -200,6 +221,11 @@ export function activate(context: vscode.ExtensionContext): void {
     vscode.commands.registerCommand('stc.openRegistryLandscape', openRegistryLandscape),
     vscode.commands.registerCommand('stc.reopenAsText', () => vscode.commands.executeCommand('workbench.action.reopenTextEditor')),
   );
+  if (process.env.STC_EXTENSION_TEST !== '1') return undefined;
+  return {
+    onPost: (listener) => (testPosts.add(listener), new vscode.Disposable(() => testPosts.delete(listener))),
+    send: async (uri, message) => sessions.get(uri)?.receive(message),
+  };
 }
 
 export function deactivate(): void {}

@@ -7,7 +7,7 @@ const PURE_SRC = ['packages/schema/src/**/*.ts', 'packages/core/src/**/*.ts', 'p
 const msg = (what) => `${what} is banned in pure packages (determinism/purity, see docs/ARCHITECTURE.md §3).`;
 
 export default tseslint.config(
-  { ignores: ['**/dist/**', '**/node_modules/**'] },
+  { ignores: ['**/dist/**', '**/dist-integration/**', '**/.vscode-test/**', '**/node_modules/**'] },
   js.configs.recommended,
   ...tseslint.configs.recommended,
   {
