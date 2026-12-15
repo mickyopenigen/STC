@@ -407,7 +407,7 @@ $ stc compile ddl-databricks customer/customer.model.json --out build --json
 }
 ```
 
-#### Target `ddl-databricks` (create mode)
+#### Target `ddl-databricks`
 
 Compiles the model's **physical** layer (never the logical one) to Unity Catalog DDL: one
 `tables/<tableId>.sql` per table plus `deploy.sql`, which runs every `CREATE TABLE` (with its CHECKs) first and
@@ -417,7 +417,9 @@ with `NOT NULL`, comments from object and attribute descriptions, `PARTITIONED B
 
 | Option | Default | Meaning |
 |--------|---------|---------|
-| `--mode create` | `create` | Full DDL. `alter` is not built yet. |
+| `--mode create\|alter` | `create` | `create`: full DDL. `alter`: one `alter.sql` from the `--from` version to this one. |
+| `--from <file\|git-ref>` | | Required with `--mode alter`: a model file, or else a Git ref at which this model file is read (`git show <ref>:<file>`). |
+| `--allow-destructive` | off | Alter mode: emit destructive changes instead of refusing them. |
 | `--catalog <c>` | `main` | Unity Catalog catalog. |
 | `--schema <s>` | the model ID | Schema for this model's tables. Tables of other models (cross-model FKs) use their model ID. |
 | `--checks` | off | Adds `CHECK` constraints from attribute VVLs (`IN (...)` over every code) and `min`/`max`. |
@@ -425,6 +427,34 @@ with `NOT NULL`, comments from object and attribute descriptions, `PARTITIONED B
 A cross-model FK (or, with `--checks`, a cross-model VVL) needs the registry; without one the compile exits 1
 with `REF_CROSS_UNCHECKED`. Each golden DDL file is parsed in CI with sqlglot's Databricks dialect
 (`python tools/check-ddl.py`).
+
+**Alter mode** diffs the physical layers of the two versions (core's semantic diff, by ID) and emits only the
+statements that change: table and column renames, dropped constraints (FKs first), column adds, type widening
+(`ALTER COLUMN ... TYPE`, which needs `delta.enableTypeWidening`), `SET`/`DROP NOT NULL`, comments, clustering,
+table properties, new tables, then new constraints (FKs last). A dropped table or column, a type change that is
+not a widening (integers up, `FLOAT` to `DOUBLE`, `DATE` to `TIMESTAMP_NTZ`, `DECIMAL` keeping or growing scale
+and integer digits), or a partitioning change (the table is dropped and recreated) is refused with
+`DDL_DESTRUCTIVE_CHANGE` (exit 1, nothing written) unless `--allow-destructive`; a narrowed column is then
+dropped and re-added. A `--from` that is neither a file nor a known ref exits 3.
+
+```json
+$ stc compile ddl-databricks product/product.model.json --mode alter --from main --json
+{
+  "ok": false,
+  "exitCode": 1,
+  "diagnostics": [
+    {
+      "code": "DDL_DESTRUCTIVE_CHANGE",
+      "file": "product/product.model.json",
+      "message": "Column maturity_date of `main`.`product`.`loan` would be dropped. Pass --allow-destructive to emit it.",
+      "objectId": "col_loan__maturity_date",
+      "path": "/physical",
+      "severity": "error"
+    }
+  ],
+  "writes": []
+}
+```
 
 **Running it on Databricks (manual check).** Create the schemas first (`CREATE SCHEMA IF NOT EXISTS
 main.product;` and so on), deploy models that others reference first (for the example: `product`, then

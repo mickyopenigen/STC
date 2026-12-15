@@ -1,6 +1,10 @@
+import { execFile } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { access, mkdir, open, readFile, rename, rm } from 'node:fs/promises';
 import { basename, dirname, join, resolve } from 'node:path';
+import { promisify } from 'node:util';
+
+const execFileAsync = promisify(execFile);
 
 /** All file access of a command goes through this; failures surface as HostError (exit 3). */
 export interface Host {
@@ -10,6 +14,8 @@ export interface Host {
   exists(path: string): Promise<boolean>;
   /** Nearest `name` in `from` or any ancestor directory. */
   findUp(name: string, from: string): Promise<string | undefined>;
+  /** `path` as committed at Git revision `ref` (`git show <ref>:<path>`). */
+  gitShow(ref: string, path: string): Promise<string>;
   cwd(): string;
 }
 
@@ -60,6 +66,14 @@ export function createNodeHost(cwd: string = process.cwd()): Host {
       for (let dir = resolve(from); ; dir = dirname(dir)) {
         if (await exists(join(dir, name))) return join(dir, name);
         if (dirname(dir) === dir) return undefined;
+      }
+    },
+    async gitShow(ref, path) {
+      try {
+        // `./` makes the path relative to -C; --end-of-options stops a ref like `--output=x` acting as a flag.
+        return (await execFileAsync('git', ['-C', dirname(path), 'show', '--end-of-options', `${ref}:./${basename(path)}`], { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 })).stdout;
+      } catch (e) {
+        throw new HostError(path, e);
       }
     },
   };

@@ -466,7 +466,7 @@ export const compile: CommandSpec<CompileInput, CompileData> = {
     const { host, targets } = ctx;
     const target = targets.get(input.target);
     if (!target) return usage(`Unknown compile target '${input.target}'. Known: ${targets.list().map((t) => t.id).join(', ') || '(none)'}.`);
-    const options = structuredClone(input.options ?? {});
+    const options: Record<string, unknown> = structuredClone(input.options ?? {});
     const bad = schemaDiagnostics(ajv.compile(target.optionsSchema), options);
     if (bad.length) return { ...usage(''), diagnostics: bad.map((d) => ({ ...d, code: 'CLI_USAGE', message: `options${d.path}: ${d.message}` })) };
 
@@ -484,6 +484,14 @@ export const compile: CommandSpec<CompileInput, CompileData> = {
     const invalid = validateText('model', text, { gate: 'validate', registry: view }).filter((d) => d.severity === 'error');
     if (invalid.length) return fail(invalid.map(inFile(f)));
     const model = (load(text, modelKind) as { doc: ModelDoc }).doc;
+    // `from` (alter base): a model file if one exists at that path, else a Git ref of this model file.
+    if (typeof options.from === 'string') {
+      const from = abs(host, options.from);
+      const isFile = await host.exists(from);
+      const base = load(isFile ? await host.readText(from) : await host.gitShow(options.from, file), modelKind);
+      if (!base.ok) return fail(base.errors.map(inFile(isFile ? rel(host, from) : `${options.from}:${f}`)));
+      options.from = base.doc;
+    }
 
     const checked = (target.check?.(model, view, options) ?? []).map(inFile(f));
     if (checked.some((d) => d.severity === 'error')) return finish<CompileData>(undefined, checked);

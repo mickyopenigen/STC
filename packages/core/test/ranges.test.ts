@@ -125,7 +125,7 @@ describe('attachRanges', () => {
   // Every validate-gate error fixture: each diagnostic gets a range inside the file that covers the
   // value (or key) at its path, or the nearest ancestor when the path names something absent.
   const dir = new URL('./fixtures/errors/', import.meta.url);
-  const codes = readdirSync(dir).filter((c) => !existsSync(new URL(`${c}/ops.json`, dir)) && !existsSync(new URL(`${c}/registry.json`, dir)));
+  const codes = readdirSync(dir).filter((c) => !['ops.json', 'registry.json', 'from.json'].some((f) => existsSync(new URL(`${c}/${f}`, dir))));
 
   it.each(codes)('%s fixture diagnostics get ranges', (code) => {
     const text = readFileSync(new URL(`${code}/input.json`, dir), 'utf8');
