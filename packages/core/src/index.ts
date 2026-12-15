@@ -16,3 +16,5 @@ export { applyText, mergeText, physicalizeText, type ApplyTextResult, type Merge
 export { ENGINE_VERSION, PATTERNS, physicalize, type PatternDef, type PatternInput, type PhysCtx, type PhysicalizeResult } from './physicalize/engine.js';
 export * from './json/pos.js';
 export * from './json/ranges.js';
+export { physicalName, tableName } from './physicalize/naming.js';
+export { physicalType } from './physicalize/types.js';

@@ -1,0 +1,627 @@
+{
+  "ir": {
+    "tables": [
+      {
+        "catalog": "lending",
+        "schema": "servicing",
+        "name": "branch",
+        "columns": [
+          {
+            "name": "branch_code",
+            "type": "STRING",
+            "notNull": true,
+            "comment": "Short code, e.g. \"NTH-01\"."
+          },
+          {
+            "name": "branch_name",
+            "type": "VARCHAR(80)",
+            "notNull": true
+          },
+          {
+            "name": "opened_at",
+            "type": "TIMESTAMP_NTZ",
+            "notNull": false
+          }
+        ],
+        "foreignKeys": [],
+        "checks": [],
+        "primaryKey": {
+          "columns": [
+            "branch_code"
+          ]
+        },
+        "comment": "A branch of the fictional lender."
+      },
+      {
+        "catalog": "lending",
+        "schema": "servicing",
+        "name": "repayment",
+        "columns": [
+          {
+            "name": "repayment_id",
+            "type": "BIGINT",
+            "notNull": true
+          },
+          {
+            "name": "loan_ref",
+            "type": "STRING",
+            "notNull": true
+          },
+          {
+            "name": "branch",
+            "type": "STRING",
+            "notNull": true
+          },
+          {
+            "name": "amount",
+            "type": "DECIMAL(18, 2)",
+            "notNull": true
+          },
+          {
+            "name": "fx_rate",
+            "type": "DOUBLE",
+            "notNull": false
+          },
+          {
+            "name": "channel",
+            "type": "STRING",
+            "notNull": false
+          },
+          {
+            "name": "tags",
+            "type": "ARRAY<STRING>",
+            "notNull": false
+          },
+          {
+            "name": "paid_on",
+            "type": "DATE",
+            "notNull": true
+          }
+        ],
+        "foreignKeys": [
+          {
+            "name": "repayment_branch_fk",
+            "columns": [
+              "branch"
+            ],
+            "references": {
+              "catalog": "lending",
+              "schema": "servicing",
+              "name": "branch",
+              "columns": [
+                "branch_code"
+              ]
+            }
+          },
+          {
+            "name": "repayment_loan_fk",
+            "columns": [
+              "loan_ref"
+            ],
+            "references": {
+              "catalog": "lending",
+              "schema": "product",
+              "name": "loan",
+              "columns": [
+                "loan_id"
+              ]
+            }
+          }
+        ],
+        "checks": [
+          {
+            "name": "repayment_channel_ck",
+            "expr": "channel IN ('BRANCH', 'ONLINE', 'DIRECT_DEBIT')",
+            "column": "channel",
+            "in": [
+              "BRANCH",
+              "ONLINE",
+              "DIRECT_DEBIT"
+            ]
+          },
+          {
+            "name": "repayment_amount_ck",
+            "expr": "amount > 0"
+          }
+        ],
+        "primaryKey": {
+          "name": "repayment_pk",
+          "columns": [
+            "repayment_id"
+          ]
+        },
+        "partitionBy": [
+          "paid_on"
+        ],
+        "tableProperties": [
+          {
+            "key": "delta.appendOnly",
+            "value": "true"
+          },
+          {
+            "key": "quality",
+            "value": "silver"
+          }
+        ]
+      },
+      {
+        "catalog": "lending",
+        "schema": "servicing",
+        "name": "repayment_line",
+        "columns": [
+          {
+            "name": "repayment_id",
+            "type": "BIGINT",
+            "notNull": true
+          },
+          {
+            "name": "line_no",
+            "type": "INT",
+            "notNull": true
+          }
+        ],
+        "foreignKeys": [
+          {
+            "name": "repayment_line_fk",
+            "columns": [
+              "repayment_id"
+            ],
+            "references": {
+              "catalog": "lending",
+              "schema": "servicing",
+              "name": "repayment",
+              "columns": [
+                "repayment_id"
+              ]
+            }
+          }
+        ],
+        "checks": [],
+        "primaryKey": {
+          "name": "repayment_line_pk",
+          "columns": [
+            "repayment_id",
+            "line_no"
+          ]
+        }
+      },
+      {
+        "catalog": "lending",
+        "schema": "servicing",
+        "name": "branch_partner",
+        "columns": [
+          {
+            "name": "branch_code",
+            "type": "STRING",
+            "notNull": true
+          },
+          {
+            "name": "partner_branch",
+            "type": "STRING",
+            "notNull": true
+          }
+        ],
+        "foreignKeys": [
+          {
+            "name": "branch_partner_a_fk",
+            "columns": [
+              "branch_code"
+            ],
+            "references": {
+              "catalog": "lending",
+              "schema": "servicing",
+              "name": "branch",
+              "columns": []
+            }
+          },
+          {
+            "name": "branch_partner_b_fk",
+            "columns": [
+              "partner_branch"
+            ],
+            "references": {
+              "catalog": "lending",
+              "schema": "servicing",
+              "name": "branch",
+              "columns": [
+                "branch_code"
+              ]
+            }
+          }
+        ],
+        "checks": [],
+        "primaryKey": {
+          "name": "branch_partner_pk",
+          "columns": [
+            "branch_code",
+            "partner_branch"
+          ]
+        },
+        "comment": "Branches that cover for each other."
+      }
+    ],
+    "views": [
+      {
+        "catalog": "lending",
+        "schema": "servicing",
+        "name": "recent_repayment",
+        "query": "SELECT * FROM lending.servicing.repayment WHERE paid_on >= date_sub(current_date(), 30)",
+        "comment": "Last 30 days."
+      }
+    ],
+    "unmapped": [
+      {
+        "item": "USE CATALOG lending",
+        "message": "Expected CREATE (near 'USE')."
+      },
+      {
+        "table": "repayment",
+        "item": "DEFAULT current_date()",
+        "message": "Column clause on paid_on is not imported."
+      },
+      {
+        "table": "repayment",
+        "item": "LOCATION 's3://example-bucket/repayment'",
+        "message": "Table clause is not imported."
+      },
+      {
+        "item": "GRANT SELECT ON TABLE lending.servicing.branch TO `analysts`",
+        "message": "Expected CREATE (near 'GRANT')."
+      }
+    ]
+  },
+  "plan": {
+    "modelId": "servicing",
+    "ops": [
+      {
+        "op": "addVvl",
+        "id": "vvl_channel",
+        "name": "Channel",
+        "values": [
+          {
+            "code": "BRANCH"
+          },
+          {
+            "code": "ONLINE"
+          },
+          {
+            "code": "DIRECT_DEBIT"
+          }
+        ]
+      },
+      {
+        "op": "addObject",
+        "id": "obj_branch",
+        "name": "Branch",
+        "layers": [
+          "logical"
+        ],
+        "fields": {
+          "description": "A branch of the fictional lender."
+        }
+      },
+      {
+        "op": "addAttribute",
+        "objectId": "obj_branch",
+        "id": "att_branch_code",
+        "name": "Branch code",
+        "logicalType": "string",
+        "fields": {
+          "description": "Short code, e.g. \"NTH-01\".",
+          "keyRole": "primary",
+          "nullable": false
+        }
+      },
+      {
+        "op": "addAttribute",
+        "objectId": "obj_branch",
+        "id": "att_branch_name",
+        "name": "Branch name",
+        "logicalType": "string",
+        "fields": {
+          "length": 80,
+          "nullable": false
+        }
+      },
+      {
+        "op": "addAttribute",
+        "objectId": "obj_branch",
+        "id": "att_opened_at",
+        "name": "Opened at",
+        "logicalType": "timestamp"
+      },
+      {
+        "op": "setPhysicalization",
+        "target": "obj_branch",
+        "physicalization": {
+          "pattern": "1:1",
+          "params": {
+            "columns": [
+              {
+                "attr": "att_branch_name",
+                "physicalType": "VARCHAR(80)"
+              }
+            ]
+          }
+        }
+      },
+      {
+        "op": "addObject",
+        "id": "obj_repayment",
+        "name": "Repayment",
+        "layers": [
+          "logical"
+        ]
+      },
+      {
+        "op": "addAttribute",
+        "objectId": "obj_repayment",
+        "id": "att_repayment_id",
+        "name": "Repayment id",
+        "logicalType": "bigint",
+        "fields": {
+          "keyRole": "primary",
+          "nullable": false
+        }
+      },
+      {
+        "op": "addAttribute",
+        "objectId": "obj_repayment",
+        "id": "att_loan_ref",
+        "name": "Loan ref",
+        "logicalType": "string",
+        "fields": {
+          "nullable": false
+        }
+      },
+      {
+        "op": "addAttribute",
+        "objectId": "obj_repayment",
+        "id": "att_amount",
+        "name": "Amount",
+        "logicalType": "decimal",
+        "fields": {
+          "precision": 18,
+          "scale": 2,
+          "nullable": false
+        }
+      },
+      {
+        "op": "addAttribute",
+        "objectId": "obj_repayment",
+        "id": "att_fx_rate",
+        "name": "Fx rate",
+        "logicalType": "decimal",
+        "fields": {
+          "precision": 38,
+          "scale": 18
+        }
+      },
+      {
+        "op": "addAttribute",
+        "objectId": "obj_repayment",
+        "id": "att_channel",
+        "name": "Channel",
+        "logicalType": "string",
+        "fields": {
+          "vvlRef": "vvl_channel"
+        }
+      },
+      {
+        "op": "addAttribute",
+        "objectId": "obj_repayment",
+        "id": "att_tags",
+        "name": "Tags",
+        "logicalType": "string"
+      },
+      {
+        "op": "addAttribute",
+        "objectId": "obj_repayment",
+        "id": "att_paid_on",
+        "name": "Paid on",
+        "logicalType": "date",
+        "fields": {
+          "nullable": false
+        }
+      },
+      {
+        "op": "setPhysicalization",
+        "target": "obj_repayment",
+        "physicalization": {
+          "pattern": "1:1",
+          "params": {
+            "columns": [
+              {
+                "attr": "att_fx_rate",
+                "physicalType": "DOUBLE"
+              },
+              {
+                "attr": "att_tags",
+                "physicalType": "ARRAY<STRING>"
+              }
+            ],
+            "partitionBy": [
+              "att_paid_on"
+            ],
+            "tableProperties": [
+              {
+                "key": "delta.appendOnly",
+                "value": "true"
+              },
+              {
+                "key": "quality",
+                "value": "silver"
+              }
+            ]
+          }
+        }
+      },
+      {
+        "op": "addObject",
+        "id": "obj_repayment_line",
+        "name": "Repayment line",
+        "layers": [
+          "logical"
+        ]
+      },
+      {
+        "op": "addAttribute",
+        "objectId": "obj_repayment_line",
+        "id": "att_repayment_id_2",
+        "name": "Repayment id",
+        "logicalType": "bigint",
+        "fields": {
+          "keyRole": "primary",
+          "nullable": false
+        }
+      },
+      {
+        "op": "addAttribute",
+        "objectId": "obj_repayment_line",
+        "id": "att_line_no",
+        "name": "Line no",
+        "logicalType": "integer",
+        "fields": {
+          "keyRole": "primary",
+          "nullable": false
+        }
+      },
+      {
+        "op": "addRelationship",
+        "id": "rel_branch_repayment",
+        "name": "Branch repayment",
+        "from": "obj_branch",
+        "to": "obj_repayment",
+        "cardinality": "1:N",
+        "toOptional": false
+      },
+      {
+        "op": "setPhysicalization",
+        "target": "rel_branch_repayment",
+        "physicalization": {
+          "params": {
+            "fkColumns": [
+              {
+                "end": "from",
+                "attr": "att_branch_code",
+                "name": "branch"
+              }
+            ]
+          }
+        }
+      },
+      {
+        "op": "addRelationship",
+        "id": "rel_branch_partner",
+        "name": "Branch partner",
+        "from": "obj_branch",
+        "to": "obj_branch",
+        "cardinality": "M:N",
+        "description": "Branches that cover for each other."
+      },
+      {
+        "op": "setPhysicalization",
+        "target": "rel_branch_partner",
+        "physicalization": {
+          "pattern": "bridge",
+          "params": {
+            "fkColumns": [
+              {
+                "end": "to",
+                "attr": "att_branch_code",
+                "name": "partner_branch"
+              }
+            ]
+          }
+        }
+      }
+    ],
+    "unmapped": [
+      {
+        "item": "USE CATALOG lending",
+        "message": "Expected CREATE (near 'USE')."
+      },
+      {
+        "table": "repayment",
+        "item": "DEFAULT current_date()",
+        "message": "Column clause on paid_on is not imported."
+      },
+      {
+        "table": "repayment",
+        "item": "LOCATION 's3://example-bucket/repayment'",
+        "message": "Table clause is not imported."
+      },
+      {
+        "item": "GRANT SELECT ON TABLE lending.servicing.branch TO `analysts`",
+        "message": "Expected CREATE (near 'GRANT')."
+      },
+      {
+        "table": "recent_repayment",
+        "item": "CREATE VIEW",
+        "message": "Views are not imported: physicalization has no view pattern."
+      },
+      {
+        "table": "repayment",
+        "item": "FOREIGN KEY (loan_ref)",
+        "message": "References loan, which is not an object table in this import or model (cross-model FKs need a registry link: stc registry link)."
+      },
+      {
+        "table": "repayment",
+        "item": "fx_rate DOUBLE",
+        "message": "No exact logical type; imported as decimal with a physicalType override."
+      },
+      {
+        "table": "repayment",
+        "item": "CHECK (channel IN ('BRANCH', 'ONLINE', 'DIRECT_DEBIT'))",
+        "message": "Proposed VVL vvl_channel; review its labels."
+      },
+      {
+        "table": "repayment",
+        "item": "tags ARRAY<STRING>",
+        "message": "No exact logical type; imported as string with a physicalType override."
+      },
+      {
+        "table": "repayment",
+        "item": "CHECK (amount > 0)",
+        "message": "Only IN lists and >=/<= bounds on a non-FK column are imported."
+      },
+      {
+        "table": "repayment_line",
+        "item": "FOREIGN KEY (repayment_id)",
+        "message": "Its columns are part of the primary key (identifying relationships are not modelled); kept as plain columns."
+      }
+    ]
+  },
+  "residuals": [
+    {
+      "table": "branch",
+      "item": "primary key",
+      "message": "Source {\"columns\":[\"branch_code\"]}; regenerated {\"name\":\"branch_pk\",\"columns\":[\"branch_code\"]}."
+    },
+    {
+      "table": "repayment",
+      "item": "column order",
+      "message": "Source [\"repayment_id\",\"loan_ref\",\"branch\",\"amount\",\"fx_rate\",\"channel\",\"tags\",\"paid_on\"]; regenerated [\"repayment_id\",\"loan_ref\",\"amount\",\"fx_rate\",\"channel\",\"tags\",\"paid_on\",\"branch\"]."
+    },
+    {
+      "table": "repayment",
+      "item": "foreign keys",
+      "message": "Source [{\"name\":\"repayment_branch_fk\",\"columns\":[\"branch\"],\"references\":{\"name\":\"branch\",\"columns\":[\"branch_code\"]}},{\"name\":\"repayment_loan_fk\",\"columns\":[\"loan_ref\"],\"references\":{\"name\":\"loan\",\"columns\":[\"loan_id\"]}}]; regenerated [{\"name\":\"repayment_branch_fk\",\"columns\":[\"branch\"],\"references\":{\"name\":\"branch\",\"columns\":[\"branch_code\"]}}]."
+    },
+    {
+      "table": "repayment",
+      "item": "checks",
+      "message": "Source [{\"name\":\"repayment_amount_ck\",\"expr\":\"amount > 0\"},{\"name\":\"repayment_channel_ck\",\"column\":\"channel\",\"in\":[\"BRANCH\",\"ONLINE\",\"DIRECT_DEBIT\"]}]; regenerated [{\"name\":\"repayment_channel_ck\",\"column\":\"channel\",\"in\":[\"BRANCH\",\"ONLINE\",\"DIRECT_DEBIT\"]}]."
+    },
+    {
+      "table": "repayment_line",
+      "item": "foreign keys",
+      "message": "Source [{\"name\":\"repayment_line_fk\",\"columns\":[\"repayment_id\"],\"references\":{\"name\":\"repayment\",\"columns\":[\"repayment_id\"]}}]; regenerated []."
+    },
+    {
+      "table": "branch_partner",
+      "item": "foreign keys",
+      "message": "Source [{\"name\":\"branch_partner_a_fk\",\"columns\":[\"branch_code\"],\"references\":{\"name\":\"branch\",\"columns\":[]}},{\"name\":\"branch_partner_b_fk\",\"columns\":[\"partner_branch\"],\"references\":{\"name\":\"branch\",\"columns\":[\"branch_code\"]}}]; regenerated [{\"name\":\"branch_partner_branch_code_fk\",\"columns\":[\"branch_code\"],\"references\":{\"name\":\"branch\",\"columns\":[\"branch_code\"]}},{\"name\":\"branch_partner_partner_branch_fk\",\"columns\":[\"partner_branch\"],\"references\":{\"name\":\"branch\",\"columns\":[\"branch_code\"]}}]."
+    }
+  ]
+}

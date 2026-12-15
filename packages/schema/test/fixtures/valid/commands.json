@@ -10,6 +10,7 @@
   "registryList": {},
   "diff": { "a": "v1/customer.model.json", "b": "v2/customer.model.json", "format": "json" },
   "compile": { "file": "customer/customer.model.json", "options": { "mode": "create" }, "out": "build/ddl", "registry": true, "target": "ddl-databricks" },
+  "importDdl": { "file": "build/deploy.sql", "id": "customer", "out": "customer/customer.model.json" },
   "merge": { "base": ".merge_file_a", "layout": "theirs", "ours": ".merge_file_b", "path": "customer/customer.model.json", "theirs": ".merge_file_c" },
   "schema": { "name": "model" }
 }

@@ -143,6 +143,11 @@ export async function runCli(
     .allowUnknownOption() // target options (from its optionsSchema) pass through to compileInput
     .option('--out <dir>', 'directory to write the artifacts under (default: current directory)')
     .option('--registry [path]', 'resolve cross-model refs via registry.json (walks up when no path is given)');
+  const imp = program.command('import').description('import an existing schema as logical objects (D29)');
+  leaf(imp, 'ddl <file>', 'import Databricks DDL (CREATE TABLE/VIEW, ALTER TABLE ADD CONSTRAINT) into a new or existing model', c.importDdl, (file: string, o: object) => ({ file, ...o }))
+    .option('--into <model>', 'add to this existing model file')
+    .option('--out <file>', 'new model file (default <id>.model.json)')
+    .option('--id <modelId>', "new model's ID (default the first table's schema)");
   leaf(program, 'schema <name>', 'print a published JSON Schema', c.schema, (name: string) => ({ name }));
 
   try {

@@ -214,6 +214,31 @@ describe('P3a ddl-databricks', () => {
     for (const p of r.result.data.artifacts.map((a: { path: string }) => a.path)) expect(read(`build/${p}`)).toBe(ddl(`customer/${p}`));
   });
 
+  // P3a-04 acceptance: compile -> import ddl -> physicalize -> compile yields identical DDL for the example domain.
+  it('round-trips the example domain through stc import ddl', async () => {
+    for (const [id, file] of [['product', PRODUCT], ['customer', CUSTOMER], ['reference', REFERENCE]] as const) {
+      expect((await stc('compile', 'ddl-databricks', file, '--out', `build/${id}`)).exitCode).toBe(0);
+      const before = read(`build/${id}/deploy.sql`);
+      rmSync(join(dir, file));
+      const r = await json('import', 'ddl', `build/${id}/deploy.sql`, '--out', file, '--id', id);
+      expect(r.exitCode).toBe(0);
+      if (id === 'product') expectGolden(import.meta.url, 'import-ddl-product.json', r.stdout);
+      // The holds bridge comes from the registry link (lnk_holds), so the import reports it until physicalize sees the registry.
+      expect(r.result.data.residuals.map((x: { table: string }) => x.table)).toEqual(id === 'customer' ? ['holds'] : []);
+      expect((await stc('physicalize', file)).exitCode).toBe(0);
+      expect((await stc('compile', 'ddl-databricks', file, '--out', `again/${id}`)).exitCode).toBe(0);
+      expect(read(`again/${id}/deploy.sql`)).toBe(before);
+    }
+  });
+
+  it('refuses to overwrite a model without --into, and --into adds only new tables', async () => {
+    write('more.sql', 'CREATE TABLE `main`.`product`.`statement` (`statement_id` STRING NOT NULL, CONSTRAINT `statement_pk` PRIMARY KEY (`statement_id`));');
+    expect((await json('import', 'ddl', 'more.sql', '--out', PRODUCT)).result).toMatchObject({ exitCode: 2, writes: [] });
+    const r = await json('import', 'ddl', 'more.sql', '--into', PRODUCT);
+    expect(r.result).toMatchObject({ exitCode: 0, data: { modelId: 'product', ops: 2, unmapped: [], residuals: [] }, writes: [PRODUCT] });
+    expect(tables(PRODUCT).map((t) => t.name)).toEqual(['account', 'loan', 'statement']);
+  });
+
   it('refuses a cross-model FK without a registry and writes nothing', async () => {
     rmSync(join(dir, 'registry.json'));
     const r = await json('compile', 'ddl-databricks', CUSTOMER, '--out', 'build');

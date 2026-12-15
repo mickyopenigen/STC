@@ -1,0 +1,15 @@
+{
+  "ok": true,
+  "exitCode": 0,
+  "data": {
+    "file": "product/product.model.json",
+    "modelId": "product",
+    "ops": 11,
+    "residuals": [],
+    "unmapped": []
+  },
+  "diagnostics": [],
+  "writes": [
+    "product/product.model.json"
+  ]
+}

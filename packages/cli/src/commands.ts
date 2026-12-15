@@ -24,6 +24,7 @@ import {
   validateCompileInput,
   validateApplyInput,
   validateDiffInput,
+  validateImportDdlInput,
   validateInitInput,
   validateMergeInput,
   validatePhysicalizeInput,
@@ -37,6 +38,7 @@ import {
   type ApplyInput,
   type CompileInput,
   type DiffInput,
+  type ImportDdlInput,
   type InitInput,
   type MergeInput,
   type ModelDoc,
@@ -65,6 +67,7 @@ import {
   type CommandResult,
   type CommandSpec,
 } from './command.js';
+import { parseDatabricksDdl, planImport, verifyImport, type ImportReportItem } from '@stc/generators';
 import { HostError, type Host } from './host.js';
 import { toJson } from './render.js';
 
@@ -514,6 +517,78 @@ export const compile: CommandSpec<CompileInput, CompileData> = {
   renderHuman: (r) => (r.data ? `Compiled ${r.data.artifacts.length} artifact(s) with ${r.data.target} into ${r.data.out}.` : ''),
 };
 
+// ── import ddl ───────────────────────────────────────────────────────────────
+
+interface ImportDdlData {
+  file: string;
+  modelId: string;
+  ops: number;
+  /** Source items the import could not carry. */
+  unmapped: ImportReportItem[];
+  /** How the regenerated DDL still differs from the source; empty means an exact round trip. */
+  residuals: ImportReportItem[];
+}
+
+export const importDdl: CommandSpec<ImportDdlInput, ImportDdlData> = {
+  name: 'import ddl',
+  inputSchema: def('importDdl'),
+  validateInput: validateImportDdlInput,
+  async run(input, ctx) {
+    const { host } = ctx;
+    if (input.into !== undefined && (input.out !== undefined || input.id !== undefined)) return usage('--into adds to an existing model; it takes no --out or --id.');
+    const ir = parseDatabricksDdl(await host.readText(abs(host, input.file)));
+    let file: string;
+    let base: string;
+    let existing: ModelDoc | undefined;
+    let registry: RegistryView | undefined;
+    if (input.into !== undefined) {
+      file = abs(host, input.into);
+      base = await host.readText(file);
+      const loaded = load(base, modelKind);
+      if (!loaded.ok) return fail(loaded.errors.map(inFile(rel(host, file))));
+      existing = loaded.doc;
+      registry = await discoveredView(ctx, file);
+    }
+    const plan = planImport(ir, existing, { modelId: input.id });
+    if (input.into === undefined) {
+      file = abs(host, input.out ?? `${plan.modelId}.model.json`);
+      if (await host.exists(file)) return usage(`${rel(host, file)} already exists; refusing to overwrite it (use --into to add to it).`);
+      const doc: ModelDoc = {
+        $schema: 'https://schemas.stc.invalid/model.schema.v1.json',
+        formatVersion: '1.1',
+        model: { id: plan.modelId, name: plan.modelId },
+        settings: {},
+        imports: [],
+        vvls: [],
+        objects: [],
+        relationships: [],
+        physical: [],
+        diagrams: [],
+      };
+      base = JSON.stringify(doc);
+    }
+    const f = rel(host, file!);
+    // ops -> validate -> apply, then the generated physical layer (D23), then full validation: nothing invalid is written.
+    const applied = applyText('model', base!, plan.ops, { registry });
+    if (!applied.ok) return fail(applied.errors.map(inFile(f)));
+    const phys = physicalizeText(applied.text, { registry });
+    if (!phys.ok) return fail(phys.errors.map(inFile(f)));
+    const invalid = validateText('model', phys.text, { gate: 'validate', registry }).filter((d) => d.severity === 'error');
+    if (invalid.length) return fail(invalid.map(inFile(f)));
+    const residuals = verifyImport(ir, (load(phys.text, modelKind) as { doc: ModelDoc }).doc, registry);
+    await host.writeTextAtomic(file!, phys.text);
+    return finish({ file: f, modelId: plan.modelId, ops: plan.ops.length, unmapped: plan.unmapped, residuals }, [], [f]);
+  },
+  renderHuman: (r) =>
+    r.data
+      ? [
+          `Imported into ${r.data.file} (model ${r.data.modelId}, ${r.data.ops} op(s)).`,
+          ...r.data.unmapped.map((u) => `unmapped ${u.table ? `${u.table}: ` : ''}${u.item}: ${u.message}`),
+          ...r.data.residuals.map((u) => `residual ${u.table ? `${u.table}: ` : ''}${u.item}: ${u.message}`),
+        ].join('\n')
+      : '',
+};
+
 // ── merge ────────────────────────────────────────────────────────────────────
 
 interface MergeData {
@@ -580,4 +655,4 @@ export const schema: CommandSpec<SchemaInput, { name: string; schema: Record<str
   renderHuman: (r) => (r.data ? toJson(r.data.schema).trimEnd() : ''),
 };
 
-export const commands = { init, validate, show, apply, add, physicalize, registryAdd, registryLink, registryList, diff, compile, merge, schema };
+export const commands = { init, validate, show, apply, add, physicalize, registryAdd, registryLink, registryList, diff, compile, importDdl, merge, schema };

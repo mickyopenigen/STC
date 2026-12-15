@@ -38,6 +38,9 @@
       "$ref": "#/$defs/compile"
     },
     {
+      "$ref": "#/$defs/importDdl"
+    },
+    {
       "$ref": "#/$defs/merge"
     },
     {
@@ -484,6 +487,36 @@
       },
       "required": [
         "target",
+        "file"
+      ],
+      "additionalProperties": false
+    },
+    "importDdl": {
+      "title": "ImportDdlInput",
+      "description": "stc import ddl <file.sql> (D29)",
+      "type": "object",
+      "properties": {
+        "file": {
+          "description": "Databricks DDL file.",
+          "type": "string",
+          "minLength": 1
+        },
+        "into": {
+          "description": "Existing model file to add the import to; without it a new model file is created.",
+          "type": "string",
+          "minLength": 1
+        },
+        "out": {
+          "description": "New model file; default <id>.model.json in the current directory. Not with into.",
+          "type": "string",
+          "minLength": 1
+        },
+        "id": {
+          "description": "ID of the new model; default the first table's schema. Not with into.",
+          "$ref": "model.schema.v1.json#/$defs/modelId"
+        }
+      },
+      "required": [
         "file"
       ],
       "additionalProperties": false
