@@ -375,6 +375,22 @@ $ stc compile ddl-databricks customer/customer.model.json --out build --json
       {
         "mediaType": "application/sql",
         "path": "deploy.sql"
+      },
+      {
+        "mediaType": "application/sql",
+        "path": "tables/tbl_address.sql"
+      },
+      {
+        "mediaType": "application/sql",
+        "path": "tables/tbl_customer.sql"
+      },
+      {
+        "mediaType": "application/sql",
+        "path": "tables/tbl_customer_address.sql"
+      },
+      {
+        "mediaType": "application/sql",
+        "path": "tables/tbl_holds.sql"
       }
     ],
     "out": "build",
@@ -382,12 +398,39 @@ $ stc compile ddl-databricks customer/customer.model.json --out build --json
   },
   "diagnostics": [],
   "writes": [
-    "build/deploy.sql"
+    "build/deploy.sql",
+    "build/tables/tbl_address.sql",
+    "build/tables/tbl_customer.sql",
+    "build/tables/tbl_customer_address.sql",
+    "build/tables/tbl_holds.sql"
   ]
 }
 ```
 
-No targets ship yet; `ddl-databricks` is next (P3a).
+#### Target `ddl-databricks` (create mode)
+
+Compiles the model's **physical** layer (never the logical one) to Unity Catalog DDL: one
+`tables/<tableId>.sql` per table plus `deploy.sql`, which runs every `CREATE TABLE` (with its CHECKs) first and
+every foreign key last, so table order and FK cycles do not matter. Output is deterministic. Tables are Delta,
+with `NOT NULL`, comments from object and attribute descriptions, `PARTITIONED BY` / `CLUSTER BY` /
+`TBLPROPERTIES` from the physicalization params, and informational `PRIMARY KEY` / `FOREIGN KEY` constraints.
+
+| Option | Default | Meaning |
+|--------|---------|---------|
+| `--mode create` | `create` | Full DDL. `alter` is not built yet. |
+| `--catalog <c>` | `main` | Unity Catalog catalog. |
+| `--schema <s>` | the model ID | Schema for this model's tables. Tables of other models (cross-model FKs) use their model ID. |
+| `--checks` | off | Adds `CHECK` constraints from attribute VVLs (`IN (...)` over every code) and `min`/`max`. |
+
+A cross-model FK (or, with `--checks`, a cross-model VVL) needs the registry; without one the compile exits 1
+with `REF_CROSS_UNCHECKED`. Each golden DDL file is parsed in CI with sqlglot's Databricks dialect
+(`python tools/check-ddl.py`).
+
+**Running it on Databricks (manual check).** Create the schemas first (`CREATE SCHEMA IF NOT EXISTS
+main.product;` and so on), deploy models that others reference first (for the example: `product`, then
+`customer`), then paste each `deploy.sql` into the Databricks SQL editor attached to a SQL warehouse and run all
+statements. Informational PK/FK constraints need Unity Catalog. Re-running fails on existing tables by design:
+create mode never replaces a table.
 
 ### `stc merge <base> <ours> <theirs> --path <path> [--layout ours|theirs]`
 

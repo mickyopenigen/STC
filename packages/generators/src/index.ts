@@ -1,5 +1,8 @@
 import type { Diagnostic, RegistryView } from '@stc/core';
 import type { ModelDoc } from '@stc/schema';
+import { ddlDatabricks } from './ddl-databricks.js';
+
+export { ddlDatabricks, type DdlDatabricksOptions } from './ddl-databricks.js';
 
 /** One output file of a compile target. */
 export interface Artifact {
@@ -39,5 +42,5 @@ export function createTargetRegistry(targets: readonly CompileTarget[]): TargetR
   return { get: (id) => byId.get(id), list: () => [...sorted] };
 }
 
-/** Targets shipped with STC. `ddl-databricks` lands here next (P3a). */
-export const builtinTargets: readonly CompileTarget[] = [];
+/** Targets shipped with STC. */
+export const builtinTargets: readonly CompileTarget[] = [ddlDatabricks as CompileTarget];
