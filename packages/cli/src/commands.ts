@@ -5,6 +5,7 @@ import {
   checkCanonical,
   diff as diffDocs,
   load,
+  mergeText,
   modelKind,
   ontologyStubKind,
   parseJson,
@@ -24,6 +25,7 @@ import {
   validateApplyInput,
   validateDiffInput,
   validateInitInput,
+  validateMergeInput,
   validatePhysicalizeInput,
   validateRegistryAddInput,
   validateRegistryLinkInput,
@@ -36,6 +38,7 @@ import {
   type CompileInput,
   type DiffInput,
   type InitInput,
+  type MergeInput,
   type ModelDoc,
   type ModelObject,
   type PhysicalizeInput,
@@ -62,7 +65,7 @@ import {
   type CommandResult,
   type CommandSpec,
 } from './command.js';
-import { HostError } from './host.js';
+import { HostError, type Host } from './host.js';
 import { toJson } from './render.js';
 
 const def = (name: string): object => (schemas.commands.$defs as Record<string, object>)[name]!;
@@ -94,10 +97,25 @@ export const init: CommandSpec<InitInput, { file: string; modelId: string }> = {
     const r = applyText('model', JSON.stringify(doc), []);
     if (!r.ok) return fail(r.errors);
     await host.writeTextAtomic(file, r.text);
-    return finish({ file: rel(host, file), modelId: id }, [], [rel(host, file)]);
+    const attrs = await addGitattributes(host, dirname(file));
+    return finish({ file: rel(host, file), modelId: id }, [], [rel(host, file), ...(attrs ? [rel(host, attrs)] : [])]);
   },
   renderHuman: (r) => (r.data ? `Created ${r.data.file} (model ${r.data.modelId}).` : ''),
 };
+
+const GITATTRIBUTES = ['*.model.json merge=stc', '*.ontology.json merge=stc'];
+
+/** Appends the merge-driver lines missing from .gitattributes at the repo root (else `dir`); returns the path if written. */
+async function addGitattributes(host: Host, dir: string): Promise<string | undefined> {
+  const git = await host.findUp('.git', dir);
+  const file = join(git ? dirname(git) : dir, '.gitattributes');
+  const text = (await host.exists(file)) ? await host.readText(file) : '';
+  const lines = text.split(/\r?\n/);
+  const missing = GITATTRIBUTES.filter((l) => !lines.includes(l));
+  if (!missing.length) return undefined;
+  await host.writeTextAtomic(file, `${text}${text && !text.endsWith('\n') ? '\n' : ''}${missing.join('\n')}\n`);
+  return file;
+}
 
 // ── validate ─────────────────────────────────────────────────────────────────
 
@@ -488,6 +506,62 @@ export const compile: CommandSpec<CompileInput, CompileData> = {
   renderHuman: (r) => (r.data ? `Compiled ${r.data.artifacts.length} artifact(s) with ${r.data.target} into ${r.data.out}.` : ''),
 };
 
+// ── merge ────────────────────────────────────────────────────────────────────
+
+interface MergeData {
+  file: string;
+  conflicts: number;
+  /** The conflict report, when there are conflicts. */
+  report?: string;
+  /** Other registered models the merge leaves with a stale physical layer (D44); reported, not rewritten. */
+  stale: string[];
+}
+
+export const merge: CommandSpec<MergeInput, MergeData> = {
+  name: 'merge',
+  inputSchema: def('merge'),
+  validateInput: validateMergeInput,
+  async run(input, { host }) {
+    // %A is a temp file: the kind, the registry and the report all come from the real path (Risk 8).
+    const path = abs(host, input.path);
+    const kind = kindOf(path);
+    if (kind === 'registry') return usage('stc merge merges model and ontology files.');
+    const ours = abs(host, input.ours);
+    const [base, oursText, theirs] = await Promise.all([input.base, input.ours, input.theirs].map((p) => host.readText(abs(host, p))));
+    const regPath = kind === 'model' ? await host.findUp('registry.json', dirname(path)) : undefined;
+    const reg = regPath ? await loadRegistry(host, regPath) : undefined;
+    if (reg && !reg.ok) return fail(reg.errors);
+    const r = mergeText(kind, base!, oursText!, theirs!, { layout: input.layout, registry: reg?.reg.view });
+    const file = rel(host, path);
+    if (!r.ok) return fail(r.errors.map(inFile(file)));
+    const writes: string[] = [];
+    if (r.text !== oursText) {
+      await host.writeTextAtomic(ours, r.text);
+      writes.push(rel(host, ours));
+    }
+    const report = r.conflicts.length ? `${path}.stc-conflicts.json` : undefined;
+    if (report) {
+      await host.writeTextAtomic(report, toJson({ file, conflicts: r.conflicts }));
+      writes.push(rel(host, report));
+    }
+    const stale = r.stale.map((id) => rel(host, resolve(dirname(regPath!), reg!.reg.doc.models.find((m) => m.id === id)!.path)));
+    const diagnostics: CliDiagnostic[] = [
+      ...r.conflicts.map(({ code, severity, path, objectId, message }) => ({ code, severity, path, objectId, message, file })),
+      ...stale.map((f): CliDiagnostic => ({
+        code: 'PHYSICAL_DRIFT',
+        severity: 'warning',
+        path: '/physical',
+        objectId: null,
+        message: `The merge of ${file} leaves this physical layer stale (D44); run stc physicalize --registry.`,
+        file: f,
+      })),
+    ];
+    return finish(defined({ file, conflicts: r.conflicts.length, report: report && rel(host, report), stale }), diagnostics, writes);
+  },
+  renderHuman: (r) =>
+    r.data ? (r.data.conflicts ? `${r.data.file}: ${r.data.conflicts} conflict(s); see ${r.data.report}.` : `${r.data.file}: merged.`) : '',
+};
+
 // ── schema ───────────────────────────────────────────────────────────────────
 
 export const schema: CommandSpec<SchemaInput, { name: string; schema: Record<string, unknown> }> = {
@@ -498,4 +572,4 @@ export const schema: CommandSpec<SchemaInput, { name: string; schema: Record<str
   renderHuman: (r) => (r.data ? toJson(r.data.schema).trimEnd() : ''),
 };
 
-export const commands = { init, validate, show, apply, add, physicalize, registryAdd, registryLink, registryList, diff, compile, schema };
+export const commands = { init, validate, show, apply, add, physicalize, registryAdd, registryLink, registryList, diff, compile, merge, schema };

@@ -1,9 +1,9 @@
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import type { ModelDoc } from '@stc/schema';
 import { describe, expect, it } from 'vitest';
-import { CODES, applyOps, createRegistryView, load, modelKind, registryKind, validateText, type Diagnostic, type RegistryView } from '../src/index.js';
+import { CODES, applyOps, createRegistryView, load, mergeText, modelKind, registryKind, validateText, type Diagnostic, type RegistryView } from '../src/index.js';
 
-// One failing fixture per catalogue code: fixtures/errors/<CODE>/{input.json, expected.json}. A registry-kind input
+// One failing fixture per catalogue code: fixtures/errors/<CODE>/{input.json, expected.json} (+ base.json, theirs.json for merge). A registry-kind input
 // is detected by its $schema; a model input gets a registry when the fixture has registry.json. Registry model
 // paths resolve against the fixture directory, and only files that exist are loaded.
 const dir = new URL('./fixtures/errors/', import.meta.url);
@@ -26,6 +26,12 @@ function viewFrom(text: string, at: URL): RegistryView {
 function diagnose(at: URL): Diagnostic[] {
   const input = readFileSync(new URL('input.json', at), 'utf8');
   const ops = new URL('ops.json', at);
+  const base = new URL('base.json', at);
+  if (existsSync(base)) {
+    // Merge codes: input.json is ours, merged against base.json and theirs.json.
+    const r = mergeText('model', readFileSync(base, 'utf8'), input, readFileSync(new URL('theirs.json', at), 'utf8'));
+    return r.ok ? r.conflicts : r.errors;
+  }
   if (existsSync(ops)) {
     const r = load(input, modelKind);
     if (!r.ok) return r.errors;

@@ -1,0 +1,24 @@
+{
+  "ok": false,
+  "exitCode": 1,
+  "data": {
+    "conflicts": 1,
+    "file": "customer/customer.model.json",
+    "report": "customer/customer.model.json.stc-conflicts.json",
+    "stale": []
+  },
+  "diagnostics": [
+    {
+      "code": "MERGE_CONFLICT",
+      "file": "customer/customer.model.json",
+      "message": "both sides changed it differently",
+      "objectId": "att_preferred_currency",
+      "path": "/objects/0/attributes/1/name",
+      "severity": "error"
+    }
+  ],
+  "writes": [
+    ".merge_ours",
+    "customer/customer.model.json.stc-conflicts.json"
+  ]
+}

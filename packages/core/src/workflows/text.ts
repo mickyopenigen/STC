@@ -1,10 +1,13 @@
-import { validateModelOps, validateRegistryOps, type SchemaError } from '@stc/schema';
+import { validateModelOps, validateRegistryOps, type ModelDoc, type SchemaError } from '@stc/schema';
 import { applyOps, load, schemaDiagnostics } from '../doc/engine.js';
 import type { DocumentKind, OpContext } from '../doc/kind.js';
 import { serialize } from '../json/serialize.js';
 import { modelKind } from '../model/kind.js';
-import { hasLinkContent, physicalize, unchecked } from '../physicalize/engine.js';
+import { mergeDocs, type MergeConflict, type MergeOptions } from '../diff/merge.js';
+import { ontologyStubKind } from '../ontology/kind.js';
+import { checkPhysical, hasLinkContent, physicalize, unchecked } from '../physicalize/engine.js';
 import { registryKind } from '../registry/kind.js';
+import { createRegistryView, type RegistryView } from '../registry/view.js';
 import { fromPointer, type Diagnostic } from '../validate/codes.js';
 
 export type ApplyTextResult =
@@ -58,4 +61,53 @@ export function physicalizeText(text: string, ctx: OpContext = {}): PhysicalizeT
   if (errors.length) return { ok: false, errors };
   const out = serialize({ ...doc, physical: r.physical }, modelKind);
   return { ok: true, text: out, changed: out !== text };
+}
+
+export type MergeTextResult =
+  | { ok: true; text: string; conflicts: MergeConflict[]; stale: string[] }
+  | { ok: false; errors: Diagnostic[] };
+
+/**
+ * 3-way merge of model or ontology text (ARCHITECTURE flow F); `base` '' means no common ancestor. A model's
+ * physical section is not merged but regenerated from the merged logical layer (ctx.registry for owned links),
+ * and `stale` lists the other registered models whose physical layer the merge leaves stale (D44). Conflicts
+ * resolve to ours, so `text` is valid; a merge result that breaks a rule (e.g. theirs added a relationship to an
+ * object ours removed) is { ok: false }.
+ */
+export function mergeText(
+  kind: 'model' | 'ontology',
+  base: string,
+  ours: string,
+  theirs: string,
+  opts: MergeOptions & OpContext = {},
+): MergeTextResult {
+  const docKind = (kind === 'model' ? modelKind : ontologyStubKind) as DocumentKind<unknown, never>;
+  const [b, o, t] = [base, ours, theirs].map((text, i) => (i === 0 && text.trim() === '' ? undefined : load(text, docKind)));
+  if (!o?.ok || !t?.ok || (b && !b.ok)) return { ok: false, errors: [b, o, t].flatMap((r) => (r && !r.ok ? r.errors : [])) };
+  if (kind === 'ontology') {
+    const m = mergeDocs(docKind, b?.doc, o.doc, t.doc, opts);
+    const text = serialize(m.doc, docKind);
+    const valid = load(text, docKind);
+    return valid.ok ? { ok: true, text, conflicts: m.conflicts, stale: [] } : valid;
+  }
+  const strip = (d: unknown): ModelDoc => ({ ...(d as ModelDoc), physical: [] });
+  const m = mergeDocs(modelKind, b && strip(b.doc), strip(o.doc), strip(t.doc), opts);
+  // Ours' physical goes back in only so physicalizeText still refuses link tables without a registry.
+  const r = physicalizeText(serialize({ ...m.doc, physical: (o.doc as ModelDoc).physical }, modelKind), opts);
+  if (!r.ok) return r;
+  const merged = (load(r.text, modelKind) as { doc: ModelDoc }).doc;
+  return { ok: true, text: r.text, conflicts: m.conflicts, stale: opts.registry ? staleAfter(merged, opts.registry) : [] };
+}
+
+/** Other registered models with PHYSICAL_DRIFT once `merged` replaces its registered copy. */
+function staleAfter(merged: ModelDoc, registry: RegistryView): string[] {
+  const models = new Map<string, ModelDoc>();
+  for (const id of registry.modelIds()) {
+    const doc = id === merged.model.id ? merged : registry.model(id);
+    if (doc) models.set(id, doc);
+  }
+  const view = createRegistryView(registry.doc, models);
+  return [...models]
+    .filter(([id, doc]) => id !== merged.model.id && checkPhysical(doc, { registry: view }, modelKind).some((d) => d.code === 'PHYSICAL_DRIFT'))
+    .map(([id]) => id);
 }
