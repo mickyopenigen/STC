@@ -1,9 +1,13 @@
-import { parseRef, type Diagnostic } from '@stc/core';
-import type { Attribute, PhysicalObject, Vvl } from '@stc/schema';
+import { diag, diff, modelKind, parseRef, type Diagnostic, type RegistryView } from '@stc/core';
+import type { Attribute, ModelDoc, PhysicalObject, Vvl } from '@stc/schema';
 import type { Artifact, CompileTarget } from './index.js';
 
 export interface DdlDatabricksOptions {
-  mode?: 'create';
+  mode?: 'create' | 'alter';
+  /** alter: the deployed version of this model; the CLI loads `--from <git-ref|file>` into it. */
+  from?: ModelDoc;
+  /** alter: emit drops, non-widening type changes and re-partitioning instead of refusing them. */
+  allowDestructive?: boolean;
   /** Unity Catalog catalog; default `main`. */
   catalog?: string;
   /** Schema for this model's tables; default the model ID. Other models' tables use their model ID. */
@@ -20,7 +24,10 @@ const q = (name: string): string => '`' + name.replace(/`/g, '``') + '`';
 const lit = (s: string): string => "'" + s.replace(/\\/g, '\\\\').replace(/'/g, "\\'").replace(/\n/g, '\\n').replace(/\r/g, '\\r') + "'";
 const value = (v: number | string): string => (typeof v === 'number' ? String(v) : lit(v));
 
-/** Physical-layer Databricks DDL (create mode): one file per table plus an ordered deploy.sql. */
+/**
+ * Physical-layer Databricks DDL. create: one file per table plus an ordered deploy.sql. alter: one alter.sql taking
+ * the `from` version to this one, refusing destructive changes unless `allowDestructive`.
+ */
 export const ddlDatabricks: CompileTarget<DdlDatabricksOptions> = {
   id: 'ddl-databricks',
   kind: 'ddl',
@@ -28,105 +35,249 @@ export const ddlDatabricks: CompileTarget<DdlDatabricksOptions> = {
   optionsSchema: {
     type: 'object',
     properties: {
-      mode: { enum: ['create'], default: 'create' },
+      mode: { enum: ['create', 'alter'], default: 'create' },
+      from: { type: 'string', minLength: 1, description: 'alter: git ref or model file of the deployed version.' },
+      allowDestructive: { type: 'boolean', default: false },
       catalog: { type: 'string', minLength: 1, default: 'main' },
       schema: { type: 'string', minLength: 1 },
       checks: { type: 'boolean', default: false },
     },
     additionalProperties: false,
+    if: { properties: { mode: { const: 'alter' } }, required: ['mode'] },
+    then: { required: ['from'] },
   },
 
   check(model, registry, options) {
-    if (registry) return [];
-    // Without a registry, cross-model table and VVL names cannot be resolved; refuse rather than guess.
-    const diags: Diagnostic[] = [];
-    const refuse = (path: string, objectId: string, ref: string): void => {
-      diags.push({ code: 'REF_CROSS_UNCHECKED', severity: 'error', path, objectId, message: `${ref} needs the registry to compile; pass --registry.` });
-    };
-    model.physical.forEach((t, i) =>
-      (t.foreignKeys ?? []).forEach((fk, j) => {
-        if (parseRef(fk.references.table).modelId) refuse(`/physical/${i}/foreignKeys/${j}/references/table`, t.id, fk.references.table);
-      }),
-    );
-    if (options.checks)
-      model.objects.forEach((o, i) =>
-        o.attributes.forEach((a, j) => {
-          if (a.vvlRef && parseRef(a.vvlRef).modelId) refuse(`/objects/${i}/attributes/${j}/vvlRef`, a.id, a.vvlRef);
-        }),
-      );
-    return diags;
+    const diags = registry ? [] : [...unresolvable(model, options), ...(options.from ? unresolvable(options.from, options) : [])];
+    if (diags.length || options.mode !== 'alter' || !options.from || options.allowDestructive) return diags;
+    return alter(options.from, model, registry, options).refusals;
   },
 
   compile(model, registry, options) {
-    const catalog = options.catalog ?? 'main';
-    const local = [...model.objects, ...model.relationships, ...model.vvls, ...model.physical, ...model.objects.flatMap((o) => o.attributes)];
-    const resolve = (ref: string): unknown => {
-      const { modelId, id } = parseRef(ref);
-      // Registry links (lnk_) live in the registry; without one a bridge table just has no comment.
-      if (!modelId && !id.startsWith('lnk_')) return local.find((x) => x.id === id);
-      const r = registry?.resolve(ref, model.model.id);
-      if (r?.ok) return r.entity;
-      if (modelId) throw new Error(`ddl-databricks: cannot resolve ${ref}; check() should have refused.`);
-      return undefined;
-    };
-    const tableName = (ref: string): string => {
-      const m = parseRef(ref).modelId;
-      return [catalog, m && m !== model.model.id ? m : (options.schema ?? model.model.id), (resolve(ref) as PhysicalObject).name].map(q).join('.');
-    };
-    const description = (ref: string | undefined): string | undefined => (ref ? (resolve(ref) as { description?: string } | undefined)?.description : undefined);
-
-    const tables = model.physical.map((t) => {
-      const full = tableName(t.id);
-      const col = (id: string): string => q(t.columns.find((c) => c.id === id)!.name);
-      const cols = (ids: readonly string[]): string => ids.map(col).join(', ');
-      const lines = t.columns.map((c) => {
-        const comment = description(c.realizes);
-        return `  ${q(c.name)} ${c.physicalType}${c.nullable ? '' : ' NOT NULL'}${comment ? ` COMMENT ${lit(comment)}` : ''}`;
-      });
-      if (t.primaryKey?.length) lines.push(`  CONSTRAINT ${q(`${t.name}_pk`)} PRIMARY KEY (${cols(t.primaryKey)})`);
-      const tableComment = description(t.realizes[0]);
-      const create = [
-        `CREATE TABLE ${full} (`,
-        lines.join(',\n'),
-        ')',
-        'USING DELTA',
-        ...(t.partitionBy?.length ? [`PARTITIONED BY (${cols(t.partitionBy)})`] : []),
-        ...(t.clusterBy?.length ? [`CLUSTER BY (${cols(t.clusterBy)})`] : []),
-        ...(tableComment ? [`COMMENT ${lit(tableComment)}`] : []),
-        ...(t.tableProperties?.length ? [`TBLPROPERTIES (${t.tableProperties.map((p) => `${lit(p.key)} = ${lit(p.value)}`).join(', ')})`] : []),
-      ].join('\n') + ';';
-
-      const checks: string[] = [];
-      if (options.checks)
-        for (const c of t.columns) {
-          const a = c.realizes ? (resolve(c.realizes) as Attribute | undefined) : undefined;
-          if (!a) continue;
-          const conds: string[] = [];
-          if (a.vvlRef) conds.push(`${q(c.name)} IN (${(resolve(a.vvlRef) as Vvl).values.map((v) => lit(v.code)).join(', ')})`);
-          if (a.min !== undefined) conds.push(`${q(c.name)} >= ${value(a.min)}`);
-          if (a.max !== undefined) conds.push(`${q(c.name)} <= ${value(a.max)}`);
-          if (conds.length) checks.push(`ALTER TABLE ${full} ADD CONSTRAINT ${q(`${t.name}_${c.name}_ck`)} CHECK (${conds.join(' AND ')});`);
-        }
-
-      const fks = (t.foreignKeys ?? []).map((fk) => {
-        const target = resolve(fk.references.table) as PhysicalObject;
-        const refCols = fk.references.columns.map((r) => q(target.columns.find((c) => c.id === parseRef(r).id)!.name)).join(', ');
-        const name = `${t.name}_${fk.columns.map((id) => t.columns.find((c) => c.id === id)!.name).join('_')}_fk`;
-        return `ALTER TABLE ${full} ADD CONSTRAINT ${q(name)} FOREIGN KEY (${cols(fk.columns)}) REFERENCES ${tableName(fk.references.table)} (${refCols});`;
-      });
-      return { t, create: [create, ...checks], fks };
-    });
-
-    const header = (what: string): string => `-- Generated by STC ddl-databricks ${VERSION} from model '${model.model.id}'${what}. Do not edit; change the model and recompile.\n`;
-    const sql = (path: string, what: string, statements: string[]): Artifact => ({
-      path,
-      mediaType: 'application/sql',
-      content: header(what) + statements.map((s) => `\n${s}\n`).join(''),
-    });
+    if (options.mode === 'alter') {
+      if (!options.from) throw new Error('ddl-databricks: alter mode needs options.from.');
+      return [sql(model, 'alter.sql', ', alter mode', alter(options.from, model, registry, options).statements)];
+    }
+    const tables = render(model, registry, options);
+    const fks = (x: Table): string[] => x.fks.map((c) => addCon(x.full, c));
     // FKs last in deploy.sql so every referenced table already exists, whatever the order or cycles.
     return [
-      sql('deploy.sql', '', [...tables.flatMap((x) => x.create), ...tables.flatMap((x) => x.fks)]),
-      ...tables.map((x) => sql(`tables/${x.t.id}.sql`, `, table ${x.t.id}`, [...x.create, ...x.fks])),
+      sql(model, 'deploy.sql', '', [...tables.flatMap(createOf), ...tables.flatMap(fks)]),
+      ...tables.map((x) => sql(model, `tables/${x.t.id}.sql`, `, table ${x.t.id}`, [...createOf(x), ...fks(x)])),
     ];
   },
 };
+
+/** Cross-model table and VVL names cannot be resolved without a registry; refuse rather than guess. */
+function unresolvable(model: ModelDoc, options: DdlDatabricksOptions): Diagnostic[] {
+  const diags: Diagnostic[] = [];
+  const refuse = (path: string, objectId: string, ref: string): void => {
+    diags.push({ code: 'REF_CROSS_UNCHECKED', severity: 'error', path, objectId, message: `${ref} needs the registry to compile; pass --registry.` });
+  };
+  model.physical.forEach((t, i) =>
+    (t.foreignKeys ?? []).forEach((fk, j) => {
+      if (parseRef(fk.references.table).modelId) refuse(`/physical/${i}/foreignKeys/${j}/references/table`, t.id, fk.references.table);
+    }),
+  );
+  if (options.checks)
+    model.objects.forEach((o, i) =>
+      o.attributes.forEach((a, j) => {
+        if (a.vvlRef && parseRef(a.vvlRef).modelId) refuse(`/objects/${i}/attributes/${j}/vvlRef`, a.id, a.vvlRef);
+      }),
+    );
+  return diags;
+}
+
+interface Con {
+  name: string;
+  body: string;
+}
+/** One physical table, rendered: everything create and alter mode emit for it. */
+interface Table {
+  t: PhysicalObject;
+  full: string;
+  comment: string | undefined;
+  /** Column definitions and comments, by column ID. */
+  defs: Map<string, string>;
+  comments: Map<string, string | undefined>;
+  pk: Con | undefined;
+  checks: Con[];
+  fks: Con[];
+}
+
+function render(model: ModelDoc, registry: RegistryView | undefined, options: DdlDatabricksOptions): Table[] {
+  const catalog = options.catalog ?? 'main';
+  const local = [...model.objects, ...model.relationships, ...model.vvls, ...model.physical, ...model.objects.flatMap((o) => o.attributes)];
+  const resolve = (ref: string): unknown => {
+    const { modelId, id } = parseRef(ref);
+    // Registry links (lnk_) live in the registry; without one a bridge table just has no comment.
+    if (!modelId && !id.startsWith('lnk_')) return local.find((x) => x.id === id);
+    const r = registry?.resolve(ref, model.model.id);
+    if (r?.ok) return r.entity;
+    if (modelId) throw new Error(`ddl-databricks: cannot resolve ${ref}; check() should have refused.`);
+    return undefined;
+  };
+  const tableName = (ref: string): string => {
+    const m = parseRef(ref).modelId;
+    return [catalog, m && m !== model.model.id ? m : (options.schema ?? model.model.id), (resolve(ref) as PhysicalObject).name].map(q).join('.');
+  };
+  const description = (ref: string | undefined): string | undefined => (ref ? (resolve(ref) as { description?: string } | undefined)?.description : undefined);
+
+  return model.physical.map((t) => {
+    const comments = new Map(t.columns.map((c) => [c.id, description(c.realizes)]));
+    const defs = new Map(
+      t.columns.map((c) => {
+        const comment = comments.get(c.id);
+        return [c.id, `${q(c.name)} ${c.physicalType}${c.nullable ? '' : ' NOT NULL'}${comment ? ` COMMENT ${lit(comment)}` : ''}`];
+      }),
+    );
+    const checks: Con[] = [];
+    if (options.checks)
+      for (const c of t.columns) {
+        const a = c.realizes ? (resolve(c.realizes) as Attribute | undefined) : undefined;
+        if (!a) continue;
+        const conds: string[] = [];
+        if (a.vvlRef) conds.push(`${q(c.name)} IN (${(resolve(a.vvlRef) as Vvl).values.map((v) => lit(v.code)).join(', ')})`);
+        if (a.min !== undefined) conds.push(`${q(c.name)} >= ${value(a.min)}`);
+        if (a.max !== undefined) conds.push(`${q(c.name)} <= ${value(a.max)}`);
+        if (conds.length) checks.push({ name: `${t.name}_${c.name}_ck`, body: `CHECK (${conds.join(' AND ')})` });
+      }
+    const fks = (t.foreignKeys ?? []).map((fk) => {
+      const target = resolve(fk.references.table) as PhysicalObject;
+      const refCols = fk.references.columns.map((r) => q(target.columns.find((c) => c.id === parseRef(r).id)!.name)).join(', ');
+      const name = `${t.name}_${fk.columns.map((id) => t.columns.find((c) => c.id === id)!.name).join('_')}_fk`;
+      return { name, body: `FOREIGN KEY (${cols(t, fk.columns)}) REFERENCES ${tableName(fk.references.table)} (${refCols})` };
+    });
+    const pk = t.primaryKey?.length ? { name: `${t.name}_pk`, body: `PRIMARY KEY (${cols(t, t.primaryKey)})` } : undefined;
+    return { t, full: tableName(t.id), comment: description(t.realizes[0]), defs, comments, pk, checks, fks };
+  });
+}
+
+const cols = (t: PhysicalObject, ids: readonly string[]): string => ids.map((id) => q(t.columns.find((c) => c.id === id)!.name)).join(', ');
+const addCon = (full: string, c: Con): string => `ALTER TABLE ${full} ADD CONSTRAINT ${q(c.name)} ${c.body};`;
+
+/** CREATE TABLE plus its CHECKs; FKs are separate so they can run after every table exists. */
+function createOf(x: Table): string[] {
+  const { t } = x;
+  const lines = t.columns.map((c) => `  ${x.defs.get(c.id)}`);
+  if (x.pk) lines.push(`  CONSTRAINT ${q(x.pk.name)} ${x.pk.body}`);
+  const create =
+    [
+      `CREATE TABLE ${x.full} (`,
+      lines.join(',\n'),
+      ')',
+      'USING DELTA',
+      ...(t.partitionBy?.length ? [`PARTITIONED BY (${cols(t, t.partitionBy)})`] : []),
+      ...(t.clusterBy?.length ? [`CLUSTER BY (${cols(t, t.clusterBy)})`] : []),
+      ...(x.comment ? [`COMMENT ${lit(x.comment)}`] : []),
+      ...(t.tableProperties?.length ? [`TBLPROPERTIES (${t.tableProperties.map((p) => `${lit(p.key)} = ${lit(p.value)}`).join(', ')})`] : []),
+    ].join('\n') + ';';
+  return [create, ...x.checks.map((c) => addCon(x.full, c))];
+}
+
+function sql(model: ModelDoc, path: string, what: string, statements: string[]): Artifact {
+  const header = `-- Generated by STC ddl-databricks ${VERSION} from model '${model.model.id}'${what}. Do not edit; change the model and recompile.\n`;
+  return { path, mediaType: 'application/sql', content: header + statements.map((s) => `\n${s}\n`).join('') };
+}
+
+const INTS = ['TINYINT', 'SMALLINT', 'INT', 'BIGINT'];
+const DECIMAL = /^DECIMAL\((\d+),(\d+)\)$/;
+/** Delta type widening (ALTER COLUMN TYPE keeps the data); any other type change narrows or is incompatible. */
+function widens(from: string, to: string): boolean {
+  const [a, b] = [from.replace(/\s/g, '').toUpperCase(), to.replace(/\s/g, '').toUpperCase()];
+  if (INTS.includes(a) && INTS.includes(b)) return INTS.indexOf(b) > INTS.indexOf(a);
+  if ((a === 'FLOAT' && b === 'DOUBLE') || (a === 'DATE' && b === 'TIMESTAMP_NTZ')) return true;
+  const [da, db] = [DECIMAL.exec(a), DECIMAL.exec(b)];
+  // Scale and integer digits may each only grow.
+  return !!da && !!db && a !== b && Number(db[2]) >= Number(da[2]) && Number(db[1]) - Number(db[2]) >= Number(da[1]) - Number(da[2]);
+}
+
+/**
+ * ALTER statements taking the deployed `from` version to `model`, driven by core's semantic diff of the physical
+ * section. Comments and constraints derive from the logical layer too, so they are compared as rendered. Order:
+ * renames, dropped constraints (FKs first), dropped tables, column and table changes, new tables, new constraints
+ * (FKs last).
+ */
+function alter(from: ModelDoc, model: ModelDoc, registry: RegistryView | undefined, options: DdlDatabricksOptions): { statements: string[]; refusals: Diagnostic[] } {
+  const before = new Map(render(from, registry, options).map((x) => [x.t.id, x]));
+  const tables = render(model, registry, options);
+  const after = new Map(tables.map((x) => [x.t.id, x]));
+  const changes = diff(from, model, modelKind).filter((c) => c.section === 'physical');
+  // Delta cannot re-partition in place.
+  const recreate = new Set(changes.filter((c) => c.entity === 'physicalObject' && c.fields?.some((f) => f.path === '/partitionBy')).map((c) => c.id));
+  const surviving = (id: string): boolean => before.has(id) && after.has(id) && !recreate.has(id);
+  const column = (x: Table, id: string): PhysicalObject['columns'][number] => x.t.columns.find((c) => c.id === id)!;
+
+  const refusals: Diagnostic[] = [];
+  const refuse = (objectId: string, message: string): void => {
+    refusals.push(diag('DDL_DESTRUCTIVE_CHANGE', '/physical', objectId, `${message} Pass --allow-destructive to emit it.`));
+  };
+  const renames: string[] = [], dropFks: string[] = [], dropCons: string[] = [], drops: string[] = [];
+  const alters: string[] = [], creates: string[] = [], addCons: string[] = [], addFks: string[] = [];
+  const constraints = (xs: Con[], ys: Con[], full: string, drop: string[], add: string[]): void => {
+    const key = (c: Con): string => `${c.name}\u0000${c.body}`;
+    const [ka, kb] = [new Set(xs.map(key)), new Set(ys.map(key))];
+    for (const x of xs) if (!kb.has(key(x))) drop.push(`ALTER TABLE ${full} DROP CONSTRAINT ${q(x.name)};`);
+    for (const y of ys) if (!ka.has(key(y))) add.push(addCon(full, y));
+  };
+
+  for (const c of changes) {
+    if (c.entity === 'physicalObject') {
+      const [a, b] = [before.get(c.id), after.get(c.id)];
+      if (a && !surviving(c.id)) {
+        refuse(c.id, recreate.has(c.id) ? `Table ${a.full} changes its partitioning, so it would be dropped and recreated.` : `Table ${a.full} would be dropped.`);
+        drops.push(`DROP TABLE ${a.full};`);
+      }
+      if (b && !surviving(c.id)) {
+        creates.push(...createOf(b));
+        addFks.push(...b.fks.map((f) => addCon(b.full, f)));
+      }
+      if (!a || !b || !surviving(c.id) || c.kind !== 'changed') continue;
+      for (const f of c.fields ?? []) {
+        if (f.path === '/name') renames.push(`ALTER TABLE ${a.full} RENAME TO ${b.full};`);
+        else if (f.path === '/clusterBy') alters.push(`ALTER TABLE ${b.full} CLUSTER BY ${b.t.clusterBy?.length ? `(${cols(b.t, b.t.clusterBy)})` : 'NONE'};`);
+        else if (f.path === '/tableProperties') {
+          const kv = (x: Table): Map<string, string> => new Map((x.t.tableProperties ?? []).map((p) => [p.key, p.value]));
+          const [pa, pb] = [kv(a), kv(b)];
+          const unset = [...pa.keys()].filter((k) => !pb.has(k));
+          const set = [...pb].filter(([k, v]) => pa.get(k) !== v);
+          // Valid Databricks SQL that sqlglot 30.40 cannot parse, so no golden covers it.
+          if (unset.length) alters.push(`ALTER TABLE ${b.full} UNSET TBLPROPERTIES (${unset.map(lit).join(', ')});`);
+          if (set.length) alters.push(`ALTER TABLE ${b.full} SET TBLPROPERTIES (${set.map(([k, v]) => `${lit(k)} = ${lit(v)}`).join(', ')});`);
+        }
+      }
+    } else if (c.entity === 'physicalColumn') {
+      // A column that moved between tables is dropped from the old one and added to the new one.
+      const oldParent = c.kind === 'moved' ? String(c.fields![0]!.before) : c.parentId!;
+      const [a, b] = [before.get(oldParent), after.get(c.parentId!)];
+      if ((c.kind === 'removed' || c.kind === 'moved') && surviving(oldParent)) {
+        const name = column(a!, c.id).name;
+        refuse(c.id, `Column ${name} of ${a!.full} would be dropped.`);
+        alters.push(`ALTER TABLE ${after.get(oldParent)!.full} DROP COLUMN ${q(name)};`);
+      }
+      if (!b || !surviving(c.parentId!)) continue;
+      if (c.kind === 'added' || c.kind === 'moved') alters.push(`ALTER TABLE ${b.full} ADD COLUMN ${b.defs.get(c.id)};`);
+      if (c.kind !== 'changed') continue;
+      const [x, y] = [column(a!, c.id), column(b, c.id)];
+      if (x.name !== y.name) renames.push(`ALTER TABLE ${b.full} RENAME COLUMN ${q(x.name)} TO ${q(y.name)};`);
+      if (x.physicalType !== y.physicalType && !widens(x.physicalType, y.physicalType)) {
+        refuse(c.id, `Column ${y.name} of ${b.full} changes type ${x.physicalType} -> ${y.physicalType}, which is not a widening, so it would be dropped and re-added.`);
+        alters.push(`ALTER TABLE ${b.full} DROP COLUMN ${q(y.name)};`, `ALTER TABLE ${b.full} ADD COLUMN ${b.defs.get(c.id)};`);
+        continue;
+      }
+      if (x.physicalType !== y.physicalType) alters.push(`ALTER TABLE ${b.full} ALTER COLUMN ${q(y.name)} TYPE ${y.physicalType};`);
+      if (x.nullable !== y.nullable) alters.push(`ALTER TABLE ${b.full} ALTER COLUMN ${q(y.name)} ${y.nullable ? 'DROP' : 'SET'} NOT NULL;`);
+    }
+  }
+
+  for (const b of tables) {
+    const a = before.get(b.t.id);
+    if (!a || !surviving(b.t.id)) continue;
+    if (a.comment !== b.comment) alters.push(`COMMENT ON TABLE ${b.full} IS ${lit(b.comment ?? '')};`);
+    for (const c of b.t.columns)
+      if (a.comments.has(c.id) && a.comments.get(c.id) !== b.comments.get(c.id)) alters.push(`ALTER TABLE ${b.full} ALTER COLUMN ${q(c.name)} COMMENT ${lit(b.comments.get(c.id) ?? '')};`);
+    constraints(a.fks, b.fks, b.full, dropFks, addFks);
+    constraints([...(a.pk ? [a.pk] : []), ...a.checks], [...(b.pk ? [b.pk] : []), ...b.checks], b.full, dropCons, addCons);
+  }
+  return { statements: [...renames, ...dropFks, ...dropCons, ...drops, ...alters, ...creates, ...addCons, ...addFks], refusals };
+}

@@ -19,7 +19,10 @@ export interface CompileTarget<Opt = unknown> {
   id: string;
   kind: 'ddl' | 'semantic' | 'dq' | 'policy' | 'contract' | 'pipeline';
   version: string;
-  /** JSON Schema (draft 2020-12) for `options`; the command layer validates against it before `check`/`compile`. */
+  /**
+   * JSON Schema (draft 2020-12) for `options`; the command layer validates against it before `check`/`compile`.
+   * A string option `from` (a model file or Git ref) is then replaced by that model, loaded by the host.
+   */
   optionsSchema: object;
   /** Refusals before compiling; any error-severity diagnostic stops the compile. */
   check?(model: ModelDoc, registry: RegistryView | undefined, options: Opt): Diagnostic[];

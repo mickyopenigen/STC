@@ -49,7 +49,8 @@ describe('error-code catalogue', () => {
     expect(readdirSync(dir).sort()).toEqual([...codes].sort());
   });
 
-  it.each(codes)('%s fixture produces exactly that code', (code) => {
+  // Compile-target codes (fixture has from.json) need the target, so packages/generators/test runs those fixtures.
+  it.each(codes.filter((c) => !existsSync(new URL(`${c}/from.json`, dir))))('%s fixture produces exactly that code', (code) => {
     const at = new URL(`${code}/`, dir);
     expect(existsSync(new URL('input.json', at))).toBe(true);
     const got = diagnose(at);

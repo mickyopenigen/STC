@@ -113,6 +113,12 @@ export const CODES = {
     gates: ['apply'],
     description: 'An op names a generated physical element (tbl_/col_); edit the logical model and re-run physicalize (D23).',
   },
+  DDL_DESTRUCTIVE_CHANGE: {
+    severity: 'error',
+    gates: ['check'],
+    description:
+      'An alter-mode DDL compile would drop a table or column, change a column type other than by widening, or re-partition a table; refused unless allowDestructive.',
+  },
 } as const satisfies Record<string, CodeInfo>;
 
 export type ErrorCode = keyof typeof CODES;
