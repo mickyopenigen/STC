@@ -1,0 +1,18 @@
+{
+  "ok": true,
+  "exitCode": 0,
+  "data": {
+    "artifacts": [
+      {
+        "mediaType": "text/plain",
+        "path": "out/objects.txt"
+      }
+    ],
+    "out": "build",
+    "target": "test-echo"
+  },
+  "diagnostics": [],
+  "writes": [
+    "build/out/objects.txt"
+  ]
+}

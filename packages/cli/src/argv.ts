@@ -1,4 +1,5 @@
 import { Command, CommanderError } from 'commander';
+import { builtinTargets, createTargetRegistry, type TargetRegistry } from '@stc/generators';
 import { execute, usage, type CommandResult, type CommandSpec } from './command.js';
 import * as c from './commands.js';
 import { createNodeHost, type Host } from './host.js';
@@ -13,8 +14,38 @@ export interface CliOutput {
 const list = (v: string): string[] => v.split(',').filter(Boolean);
 const int = (v: string): number => Number(v);
 
+/**
+ * `<file> --mode alter --allow-destructive` -> `{ file, options: { mode: 'alter', allowDestructive: true } }`.
+ * Flags are camelCased; a flag whose optionsSchema property is boolean takes no value, any other takes the next token
+ * (or `--flag=value`). Values stay strings; the compile command coerces them against the schema.
+ */
+function compileInput(targets: TargetRegistry, target: string, rest: string[], o: object): object {
+  const props = (targets.get(target)?.optionsSchema as { properties?: Record<string, { type?: unknown }> } | undefined)?.properties ?? {};
+  const options: Record<string, string | boolean> = {};
+  const files: string[] = [];
+  for (let i = 0; i < rest.length; i++) {
+    const tok = rest[i]!;
+    const m = /^--([^=]+)(?:=(.*))?$/.exec(tok);
+    if (!m) {
+      files.push(tok);
+      continue;
+    }
+    const key = m[1]!.replace(/-([a-z])/g, (_, ch: string) => ch.toUpperCase());
+    if (m[2] !== undefined) options[key] = m[2];
+    else if (props[key]?.type === 'boolean') options[key] = true;
+    else if (i + 1 < rest.length) options[key] = rest[++i]!;
+    else throw new CommanderError(2, 'stc.usage', `error: option '${tok}' needs a value`);
+  }
+  if (files.length !== 1) throw new CommanderError(2, 'stc.usage', `error: stc compile takes one model file, got ${files.length}`);
+  return { target, file: files[0], ...o, ...(Object.keys(options).length ? { options } : {}) };
+}
+
 /** argv (without node and script) -> one command run -> rendered output. Never calls process.exit. */
-export async function runCli(argv: readonly string[], host: Host = createNodeHost()): Promise<CliOutput> {
+export async function runCli(
+  argv: readonly string[],
+  host: Host = createNodeHost(),
+  targets: TargetRegistry = createTargetRegistry(builtinTargets),
+): Promise<CliOutput> {
   let stdout = '';
   let stderr = '';
   let out: { spec: CommandSpec<never, unknown>; result: CommandResult<unknown> } | undefined;
@@ -37,7 +68,7 @@ export async function runCli(argv: readonly string[], host: Host = createNodeHos
         const opts = cmd.opts();
         delete opts.json; // an output mode, not part of the command input
         const input = (toInput as (...x: unknown[]) => unknown)(...a.slice(0, -1), opts);
-        out = { spec: spec as CommandSpec<never, unknown>, result: await execute(spec, input, { host }) };
+        out = { spec: spec as CommandSpec<never, unknown>, result: await execute(spec, input, { host, targets }) };
       });
 
   leaf(program, 'init <name>', 'create <slug>.model.json', c.init, (name: string, o: object) => ({ name, ...o })).option(
@@ -101,6 +132,13 @@ export async function runCli(argv: readonly string[], host: Host = createNodeHos
     .option('--id <id>')
     .option('--registry <path>');
   leaf(registry, 'list', 'list models and links', c.registryList, (o: object) => o).option('--registry <path>');
+  leaf(program, 'compile <target> [args...]', 'compile a model with a compile target: stc compile <target> <file> [target options]', c.compile, (target: string, rest: string[], o: object) =>
+    compileInput(targets, target, rest, o),
+  )
+    .alias('generate')
+    .allowUnknownOption() // target options (from its optionsSchema) pass through to compileInput
+    .option('--out <dir>', 'directory to write the artifacts under (default: current directory)')
+    .option('--registry [path]', 'resolve cross-model refs via registry.json (walks up when no path is given)');
   leaf(program, 'schema <name>', 'print a published JSON Schema', c.schema, (name: string) => ({ name }));
 
   try {
@@ -108,7 +146,7 @@ export async function runCli(argv: readonly string[], host: Host = createNodeHos
   } catch (e) {
     if (!(e instanceof CommanderError)) throw e;
     if (e.exitCode === 0) return { exitCode: 0, stdout, stderr }; // --help, --version
-    return json ? { exitCode: 2, stdout: renderJson(usage(e.message)), stderr: '' } : { exitCode: 2, stdout, stderr };
+    return json ? { exitCode: 2, stdout: renderJson(usage(e.message)), stderr: '' } : { exitCode: 2, stdout, stderr: stderr || `${e.message}\n` };
   }
   if (!out) return { exitCode: 2, stdout, stderr: stderr + program.helpInformation() }; // a group without a subcommand
   const { spec, result } = out;

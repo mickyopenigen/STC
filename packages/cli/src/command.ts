@@ -1,6 +1,7 @@
 import { dirname, relative, resolve, sep } from 'node:path';
 import { createRegistryView, load, modelKind, registryKind, schemaDiagnostics, type Diagnostic, type ErrorCode, type RegistryView } from '@stc/core';
 import type { ModelDoc, RegistryDoc, SchemaError } from '@stc/schema';
+import type { TargetRegistry } from '@stc/generators';
 import { HostError, type Host } from './host.js';
 
 /** Core's catalogue plus the two shell-only codes (no core fixture can produce them). */
@@ -8,6 +9,7 @@ export type CliDiagnostic = Omit<Diagnostic, 'code' | 'range'> & { code: ErrorCo
 
 export interface CommandContext {
   host: Host;
+  targets: TargetRegistry;
 }
 
 export interface CommandResult<O = Record<string, unknown>> {

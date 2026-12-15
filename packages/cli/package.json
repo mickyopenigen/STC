@@ -21,7 +21,9 @@
   },
   "dependencies": {
     "@stc/core": "workspace:*",
+    "@stc/generators": "workspace:*",
     "@stc/schema": "workspace:*",
+    "ajv": "^8.20.0",
     "commander": "^15.1.0"
   },
   "bin": {

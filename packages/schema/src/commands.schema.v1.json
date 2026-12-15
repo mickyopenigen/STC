@@ -35,6 +35,9 @@
       "$ref": "#/$defs/diff"
     },
     {
+      "$ref": "#/$defs/compile"
+    },
+    {
       "$ref": "#/$defs/schema"
     }
   ],
@@ -442,6 +445,43 @@
       "required": [
         "a",
         "b"
+      ],
+      "additionalProperties": false
+    },
+    "compile": {
+      "title": "CompileInput",
+      "description": "stc compile <target> <file> (alias stc generate, D35)",
+      "type": "object",
+      "properties": {
+        "target": {
+          "description": "Compile target id, e.g. ddl-databricks.",
+          "type": "string",
+          "minLength": 1
+        },
+        "file": {
+          "type": "string",
+          "minLength": 1
+        },
+        "out": {
+          "description": "Directory the artifacts are written under; defaults to the current directory.",
+          "type": "string",
+          "minLength": 1
+        },
+        "registry": {
+          "description": "true: find registry.json by walking up; a string: path to it.",
+          "type": [
+            "boolean",
+            "string"
+          ]
+        },
+        "options": {
+          "description": "Target options, validated against the target's optionsSchema.",
+          "type": "object"
+        }
+      },
+      "required": [
+        "target",
+        "file"
       ],
       "additionalProperties": false
     },

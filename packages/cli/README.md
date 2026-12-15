@@ -349,6 +349,43 @@ $ stc diff customer/customer.model.json v2.model.json --json      # one attribut
 }
 ```
 
+### `stc compile <target> <file> [--out <dir>] [--registry [path]] [target options]`
+
+Alias: `stc generate`. Runs a compile target (D35) from `@stc/generators` on a model; the target ID is the
+command's first argument (there is no `--target` flag). Exit 2 for an unknown target ID or options that fail the
+target's `optionsSchema`; exit 1 when the model is invalid (including a stale physical layer) or the target's
+`check` reports an error. Nothing is written unless the compile succeeds; then every artifact is written
+atomically under `--out` (default: the current directory).
+
+Target options are flags: `--allow-destructive` becomes `{ "allowDestructive": true }`. A flag whose schema
+property is a boolean takes no value; any other takes the next argument or `--flag=value`, and values are coerced
+to the schema's types. Put `--registry` after the file, or use `--registry=<path>`, so it does not take the file as
+its path. With `--json` the envelope lists the artifacts (without their content):
+
+```json
+$ stc compile ddl-databricks customer/customer.model.json --out build --json
+{
+  "ok": true,
+  "exitCode": 0,
+  "data": {
+    "artifacts": [
+      {
+        "mediaType": "application/sql",
+        "path": "deploy.sql"
+      }
+    ],
+    "out": "build",
+    "target": "ddl-databricks"
+  },
+  "diagnostics": [],
+  "writes": [
+    "build/deploy.sql"
+  ]
+}
+```
+
+No targets ship yet; `ddl-databricks` is next (P3a).
+
 ### `stc schema <model|registry|ontology|ops|cli-result|commands>`
 
 Prints a published JSON Schema (D57). Human mode prints the schema itself; `--json` wraps it.
