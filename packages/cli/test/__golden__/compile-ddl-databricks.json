@@ -1,0 +1,38 @@
+{
+  "ok": true,
+  "exitCode": 0,
+  "data": {
+    "artifacts": [
+      {
+        "mediaType": "application/sql",
+        "path": "deploy.sql"
+      },
+      {
+        "mediaType": "application/sql",
+        "path": "tables/tbl_address.sql"
+      },
+      {
+        "mediaType": "application/sql",
+        "path": "tables/tbl_customer.sql"
+      },
+      {
+        "mediaType": "application/sql",
+        "path": "tables/tbl_customer_address.sql"
+      },
+      {
+        "mediaType": "application/sql",
+        "path": "tables/tbl_holds.sql"
+      }
+    ],
+    "out": "build",
+    "target": "ddl-databricks"
+  },
+  "diagnostics": [],
+  "writes": [
+    "build/deploy.sql",
+    "build/tables/tbl_address.sql",
+    "build/tables/tbl_customer.sql",
+    "build/tables/tbl_customer_address.sql",
+    "build/tables/tbl_holds.sql"
+  ]
+}

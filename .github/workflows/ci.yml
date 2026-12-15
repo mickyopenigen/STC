@@ -24,3 +24,9 @@ jobs:
       - run: pnpm -r build
       - run: pnpm -r test
       - run: pnpm -r lint
+      # Generated Databricks DDL goldens must parse as Databricks SQL (P3a); sqlglot is a Python dev tool only.
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install sqlglot==30.40.0
+      - run: python tools/check-ddl.py

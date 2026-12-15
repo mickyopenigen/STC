@@ -201,3 +201,21 @@ describe('P0 acceptance criteria (CLI against examples/retail-lending)', () => {
     expect((await json('validate', CUSTOMER)).exitCode).toBe(0);
   });
 });
+
+// P3a-02 (briefs/P3a-ddl-import-merge.md §2): the built-in ddl-databricks target through `stc compile`, create mode.
+describe('P3a ddl-databricks', () => {
+  const ddl = (p: string): string => readFileSync(new URL(`../../generators/test/__golden__/${p}`, import.meta.url), 'utf8');
+
+  it('compiles the example domain to the golden DDL, discovering the registry', async () => {
+    const r = await json('compile', 'ddl-databricks', CUSTOMER, '--out', 'build', '--mode', 'create');
+    expect(r.exitCode).toBe(0);
+    expectGolden(import.meta.url, 'compile-ddl-databricks.json', r.stdout);
+    for (const p of r.result.data.artifacts.map((a: { path: string }) => a.path)) expect(read(`build/${p}`)).toBe(ddl(`customer/${p}`));
+  });
+
+  it('refuses a cross-model FK without a registry and writes nothing', async () => {
+    rmSync(join(dir, 'registry.json'));
+    const r = await json('compile', 'ddl-databricks', CUSTOMER, '--out', 'build');
+    expect(r.result).toMatchObject({ exitCode: 1, diagnostics: [{ code: 'REF_CROSS_UNCHECKED', severity: 'error' }], writes: [] });
+  });
+});
