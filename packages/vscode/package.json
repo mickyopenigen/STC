@@ -1,0 +1,77 @@
+{
+  "name": "@stc/vscode",
+  "displayName": "STC",
+  "description": "Design STC models on a canvas backed by the *.model.json text.",
+  "version": "0.0.0",
+  "private": true,
+  "publisher": "stc",
+  "type": "module",
+  "main": "dist/extension.cjs",
+  "engines": {
+    "vscode": "^1.95.0"
+  },
+  "activationEvents": [],
+  "contributes": {
+    "customEditors": [
+      {
+        "viewType": "stc.modelEditor",
+        "displayName": "STC Canvas",
+        "selector": [
+          {
+            "filenamePattern": "*.model.json"
+          }
+        ],
+        "priority": "default"
+      }
+    ],
+    "commands": [
+      {
+        "command": "stc.newModel",
+        "title": "New Model",
+        "category": "STC"
+      },
+      {
+        "command": "stc.validate",
+        "title": "Validate",
+        "category": "STC"
+      },
+      {
+        "command": "stc.physicalize",
+        "title": "Physicalize",
+        "category": "STC"
+      },
+      {
+        "command": "stc.openRegistryLandscape",
+        "title": "Open Registry Landscape",
+        "category": "STC"
+      },
+      {
+        "command": "stc.reopenAsText",
+        "title": "Reopen as Text",
+        "category": "STC"
+      }
+    ],
+    "menus": {
+      "editor/title": [
+        {
+          "command": "stc.reopenAsText",
+          "when": "activeCustomEditorId == stc.modelEditor"
+        }
+      ]
+    }
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json && vite build",
+    "test": "vitest run",
+    "lint": "eslint ."
+  },
+  "dependencies": {
+    "@stc/canvas": "workspace:*",
+    "@stc/core": "workspace:*",
+    "@stc/schema": "workspace:*"
+  },
+  "devDependencies": {
+    "@types/vscode": "~1.95.0",
+    "vite": "^8.4.3"
+  }
+}

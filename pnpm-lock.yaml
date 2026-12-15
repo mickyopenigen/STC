@@ -113,6 +113,25 @@ importers:
         specifier: ^16.0.0
         version: 16.0.0
 
+  packages/vscode:
+    dependencies:
+      '@stc/canvas':
+        specifier: workspace:*
+        version: link:../canvas
+      '@stc/core':
+        specifier: workspace:*
+        version: link:../core
+      '@stc/schema':
+        specifier: workspace:*
+        version: link:../schema
+    devDependencies:
+      '@types/vscode':
+        specifier: ~1.95.0
+        version: 1.95.0
+      vite:
+        specifier: ^8.4.3
+        version: 8.4.3(@types/node@22.20.8)(esbuild@0.28.2)
+
 packages:
 
   '@apidevtools/json-schema-ref-parser@11.9.3':
@@ -561,6 +580,9 @@ packages:
 
   '@types/react@19.3.4':
     resolution: {integrity: sha512-T+yZThgNTZ3fbdj82vUZZMO8JtHd6YiHXHhd65LkIyi8wrWmc3rMXgQsFM0M7AqNqkr+A0Yvvg9+Do6MlK5GbA==}
+
+  '@types/vscode@1.95.0':
+    resolution: {integrity: sha512-0LBD8TEiNbet3NvWsmn59zLzOFu/txSlGxnv5yAFHCrhG9WvAnR3IvfHzMOs2aeWqgvNjq9pO99IUw8d3n+unw==}
 
   '@typescript-eslint/eslint-plugin@8.75.0':
     resolution: {integrity: sha512-v5P+L8ewNJEfnuJ7wxiSeBGsMc+iExY2nqAk5Yc57VPWBtZTh6PpNvnUlZ+KqqeWGPKjOe6S+aHkZVePCzrA/Q==}
@@ -1759,6 +1781,8 @@ snapshots:
   '@types/react@19.3.4':
     dependencies:
       csstype: 3.2.4
+
+  '@types/vscode@1.95.0': {}
 
   '@typescript-eslint/eslint-plugin@8.75.0(@typescript-eslint/parser@8.75.0(eslint@10.16.0)(typescript@6.0.3))(eslint@10.16.0)(typescript@6.0.3)':
     dependencies:
