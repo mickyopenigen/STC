@@ -50,6 +50,10 @@
         },
         "ontology": {
           "$ref": "#/$defs/relativePath"
+        },
+        "dq": {
+          "description": "DQ artifact <model>.dq.json (D37). Additive: registry formatVersion 1.2 (D56).",
+          "$ref": "#/$defs/relativePath"
         }
       },
       "required": [
