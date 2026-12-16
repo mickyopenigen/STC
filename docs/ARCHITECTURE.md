@@ -316,6 +316,9 @@ export type ModelOp =
   | { op: 'moveAttribute'; id: Id<'att'>; toObjectId: Id<'obj'>; index: number }
   | { op: 'setPhysicalization'; target: Id<'obj'> | Id<'rel'>; physicalization: Physicalization | null }
   | { op: 'setLayout'; diagramId: Id<'dgm'>; nodes: { ref: Ref<'obj'>; x: number; y: number }[] }
+  | { op: 'addDiagram'; id?: Id<'dgm'>; name: string; nodes?: { ref: Ref<'obj'>; x: number; y: number }[] }  // P1, #64
+  | { op: 'updateDiagram'; id: Id<'dgm'>; set: { name: string } }
+  | { op: 'removeDiagram'; id: Id<'dgm'> }   // inverse: addDiagram with the full diagram
   | /* updateAttribute, removeAttribute, add/update/removeRelationship, addVvl, updateVvl, addVvlValue,
        updateVvlValue, deprecateVvlValue, assignVvl, setLayers, addImport, removeImport (P0 list) */ never;
 export type RegistryOp =
