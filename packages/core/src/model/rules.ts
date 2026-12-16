@@ -133,6 +133,15 @@ function checkModel(doc: ModelDoc, ctx: OpContext): Diagnostic[] {
         out.push(diag('REALIZES_LAYER_INVALID', `${p}/realizes/${k}`, o.id, `${o.id} must be logical and ${r} conceptual for realizes.`));
       }
     });
+    if (o.supertype !== undefined && ref(o.supertype, `${p}/supertype`, o.id, objects, 'SUPERTYPE_INVALID')) {
+      const seen = new Set([o.id]);
+      let s = objects.get(o.supertype);
+      while (s?.supertype !== undefined && !seen.has(s.id)) {
+        seen.add(s.id);
+        s = objects.get(s.supertype);
+      }
+      if (s?.id === o.id) out.push(diag('SUPERTYPE_INVALID', `${p}/supertype`, o.id, `${o.id} is its own supertype through ${[...seen].join(' -> ')}.`));
+    }
     o.businessKey?.forEach((a, k) => ref(a, `${p}/businessKey/${k}`, o.id, own, 'REF_DANGLING'));
     const params = o.physicalization?.params;
     params?.partitionBy?.forEach((a, k) => ref(a, `${p}/physicalization/params/partitionBy/${k}`, o.id, own, 'REF_DANGLING'));

@@ -5,7 +5,7 @@ import { physicalName, tableName } from '../naming.js';
 
 export const oneToOne: PatternDef = {
   id: '1:1',
-  expand: (input, ctx) => (input.kind === 'object' ? [objectTable(input.object, input.path, ctx, false)] : []),
+  expand: (input, ctx) => (input.kind === 'object' ? [objectTable(input.object, input.path, ctx, '1:1')] : []),
 };
 
 /** Column IDs are `col_<table-slug>__<slug>`, with a numeric suffix on collision (D47). */
@@ -32,31 +32,41 @@ export function auditColumns(tableId: string, taken: Set<string>, ctx: PhysCtx, 
   }));
 }
 
+/** One column per attribute of `o`, honouring its params.columns overrides; `nullable` forces nullability. */
+export function attributeColumns(o: ModelObject, path: string, tableId: string, taken: Set<string>, ctx: PhysCtx, nullable?: true): PhysicalColumn[] {
+  const params = o.physicalization?.params ?? {};
+  return o.attributes.map((a, j) => {
+    const k = params.columns?.findIndex((c) => c.attr === a.id) ?? -1;
+    const ov = params.columns?.[k];
+    const pinned = ov?.physicalName !== undefined;
+    return {
+      id: columnId(tableId, a.id.slice('att_'.length), taken),
+      name: ctx.name(ov?.physicalName ?? physicalName(a.name, ctx.model.settings.namingStandard), pinned ? `${path}/physicalization/params/columns/${k}/physicalName` : `${path}/attributes/${j}/name`, o.id),
+      physicalType: ov?.physicalType ?? ctx.type(a, `${path}/attributes/${j}/logicalType`, o.id),
+      nullable: nullable ?? a.nullable ?? a.keyRole !== 'primary',
+      realizes: a.id,
+    };
+  });
+}
+
 /**
  * One table per logical object. scd2 also forces a surrogate key (the primary key), adds valid-from/valid-to/
  * is-current columns, and leaves the business key out of the primary key because it repeats per version.
+ * `inherited` (a subtype.split subtype): no surrogate or primary key of its own; the caller adds the supertype's.
  */
-export function objectTable(o: ModelObject, path: string, ctx: PhysCtx, scd2: boolean): PhysicalObject {
+export function objectTable(o: ModelObject, path: string, ctx: PhysCtx, pattern: string, inherited = false): PhysicalObject {
   const s = ctx.model.settings;
   const ns = s.namingStandard;
   const params = o.physicalization?.params ?? {};
   const id = ctx.tableId(o.id.slice('obj_'.length));
   const taken = new Set<string>();
+  const scd2 = pattern === 'scd2';
+  if (params.discriminatorColumn !== undefined && pattern !== 'subtype.rollup') {
+    ctx.invalid(`${path}/physicalization/params/discriminatorColumn`, o.id, `${o.id} pins discriminatorColumn, which only applies to pattern subtype.rollup.`);
+  }
+  const attrs = attributeColumns(o, path, id, taken, ctx);
 
-  const attrs: PhysicalColumn[] = o.attributes.map((a, j) => {
-    const k = params.columns?.findIndex((c) => c.attr === a.id) ?? -1;
-    const ov = params.columns?.[k];
-    const pinned = ov?.physicalName !== undefined;
-    return {
-      id: columnId(id, a.id.slice('att_'.length), taken),
-      name: ctx.name(ov?.physicalName ?? physicalName(a.name, ns), pinned ? `${path}/physicalization/params/columns/${k}/physicalName` : `${path}/attributes/${j}/name`, o.id),
-      physicalType: ov?.physicalType ?? ctx.type(a, `${path}/attributes/${j}/logicalType`, o.id),
-      nullable: a.nullable ?? a.keyRole !== 'primary',
-      realizes: a.id,
-    };
-  });
-
-  const strategy = s.surrogateKey?.strategy ?? (scd2 ? 'identity' : 'none');
+  const strategy = inherited ? 'none' : (s.surrogateKey?.strategy ?? (scd2 ? 'identity' : 'none'));
   if (scd2 && strategy === 'none') ctx.invalid('/settings/surrogateKey/strategy', o.id, `${o.id} uses scd2, which needs a surrogate key, but the strategy is none.`);
   const sk: PhysicalColumn[] =
     strategy === 'none'
@@ -87,13 +97,13 @@ export function objectTable(o: ModelObject, path: string, ctx: PhysCtx, scd2: bo
     : [];
 
   const colOf = (attr: string): string => attrs.find((c) => c.realizes === attr)?.id ?? attr;
-  const keys = keyAttributes(o).map((a) => colOf(a.id));
+  const keys = inherited ? [] : keyAttributes(o).map((a) => colOf(a.id));
   const primaryKey = sk.length ? sk.map((c) => c.id) : keys;
   return {
     id,
     name: ctx.name(tableName(o.name, ns), `${path}/name`, o.id),
     realizes: [o.id],
-    generatedBy: { pattern: scd2 ? 'scd2' : '1:1', engineVersion: ctx.engineVersion },
+    generatedBy: { pattern, engineVersion: ctx.engineVersion },
     columns: [...sk, ...attrs, ...versions, ...auditColumns(id, taken, ctx, o.id)],
     ...(primaryKey.length ? { primaryKey } : {}),
     ...(params.partitionBy && { partitionBy: params.partitionBy.map(colOf) }),

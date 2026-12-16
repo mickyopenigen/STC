@@ -232,3 +232,74 @@ describe('naming standard', () => {
     expect(physicalize(twice).diagnostics.map((x) => [x.code, x.path, x.objectId])).toEqual([['NAMING_VIOLATION', '/objects/1', 'obj_loan']]);
   });
 });
+
+describe('subtype patterns', () => {
+  const rollupText = fx('party.model.json');
+  const splitText = rollupText.replace('"pattern": "subtype.rollup"', '"pattern": "subtype.split"');
+  const run = (text: string): string => {
+    const r = physicalizeText(text);
+    if (!r.ok) throw new Error(JSON.stringify(r.errors, null, 2));
+    return r.text;
+  };
+
+  it.each([
+    ['subtype.rollup', rollupText],
+    ['subtype.split', splitText],
+  ])('%s matches its golden, validates clean and re-physicalizing is a no-op', (name, text) => {
+    const out = run(text);
+    expectGolden(import.meta.url, `physical.${name}.party.json`, out);
+    expect(codes(out)).toEqual([]);
+    expect(physicalizeText(out)).toEqual({ ok: true, text: out, changed: false });
+  });
+
+  it('rollup: one table, nullable subtype columns, discriminator, subtype relationships retarget with nullable FKs', () => {
+    const tables = doc(run(rollupText)).physical;
+    const party = tables.find((t) => t.id === 'tbl_party');
+    expect(tables.map((t) => t.id)).toEqual(['tbl_branch', 'tbl_loan_application', 'tbl_party']);
+    expect(party?.realizes).toEqual(['obj_party', 'obj_organization', 'obj_person']);
+    expect(party?.columns.find((c) => c.role === 'discriminator')).toEqual({ id: 'col_party__discriminator', name: 'party_type', nullable: false, physicalType: 'STRING', role: 'discriminator' });
+    expect(party?.columns.find((c) => c.realizes === 'att_birth_date')?.nullable).toBe(true);
+    expect(party?.foreignKeys?.map((f) => [f.realizes, f.references.table])).toEqual([['rel_branch_person', 'tbl_branch']]);
+    expect(party?.columns.find((c) => c.role === 'foreignKey')?.nullable).toBe(true); // toOptional false, but other subtypes' rows have none
+    expect(tables.find((t) => t.id === 'tbl_loan_application')?.foreignKeys?.[0]?.references).toEqual({ table: 'tbl_party', columns: ['col_party__party_number'] });
+  });
+
+  it('rollup: pins the discriminator name; the pin is rejected off rollup', () => {
+    const pinned = rollupText.replace('"pattern": "subtype.rollup"', '"params": { "discriminatorColumn": "kind" },\n        "pattern": "subtype.rollup"');
+    expect(doc(run(pinned)).physical.find((t) => t.id === 'tbl_party')?.columns.find((c) => c.role === 'discriminator')?.name).toBe('kind');
+    const bad = pinned.replace('"pattern": "subtype.rollup"', '"pattern": "subtype.split"');
+    expect(physicalize(doc(bad)).diagnostics.map((d) => [d.code, d.path])).toEqual([['PHYS_PARAM_INVALID', '/objects/3/physicalization/params/discriminatorColumn']]);
+  });
+
+  it('split: subtype tables share the supertype key as PK and FK; relationships stay on the subtype table', () => {
+    const tables = doc(run(splitText)).physical;
+    const person = tables.find((t) => t.id === 'tbl_person');
+    expect(person?.primaryKey).toEqual(['col_person__party_number']);
+    expect(person?.columns[0]).toEqual({ id: 'col_person__party_number', name: 'party_number', nullable: false, physicalType: 'STRING', realizes: 'att_party_number', role: 'foreignKey' });
+    expect(person?.foreignKeys?.map((f) => [f.realizes, f.references.table])).toEqual([['obj_person', 'tbl_party'], ['rel_branch_person', 'tbl_branch']]);
+    expect(tables.find((t) => t.id === 'tbl_loan_application')?.foreignKeys?.[0]?.references).toEqual({ table: 'tbl_person', columns: ['col_person__party_number'] });
+  });
+
+  it('split with a surrogate key: subtypes carry the supertype surrogate as PK/FK and are referenced by it', () => {
+    const sk = splitText.replace('"settings": {', '"settings": {\n    "surrogateKey": {\n      "strategy": "identity"\n    },');
+    const tables = doc(run(sk)).physical;
+    const person = tables.find((t) => t.id === 'tbl_person');
+    expect(person?.primaryKey).toEqual(['col_person__party_sk']);
+    expect(person?.columns.filter((c) => c.role === 'surrogateKey')).toEqual([]);
+    expect(tables.find((t) => t.id === 'tbl_loan_application')?.foreignKeys?.[0]?.references).toEqual({ table: 'tbl_person', columns: ['col_person__party_sk'] });
+  });
+
+  it('reports a subtype pattern without subtypes and a subtype with its own non-1:1 pattern', () => {
+    const d = doc(rollupText);
+    const lonely = { ...d, objects: d.objects.filter((o) => o.supertype === undefined) };
+    expect(physicalize(lonely).diagnostics.map((x) => [x.code, x.path])).toEqual([['PHYS_PARAM_INVALID', '/objects/2/physicalization/pattern']]);
+    const scd = { ...d, objects: d.objects.map((o) => (o.id === 'obj_person' ? { ...o, physicalization: { pattern: 'scd2' as const } } : o)) };
+    expect(physicalize(scd).diagnostics.map((x) => [x.code, x.path])).toEqual([['PHYS_PARAM_INVALID', '/objects/4/physicalization/pattern']]);
+  });
+
+  it('without a subtype pattern on the supertype, every object keeps its own 1:1 table', () => {
+    const plain = rollupText.replace('"pattern": "subtype.rollup"', '"pattern": "1:1"');
+    // (obj_person then has no key of its own, so rel_person_application cannot be realized: as before subtypes.)
+    expect(physicalize(doc(plain)).physical.map((t) => t.id)).toEqual(['tbl_branch', 'tbl_loan_application', 'tbl_organization', 'tbl_party', 'tbl_person']);
+  });
+});

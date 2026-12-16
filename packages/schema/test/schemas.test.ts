@@ -34,6 +34,7 @@ const suites: Record<string, { validate: Validator<unknown>; invalid: Invalid[] 
       ['bridge pattern on an object', (d) => (d.objects[1].physicalization.pattern = 'bridge'), '/objects/1/physicalization/pattern'],
       ['scd2 pattern on a relationship', (d) => (d.relationships[0].physicalization.pattern = 'scd2'), '/relationships/0/physicalization/pattern'],
       ['cross-model relationship endpoint', (d) => (d.relationships[0].to = 'product:obj_account'), '/relationships/0/to'],
+      ['cross-model supertype', (d) => (d.objects[1].supertype = 'product:obj_account'), '/objects/1/supertype'],
       ['non-boolean relationship optionality (D58)', (d) => (d.relationships[0].toOptional = 'yes'), '/relationships/0/toOptional'],
       ['VVL value without code', (d) => delete d.vvls[0].values[0].code, '/vvls/0/values/0'],
     ],

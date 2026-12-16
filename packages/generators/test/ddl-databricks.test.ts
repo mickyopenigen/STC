@@ -132,3 +132,29 @@ describe('ddl-databricks alter mode', () => {
     for (const d of got) expect(d.severity).toBe(CODES[d.code].severity);
   });
 });
+
+describe('ddl-databricks with subtype patterns', () => {
+  const party = (pattern: string): ModelDoc => {
+    const r = load(readFileSync(new URL(`../../core/test/__golden__/physical.${pattern}.party.json`, import.meta.url), 'utf8'), modelKind);
+    if (!r.ok) throw new Error(JSON.stringify(r.errors));
+    return r.doc;
+  };
+  const [rollup, split] = [party('subtype.rollup'), party('subtype.split')];
+
+  it('compiles rolled-up and split tables, including the discriminator and the subtype PK/FK', () => {
+    const deploy = (m: ModelDoc): string => ddlDatabricks.compile(m, undefined, {})[0]!.content;
+    expect(deploy(rollup)).toContain('`party_type` STRING NOT NULL');
+    expect(deploy(split)).toContain('FOREIGN KEY (`party_number`) REFERENCES `main`.`party`.`party` (`party_number`)');
+  });
+
+  it('diffs rollup -> split in alter mode: refuses the dropped subtype columns, emits them when allowed', () => {
+    const options = { mode: 'alter' as const, from: rollup };
+    expect(ddlDatabricks.check!(split, undefined, options).map((d) => d.objectId)).toEqual([
+      'col_party__birth_date',
+      'col_party__branch_code',
+      'col_party__discriminator',
+      'col_party__registration_number',
+    ]);
+    expect(ddlDatabricks.compile(split, undefined, { ...options, allowDestructive: true })[0]!.content).toContain('CREATE TABLE `main`.`party`.`person`');
+  });
+});

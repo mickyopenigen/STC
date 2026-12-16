@@ -1,0 +1,141 @@
+{
+  "$schema": "https://schemas.stc.invalid/model.schema.v1.json",
+  "formatVersion": "1.2",
+  "model": {
+    "description": "Fictional retail-lending parties: persons and organizations.",
+    "id": "party",
+    "name": "Party"
+  },
+  "settings": {
+    "auditColumns": [
+      {
+        "logicalType": "timestamp_tz",
+        "name": "loaded_at"
+      }
+    ]
+  },
+  "imports": [],
+  "vvls": [],
+  "objects": [
+    {
+      "attributes": [
+        {
+          "id": "att_branch_code",
+          "keyRole": "primary",
+          "logicalType": "string",
+          "name": "Branch code",
+          "nullable": false
+        }
+      ],
+      "id": "obj_branch",
+      "layers": [
+        "logical"
+      ],
+      "name": "Branch"
+    },
+    {
+      "attributes": [
+        {
+          "id": "att_application_number",
+          "keyRole": "primary",
+          "logicalType": "string",
+          "name": "Application number",
+          "nullable": false
+        }
+      ],
+      "id": "obj_loan_application",
+      "layers": [
+        "logical"
+      ],
+      "name": "Loan application"
+    },
+    {
+      "attributes": [
+        {
+          "id": "att_registration_number",
+          "logicalType": "string",
+          "name": "Registration number",
+          "nullable": false
+        }
+      ],
+      "id": "obj_organization",
+      "layers": [
+        "logical"
+      ],
+      "name": "Organization",
+      "physicalization": {
+        "params": {
+          "columns": [
+            {
+              "attr": "att_registration_number",
+              "physicalName": "reg_no"
+            }
+          ]
+        },
+        "pattern": "1:1"
+      },
+      "supertype": "obj_party"
+    },
+    {
+      "attributes": [
+        {
+          "id": "att_party_number",
+          "keyRole": "primary",
+          "logicalType": "string",
+          "name": "Party number",
+          "nullable": false
+        },
+        {
+          "id": "att_party_name",
+          "logicalType": "string",
+          "name": "Party name",
+          "nullable": false
+        }
+      ],
+      "id": "obj_party",
+      "layers": [
+        "logical"
+      ],
+      "name": "Party",
+      "physicalization": {
+        "pattern": "subtype.rollup"
+      }
+    },
+    {
+      "attributes": [
+        {
+          "id": "att_birth_date",
+          "logicalType": "date",
+          "name": "Birth date",
+          "nullable": false
+        }
+      ],
+      "id": "obj_person",
+      "layers": [
+        "logical"
+      ],
+      "name": "Person",
+      "supertype": "obj_party"
+    }
+  ],
+  "relationships": [
+    {
+      "cardinality": "1:N",
+      "from": "obj_branch",
+      "id": "rel_branch_person",
+      "name": "serves",
+      "to": "obj_person",
+      "toOptional": false
+    },
+    {
+      "cardinality": "1:N",
+      "from": "obj_person",
+      "id": "rel_person_application",
+      "name": "applies for",
+      "to": "obj_loan_application",
+      "toOptional": false
+    }
+  ],
+  "physical": [],
+  "diagrams": []
+}

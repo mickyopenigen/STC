@@ -158,6 +158,7 @@ Layout churn: `diagrams` last, keyed by ID, sorted; positions snap to a grid wit
 
 - Physical objects are **always generated** by the physicalization engine from logical objects + `physicalization` params + target settings. Nothing in the physical layer is hand-edited.
 - Patterns: `1:1`, `bridge` (M:N), `scd2`, `subtype.rollup`, `subtype.split`, `dv2.hub_sat` (later).
+- **Subtypes** (#39): an object may name a local `supertype` (no cycles; `SUPERTYPE_INVALID`). The supertype's pattern decides the tables: `subtype.rollup` = one table for the supertype and its subtypes, subtype columns nullable, plus a `<supertype_slug>_type` STRING NOT NULL discriminator holding the subtype slug (`params.discriminatorColumn` pins its name), relationships to a subtype land on that table; `subtype.split` = the supertype table plus one table per subtype with its own attributes, keyed by the supertype's key as PK and FK. Without one, each object keeps its own `1:1` table. Subtypes are exclusive. Additive: model `formatVersion` 1.2 (D56).
 - Physical-only concerns are **parameters**, not edits: naming standard, partitioning, clustering/Z-order, Delta table properties, audit columns, surrogate key strategy, physical type mapping per target.
 - Every physical object carries `realizes` and `generatedBy: { pattern, engineVersion }`.
 - The canvas shows the physical layer **read-only**; edit attempts point users to the logical object or the parameter that drives it.
