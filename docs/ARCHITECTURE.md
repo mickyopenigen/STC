@@ -316,6 +316,9 @@ export type ModelOp =
   | { op: 'moveAttribute'; id: Id<'att'>; toObjectId: Id<'obj'>; index: number }
   | { op: 'setPhysicalization'; target: Id<'obj'> | Id<'rel'>; physicalization: Physicalization | null }
   | { op: 'setLayout'; diagramId: Id<'dgm'>; nodes: { ref: Ref<'obj'>; x: number; y: number }[] }
+  | { op: 'addDiagram'; id?: Id<'dgm'>; name: string; nodes?: { ref: Ref<'obj'>; x: number; y: number }[] }  // P1, #64
+  | { op: 'updateDiagram'; id: Id<'dgm'>; set: { name: string } }
+  | { op: 'removeDiagram'; id: Id<'dgm'> }   // inverse: addDiagram with the full diagram
   | /* updateAttribute, removeAttribute, add/update/removeRelationship, addVvl, updateVvl, addVvlValue,
        updateVvlValue, deprecateVvlValue, assignVvl, setLayers, addImport, removeImport (P0 list) */ never;
 export type RegistryOp =
@@ -633,8 +636,8 @@ Additional P0 tests: apply followed by inverse restores byte-identical text for 
 - Physicalization is declared on objects only (P0 §1), but bridge is driven by a relationship (Decision 7).
 - Drift is a validator error, which conflicts with "never write an invalid file" plus D25 (Decision 4).
 - ~~§10 has `stc compile ddl --target databricks`, while §3 names the target `ddl-databricks`~~ Fixed: the CLI uses target IDs (`stc compile ddl-databricks`).
-- The prefix list in CLAUDE.md lacks `lnk_` (§8) and P2's `scn_`. DQ and Noosphere prefixes are not defined yet; that is a P2 item.
-- The registry shape in §8 has no `dq` field, but P2 §1 says the DQ file is registered there (Decision 18).
+- ~~The prefix list in CLAUDE.md lacks `lnk_` and the DQ/Noosphere prefixes~~ Fixed: DQ and Noosphere prefixes are SPEC D59 and listed in CLAUDE.md with `lnk_`.
+- ~~The registry shape in §8 has no `dq` field~~ Fixed: `models[].dq` is SPEC D60, registry `formatVersion` 1.2 (Decision 18).
 - ~~The merge driver config in P3a §4 lacks `%P`~~ Fixed: `stc merge %O %A %B --path %P`.
 - ~~§11 P2 still lists "Claude Code plugin"~~ Fixed: removed from P2; §9's agentic row now points at Forge (W1).
 - ~~§10 `stc validate [--rules]` is undefined~~ Fixed: removed from §10.
@@ -655,7 +658,7 @@ All 14 questions are resolved. They override any recommendation above that confl
 | Q2 | Cross-model physicalization | **Physicalized; the link names its owner.** Registry links carry `physicalization: { owner: <modelId>, pattern, names… }`, and the owner model's physical layer gets the bridge table or FK columns. Physicalizing therefore needs the `RegistryView` and the other model's keys, and a change in one model can make another model's physical layer stale. `physicalize --check` and drift checks run across the registry, and `stc physicalize --registry` regenerates every affected model. |
 | Q3 | Multiple targets | **One target per model in v1.** `settings.targets` stays an array with `maxItems: 1`. Multi-target is designed in P4. |
 | Q4 | Layers | **`objects[].layers` ⊆ {conceptual, logical}.** Physical exists only in the generated `physical[]`. Enforced by the schema plus `LAYER_PHYSICAL_IN_OBJECTS`. |
-| Q5 | ID prefixes | **Add `tbl_`, `col_`, `lnk_`.** `tbl_<logical-slug>` (a bridge uses `tbl_<rel-or-link-slug>`), `col_<table-slug>__<att-slug or role>`, and `lnk_` for registry links. DQ and Noosphere prefixes (e.g. `scn_`) are decided in P2. |
+| Q5 | ID prefixes | **Add `tbl_`, `col_`, `lnk_`.** `tbl_<logical-slug>` (a bridge uses `tbl_<rel-or-link-slug>`), `col_<table-slug>__<att-slug or role>`, and `lnk_` for registry links. DQ and Noosphere prefixes are decided in SPEC D59. |
 | Q6 | Naming standard | **Governs physical names only, with a structured shape:** `{ case: snake\|camel\|pascal\|upper_snake, maxLength, abbreviations, reservedWords, tablePrefix, tableSuffix }`. Logical names are free text. `NAMING_VIOLATION` is reported on the logical object that drives the name. |
 | Q7 | Logical types | **Closed set:** string(length?), integer, bigint, decimal(p,s), boolean, date, timestamp, timestamp_tz, binary, uuid. Unknown types are errors. New types are additive minor changes. |
 | Q8 | VVL value order | **Author order is preserved** (it has meaning). There is a move op, and diffs report moves. |

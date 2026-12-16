@@ -47,6 +47,7 @@ const suites: Record<string, { validate: Validator<unknown>; invalid: Invalid[] 
       ['link id without lnk_ prefix (D47)', (d) => (d.links[0].id = 'holds'), '/links/0/id'],
       ['non-boolean link optionality (D58)', (d) => (d.links[0].fromOptional = 1), '/links/0/fromOptional'],
       ['absolute model path', (d) => (d.models[0].path = '/customer/customer.model.json'), '/models/0/path'],
+      ['absolute DQ path (D37)', (d) => (d.models[1].dq = '/product/product.dq.json'), '/models/1/dq'],
     ],
   },
   ontology: {
@@ -64,6 +65,7 @@ const suites: Record<string, { validate: Validator<unknown>; invalid: Invalid[] 
       ['object physicalization pattern on a relationship', (d) => (d[19].physicalization = { pattern: 'scd2' }), '/19/physicalization'],
       ['unset of an unknown field', (d) => (d[4].unset = ['colour']), '/4/unset/0'],
       ['negative move index', (d) => (d[6].index = -1), '/6/index'],
+      ['updateDiagram without a name', (d) => (d[23].set = {}), '/23/set'],
     ],
   },
   'registry-ops': {
@@ -71,6 +73,7 @@ const suites: Record<string, { validate: Validator<unknown>; invalid: Invalid[] 
     invalid: [
       ['addLink without cardinality', (d) => delete d[1].cardinality, '/1'],
       ['non-boolean addLink optionality (D58)', (d) => (d[1].toOptional = null), '/1/toOptional'],
+      ['empty addModel DQ path', (d) => (d[0].dq = ''), '/0/dq'],
     ],
   },
   'cli-result': {

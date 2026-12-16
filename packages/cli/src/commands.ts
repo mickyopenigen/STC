@@ -290,7 +290,7 @@ async function findRegistry({ host }: CommandContext, opt: string | undefined): 
 
 const EMPTY_REGISTRY: RegistryDoc = {
   $schema: 'https://schemas.stc.invalid/registry.schema.v1.json',
-  formatVersion: '1.1',
+  formatVersion: '1.2',
   models: [],
   links: [],
 };
