@@ -72,7 +72,7 @@ export const ddlDatabricks: CompileTarget<DdlDatabricksOptions> = {
 function unresolvable(model: ModelDoc, options: DdlDatabricksOptions): Diagnostic[] {
   const diags: Diagnostic[] = [];
   const refuse = (path: string, objectId: string, ref: string): void => {
-    diags.push({ code: 'REF_CROSS_UNCHECKED', severity: 'error', path, objectId, message: `${ref} needs the registry to compile; pass --registry.` });
+    diags.push({ code: 'REF_CROSS_UNCHECKED', severity: 'error', path, objectId, message: `${ref} needs the registry to compile.`, hint: 'Pass --registry.' });
   };
   model.physical.forEach((t, i) =>
     (t.foreignKeys ?? []).forEach((fk, j) => {
@@ -210,7 +210,7 @@ function alter(from: ModelDoc, model: ModelDoc, registry: RegistryView | undefin
 
   const refusals: Diagnostic[] = [];
   const refuse = (objectId: string, message: string): void => {
-    refusals.push(diag('DDL_DESTRUCTIVE_CHANGE', '/physical', objectId, `${message} Pass --allow-destructive to emit it.`));
+    refusals.push(diag('DDL_DESTRUCTIVE_CHANGE', '/physical', objectId, message, 'Review the data impact, then pass --allow-destructive to emit it.'));
   };
   const renames: string[] = [], dropFks: string[] = [], dropCons: string[] = [], drops: string[] = [];
   const alters: string[] = [], creates: string[] = [], addCons: string[] = [], addFks: string[] = [];

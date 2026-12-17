@@ -21,7 +21,8 @@ export interface Connection {
   name: string;
   namePath: string;
   path: string;
-  pins: readonly FkColumnPin[];
+  /** `column`: a declared FK attribute's column (D43), which becomes the FK column with its name and type. */
+  pins: readonly (FkColumnPin & { column?: PhysicalColumn })[];
   pinsPath: string;
   /** Overrides of settings (#85); paramsPath is '' for a registry link. */
   params?: RelationshipPhysicalizationParams;
@@ -64,23 +65,37 @@ export function pinMatches(p: FkColumnPin, e: Pick<End, 'end' | 'modelId'>, attr
   return r.id === attr && (r.modelId === null || r.modelId === e.modelId);
 }
 
-/** Adds one FK column per key of `e` (named after the referenced column unless pinned) before any scd2/audit columns. */
+/**
+ * Adds one FK column per key of `e` (named after the referenced column unless pinned) before any scd2/audit columns.
+ * A declared FK attribute's column moves there and becomes that FK column, under the derived FK column ID so the
+ * table equals the pinned form; key/partition/cluster refs to the old column ID follow it.
+ */
 export function withForeignKey(t: PhysicalObject, e: End, c: Connection, ctx: PhysCtx, nullable: boolean): PhysicalObject {
+  const moved = new Map<string, string>(); // declared column ID -> FK column ID
+  const own = new Set(e.keys.flatMap((k) => c.pins.find((p) => pinMatches(p, e, k.attr))?.column?.id ?? []));
+  t = { ...t, columns: t.columns.filter((x) => !own.has(x.id)) };
   const taken = new Set(t.columns.map((x) => x.id));
   const q = (id: string): string => (e.foreign ? `${e.modelId}:${id}` : id);
   const cols: PhysicalColumn[] = e.keys.map(({ attr, slug, col }) => {
     const k = c.pins.findIndex((p) => pinMatches(p, e, attr));
     const pin = c.pins[k];
+    const o = pin?.column;
+    const id = columnId(t.id, slug, taken);
+    if (o) moved.set(o.id, id);
     return {
-      id: columnId(t.id, slug, taken),
-      name: ctx.name(pin?.name ?? col.name, pin ? `${c.pinsPath}/${k}/name` : c.path, c.source),
-      physicalType: col.physicalType,
-      nullable,
+      id,
+      name: o?.name ?? ctx.name(pin?.name ?? col.name, pin ? `${c.pinsPath}/${k}/name` : c.path, c.source),
+      physicalType: o?.physicalType ?? col.physicalType,
+      nullable: nullable && (o?.nullable ?? true),
       role: 'foreignKey',
     };
   });
   const at = t.columns.findIndex((x) => x.role !== undefined && x.role !== 'surrogateKey' && x.role !== 'foreignKey');
   const columns = at < 0 ? [...t.columns, ...cols] : [...t.columns.slice(0, at), ...cols, ...t.columns.slice(at)];
+  for (const k of ['primaryKey', 'partitionBy', 'clusterBy'] as const) {
+    const ids = t[k];
+    if (moved.size && ids) t = { ...t, [k]: ids.map((x) => moved.get(x) ?? x) };
+  }
   const [first, ...rest] = cols.map((x) => x.id);
   const [ref, ...refs] = e.keys.map((k) => q(k.col.id));
   if (first === undefined || ref === undefined) return { ...t, columns };

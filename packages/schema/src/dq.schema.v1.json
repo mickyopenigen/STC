@@ -1,0 +1,654 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.stc.invalid/dq.schema.v1.json",
+  "title": "DqDoc",
+  "description": "<model>.dq.json: DQ expectations and scenarios for one model (D37). They drive Cogitator.",
+  "type": "object",
+  "properties": {
+    "$schema": {
+      "type": "string",
+      "pattern": "/dq\\.schema\\.v1\\.json$"
+    },
+    "formatVersion": {
+      "$ref": "model.schema.v1.json#/$defs/formatVersion"
+    },
+    "model": {
+      "description": "The model this file checks.",
+      "$ref": "model.schema.v1.json#/$defs/modelId"
+    },
+    "expectations": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/expectation"
+      }
+    },
+    "scenarios": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/scenario"
+      }
+    }
+  },
+  "required": [
+    "formatVersion",
+    "model",
+    "expectations",
+    "scenarios"
+  ],
+  "additionalProperties": false,
+  "$defs": {
+    "expectationId": {
+      "title": "ExpectationId",
+      "type": "string",
+      "pattern": "^exp_[a-z0-9]+(_[a-z0-9]+)*$"
+    },
+    "scenarioId": {
+      "title": "ScenarioId",
+      "type": "string",
+      "pattern": "^scn_[a-z0-9]+(_[a-z0-9]+)*$"
+    },
+    "qualifiedScenarioRef": {
+      "title": "QualifiedScenarioRef",
+      "description": "<modelId>:<scenarioId>, unique across the registry.",
+      "type": "string",
+      "pattern": "^[a-z0-9]+(_[a-z0-9]+)*:scn_[a-z0-9]+(_[a-z0-9]+)*$"
+    },
+    "relationshipRef": {
+      "title": "RelationshipRef",
+      "description": "Model relationship (local or <modelId>:rel_…) or registry link.",
+      "type": "string",
+      "pattern": "^(([a-z0-9]+(_[a-z0-9]+)*:)?rel_[a-z0-9]+(_[a-z0-9]+)*|lnk_[a-z0-9]+(_[a-z0-9]+)*)$"
+    },
+    "source": {
+      "title": "AssertionSource",
+      "enum": [
+        "human",
+        "agent",
+        "generated"
+      ]
+    },
+    "aggregation": {
+      "title": "Aggregation",
+      "enum": [
+        "count",
+        "countDistinct",
+        "sum",
+        "avg",
+        "min",
+        "max"
+      ]
+    },
+    "bound": {
+      "description": "Number, or ISO date/timestamp string for temporal attributes.",
+      "type": [
+        "number",
+        "string"
+      ]
+    },
+    "check": {
+      "title": "ExpectationCheck",
+      "type": "object",
+      "discriminator": {
+        "propertyName": "kind"
+      },
+      "required": [
+        "kind"
+      ],
+      "oneOf": [
+        {
+          "title": "NotNullCheck",
+          "description": "Column level.",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "notNull"
+            },
+            "attr": {
+              "$ref": "model.schema.v1.json#/$defs/attributeRef"
+            }
+          },
+          "required": [
+            "kind",
+            "attr"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "title": "InVvlCheck",
+          "description": "Column level: the value is an active code of the attribute's VVL.",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "inVvl"
+            },
+            "attr": {
+              "$ref": "model.schema.v1.json#/$defs/attributeRef"
+            }
+          },
+          "required": [
+            "kind",
+            "attr"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "title": "RangeCheck",
+          "description": "Column level, inclusive bounds.",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "range"
+            },
+            "attr": {
+              "$ref": "model.schema.v1.json#/$defs/attributeRef"
+            },
+            "min": {
+              "$ref": "#/$defs/bound"
+            },
+            "max": {
+              "$ref": "#/$defs/bound"
+            }
+          },
+          "required": [
+            "kind",
+            "attr"
+          ],
+          "additionalProperties": false,
+          "anyOf": [
+            {
+              "required": [
+                "min"
+              ]
+            },
+            {
+              "required": [
+                "max"
+              ]
+            }
+          ]
+        },
+        {
+          "title": "FormatCheck",
+          "description": "Column level: ECMAScript regex the whole value must match.",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "format"
+            },
+            "attr": {
+              "$ref": "model.schema.v1.json#/$defs/attributeRef"
+            },
+            "pattern": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "required": [
+            "kind",
+            "attr",
+            "pattern"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "title": "UniqueCheck",
+          "description": "Column level; several attributes make a composite key.",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "unique"
+            },
+            "attrs": {
+              "type": "array",
+              "items": {
+                "$ref": "model.schema.v1.json#/$defs/attributeRef"
+              },
+              "minItems": 1,
+              "uniqueItems": true
+            }
+          },
+          "required": [
+            "kind",
+            "attrs"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "title": "RowRuleCheck",
+          "description": "Row level: a cross-attribute rule every row satisfies.",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "rowRule"
+            },
+            "object": {
+              "$ref": "model.schema.v1.json#/$defs/objectId"
+            },
+            "expr": {
+              "$ref": "model.schema.v1.json#/$defs/expr"
+            }
+          },
+          "required": [
+            "kind",
+            "object",
+            "expr"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "title": "ReferentialCheck",
+          "description": "Set level: every child row has its parent (FK integrity), across models for registry links.",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "referential"
+            },
+            "relationship": {
+              "$ref": "#/$defs/relationshipRef"
+            }
+          },
+          "required": [
+            "kind",
+            "relationship"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "title": "RowCountCheck",
+          "description": "Set level: row-count bounds.",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "rowCount"
+            },
+            "object": {
+              "$ref": "model.schema.v1.json#/$defs/objectId"
+            },
+            "min": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "max": {
+              "type": "integer",
+              "minimum": 0
+            }
+          },
+          "required": [
+            "kind",
+            "object"
+          ],
+          "additionalProperties": false,
+          "anyOf": [
+            {
+              "required": [
+                "min"
+              ]
+            },
+            {
+              "required": [
+                "max"
+              ]
+            }
+          ]
+        },
+        {
+          "title": "AggregateCheck",
+          "description": "Set level: an aggregate compared with a value (per group when groupBy is set), e.g. allocation shares sum to 100.",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "aggregate"
+            },
+            "object": {
+              "$ref": "model.schema.v1.json#/$defs/objectId"
+            },
+            "aggregation": {
+              "$ref": "#/$defs/aggregation"
+            },
+            "measure": {
+              "description": "Omitted for count.",
+              "$ref": "model.schema.v1.json#/$defs/attributeRef"
+            },
+            "filter": {
+              "$ref": "model.schema.v1.json#/$defs/expr"
+            },
+            "groupBy": {
+              "type": "array",
+              "items": {
+                "$ref": "model.schema.v1.json#/$defs/attributeRef"
+              },
+              "minItems": 1,
+              "uniqueItems": true
+            },
+            "cmp": {
+              "enum": [
+                "eq",
+                "ne",
+                "lt",
+                "le",
+                "gt",
+                "ge"
+              ]
+            },
+            "value": {
+              "type": "number"
+            }
+          },
+          "required": [
+            "kind",
+            "object",
+            "aggregation",
+            "cmp",
+            "value"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "title": "NoOverlapCheck",
+          "description": "Temporal: SCD2 validity intervals of one business key never overlap.",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "noOverlap"
+            },
+            "object": {
+              "$ref": "model.schema.v1.json#/$defs/objectId"
+            }
+          },
+          "required": [
+            "kind",
+            "object"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "title": "NoGapsCheck",
+          "description": "Temporal: SCD2 validity intervals of one business key leave no gaps.",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "noGaps"
+            },
+            "object": {
+              "$ref": "model.schema.v1.json#/$defs/objectId"
+            }
+          },
+          "required": [
+            "kind",
+            "object"
+          ],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "expectationFields": {
+      "title": "ExpectationFields",
+      "type": "object",
+      "properties": {
+        "name": {
+          "$ref": "model.schema.v1.json#/$defs/name"
+        },
+        "severity": {
+          "description": "error = hard: Cogitator must satisfy it and dq check fails on it.",
+          "enum": [
+            "error",
+            "warning"
+          ]
+        },
+        "description": {
+          "type": "string"
+        },
+        "owner": {
+          "type": "string"
+        },
+        "source": {
+          "$ref": "#/$defs/source"
+        },
+        "applicableWhen": {
+          "description": "Only rows matching this Expr are checked.",
+          "$ref": "model.schema.v1.json#/$defs/expr"
+        },
+        "check": {
+          "$ref": "#/$defs/check"
+        }
+      },
+      "required": [
+        "name",
+        "severity",
+        "source",
+        "check"
+      ]
+    },
+    "expectation": {
+      "title": "Expectation",
+      "description": "A DQ expectation (D37): column, row, set or temporal level by check kind.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/expectationId"
+        }
+      },
+      "required": [
+        "id"
+      ],
+      "unevaluatedProperties": false,
+      "allOf": [
+        {
+          "$ref": "#/$defs/expectationFields"
+        }
+      ]
+    },
+    "coverage": {
+      "title": "CoverageTarget",
+      "type": "object",
+      "properties": {
+        "minRows": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "minShare": {
+          "description": "Share of the object's rows, 0 < x <= 1.",
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "maximum": 1
+        }
+      },
+      "additionalProperties": false,
+      "anyOf": [
+        {
+          "required": [
+            "minRows"
+          ]
+        },
+        {
+          "required": [
+            "minShare"
+          ]
+        }
+      ]
+    },
+    "scenarioFields": {
+      "title": "ScenarioFields",
+      "type": "object",
+      "properties": {
+        "name": {
+          "$ref": "model.schema.v1.json#/$defs/name"
+        },
+        "description": {
+          "type": "string"
+        },
+        "kind": {
+          "description": "violation: deliberately bad rows, generated only with --include-violations and labelled in the ledger.",
+          "enum": [
+            "valid",
+            "edge",
+            "violation"
+          ]
+        },
+        "object": {
+          "$ref": "model.schema.v1.json#/$defs/objectId"
+        },
+        "predicate": {
+          "$ref": "model.schema.v1.json#/$defs/expr"
+        },
+        "coverage": {
+          "$ref": "#/$defs/coverage"
+        },
+        "dependsOn": {
+          "description": "Parent scenarios.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/scenarioId"
+          },
+          "uniqueItems": true
+        },
+        "expectedBehaviour": {
+          "description": "Free text from experts, e.g. \"accrual is zero\".",
+          "type": "string"
+        },
+        "owner": {
+          "type": "string"
+        },
+        "source": {
+          "$ref": "#/$defs/source"
+        }
+      },
+      "required": [
+        "name",
+        "kind",
+        "object",
+        "predicate",
+        "coverage",
+        "source"
+      ]
+    },
+    "scenario": {
+      "title": "Scenario",
+      "description": "A named business situation the synthetic data must contain.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/scenarioId"
+        }
+      },
+      "required": [
+        "id"
+      ],
+      "unevaluatedProperties": false,
+      "allOf": [
+        {
+          "$ref": "#/$defs/scenarioFields"
+        }
+      ]
+    },
+    "addExpectationOp": {
+      "title": "AddExpectationOp",
+      "description": "id is optional; assigned from the name slug when omitted.",
+      "type": "object",
+      "properties": {
+        "op": {
+          "const": "addExpectation"
+        },
+        "id": {
+          "$ref": "#/$defs/expectationId"
+        }
+      },
+      "required": [
+        "op"
+      ],
+      "unevaluatedProperties": false,
+      "allOf": [
+        {
+          "$ref": "#/$defs/expectationFields"
+        }
+      ]
+    },
+    "removeExpectationOp": {
+      "title": "RemoveExpectationOp",
+      "type": "object",
+      "properties": {
+        "op": {
+          "const": "removeExpectation"
+        },
+        "id": {
+          "$ref": "#/$defs/expectationId"
+        }
+      },
+      "required": [
+        "op",
+        "id"
+      ],
+      "additionalProperties": false
+    },
+    "addScenarioOp": {
+      "title": "AddScenarioOp",
+      "description": "id is optional; assigned from the name slug when omitted.",
+      "type": "object",
+      "properties": {
+        "op": {
+          "const": "addScenario"
+        },
+        "id": {
+          "$ref": "#/$defs/scenarioId"
+        }
+      },
+      "required": [
+        "op"
+      ],
+      "unevaluatedProperties": false,
+      "allOf": [
+        {
+          "$ref": "#/$defs/scenarioFields"
+        }
+      ]
+    },
+    "removeScenarioOp": {
+      "title": "RemoveScenarioOp",
+      "type": "object",
+      "properties": {
+        "op": {
+          "const": "removeScenario"
+        },
+        "id": {
+          "$ref": "#/$defs/scenarioId"
+        }
+      },
+      "required": [
+        "op",
+        "id"
+      ],
+      "additionalProperties": false
+    },
+    "dqOp": {
+      "title": "DqOp",
+      "type": "object",
+      "discriminator": {
+        "propertyName": "op"
+      },
+      "required": [
+        "op"
+      ],
+      "oneOf": [
+        {
+          "$ref": "#/$defs/addExpectationOp"
+        },
+        {
+          "$ref": "#/$defs/removeExpectationOp"
+        },
+        {
+          "$ref": "#/$defs/addScenarioOp"
+        },
+        {
+          "$ref": "#/$defs/removeScenarioOp"
+        }
+      ]
+    },
+    "dqOpBatch": {
+      "title": "DqOpBatch",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/dqOp"
+      }
+    }
+  }
+}

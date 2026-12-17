@@ -1,12 +1,13 @@
-import type { Cardinality, ModelDoc, ModelObject, PhysicalObject, Settings } from '@stc/schema';
+import type { Attribute, Cardinality, ModelDoc, ModelObject, PhysicalObject, Settings } from '@stc/schema';
 import { diff } from '../diff/diff.js';
 import type { DocumentKind, OpContext } from '../doc/kind.js';
 import { parseRef } from '../ids/refs.js';
 import { uniqueId } from '../ids/slug.js';
 import { modelRules } from '../model/rules.js';
 import type { RegistryView } from '../registry/view.js';
-import { diag, type Diagnostic } from '../validate/codes.js';
-import { namingProblem } from './naming.js';
+import { diag, type Diagnostic, type Fix } from '../validate/codes.js';
+import { physicalizationFix } from './fix.js';
+import { namingProblem, physicalName } from './naming.js';
 import { bridge, pinMatches, withForeignKey, type BridgeInput, type Connection, type End } from './patterns/bridge.js';
 import { keyAttributes, oneToOne } from './patterns/one-to-one.js';
 import { scd2 } from './patterns/scd2.js';
@@ -27,13 +28,16 @@ export interface PhysCtx {
   name(name: string, path: string, objectId: string): string;
   /** Physical type for the model's target; PHYS_PARAM_INVALID when unmapped. */
   type(t: TypedValue, path: string, objectId: string): string;
-  invalid(path: string, objectId: string, message: string): void;
+  /** PHYS_PARAM_INVALID with the specific remedy, and fixes when one is machine-applicable. */
+  invalid(path: string, objectId: string, message: string, hint: string, fixes?: Fix[]): void;
   /** The object/relationship `params[key]`, else `settings[key]` (#85), with the pointer it came from ('' for a link param). */
   setting<K extends OverridableSetting>(key: K, params: Partial<Pick<Settings, K>> | undefined, paramsPath: string): { value: Settings[K]; path: string };
 }
 
 /** Settings an object or relationship may override in its physicalization params (#85). */
 export type OverridableSetting = 'surrogateKey' | 'auditColumns' | 'scd2' | 'fkReferences';
+
+const PHYSICALIZE: Fix = { title: 'Run stc physicalize', ops: [], physicalize: true };
 
 export type PatternInput = { kind: 'object'; object: ModelObject; path: string } | BridgeInput;
 
@@ -81,7 +85,8 @@ export function physicalize(model: ModelDoc, registry?: RegistryView, patterns: 
     return object && table && keyObject ? { end, modelId: m.model.id, foreign: m !== model, table, object, keyObject } : undefined;
   };
 
-  const connect = (c: Connection & { cardinality: Cardinality; toOptional: boolean | undefined; bridged: boolean; from: ReturnType<typeof endOf>; to: ReturnType<typeof endOf> }): void => {
+  type Declared = { a: Attribute; path: string };
+  const connect = (c: Connection & { cardinality: Cardinality; toOptional: boolean | undefined; bridged: boolean; declared: readonly Declared[]; from: ReturnType<typeof endOf>; to: ReturnType<typeof endOf> }): void => {
     if (!c.from || !c.to) return; // a conceptual-only end has no table
     // Override -> setting -> surrogateKey; a target without a surrogate is referenced by its key attributes.
     const refs = ctx.setting('fkReferences', c.params, c.paramsPath).value ?? 'surrogateKey';
@@ -103,36 +108,61 @@ export function physicalize(model: ModelDoc, registry?: RegistryView, patterns: 
         return col ? [{ attr: a.id, slug: a.id.slice('att_'.length), col }] : [];
       });
       if (keys.length) return { ...e, keys };
-      ctx.invalid(c.path, c.source, `${c.source} references ${e.object.id}, which has no primary-key or business-key attributes.`);
+      ctx.invalid(c.path, c.source, `${c.source} references ${e.object.id}, which has no primary-key or business-key attributes.`, `Give ${e.object.id} a primary key (keyRole primary) or a business key.`);
       return undefined;
     };
     const from = withKeys(c.from);
     const to = c.bridged ? withKeys(c.to) : { ...c.to, keys: [] };
     if (!from || !to) return;
-    if (c.tableName !== undefined && !c.bridged) ctx.invalid(c.tableNamePath, c.source, `${c.source} pins tableName, which only applies to pattern bridge.`);
-    if (c.params?.auditColumns !== undefined && !c.bridged) ctx.invalid(c.paramsPath && `${c.paramsPath}/auditColumns`, c.source, `${c.source} sets auditColumns, which only applies to pattern bridge.`);
+    if (c.tableName !== undefined && !c.bridged) {
+      ctx.invalid(c.tableNamePath, c.source, `${c.source} pins tableName, which only applies to pattern bridge.`, `Remove tableName from ${c.source}, or set its pattern to bridge.`, physicalizationFix(model, c.tableNamePath, `Remove tableName from ${c.source}`));
+    }
+    if (c.params?.auditColumns !== undefined && !c.bridged) {
+      ctx.invalid(c.paramsPath && `${c.paramsPath}/auditColumns`, c.source, `${c.source} sets auditColumns, which only applies to pattern bridge.`, `Remove auditColumns from ${c.source}, or set its pattern to bridge.`, physicalizationFix(model, `${c.paramsPath}/auditColumns`, `Remove auditColumns from ${c.source}`));
+    }
     c.pins.forEach((p, k) => {
       const e = p.end === 'from' ? from : to;
       const what = p.attr ?? 'surrogate key';
       if (!e.keys.some((key) => pinMatches(p, e, key.attr)) || (!c.bridged && p.end === 'to')) {
-        ctx.invalid(`${c.pinsPath}/${k}`, c.source, `Pinned FK column ${what} (${p.end}) is not what the ${p.end} end of ${c.source} references (see fkReferences).`);
+        ctx.invalid(`${c.pinsPath}/${k}`, c.source, `Pinned FK column ${what} (${p.end}) is not what the ${p.end} end of ${c.source} references (see fkReferences).`, `Pin a column the ${p.end} end references, or remove this pin.`, physicalizationFix(model, `${c.pinsPath}/${k}`, `Remove the ${what} pin from ${c.source}`));
       } else if (c.pins.slice(0, k).some((q) => q.end === p.end && q.attr === p.attr)) {
-        ctx.invalid(`${c.pinsPath}/${k}`, c.source, `FK column ${what} (${p.end}) of ${c.source} is pinned twice.`);
+        ctx.invalid(`${c.pinsPath}/${k}`, c.source, `FK column ${what} (${p.end}) of ${c.source} is pinned twice.`, 'Remove this second pin.', physicalizationFix(model, `${c.pinsPath}/${k}`, `Remove the second ${what} pin from ${c.source}`));
+      }
+    });
+    // Declared FK attributes (D43; the rules put them on the `to` object): each takes the place of one derived FK column.
+    const declared = c.declared.flatMap(({ a, path }) => {
+      const want = a.fkOf?.attr;
+      const key = want !== undefined ? from.keys.find((k) => k.attr === want) : from.keys.length === 1 ? from.keys[0] : undefined;
+      const column = to.table.columns.find((x) => x.realizes === a.id);
+      const bad = (at: string, message: string): [] => (ctx.diags.push(diag('FK_ATTRIBUTE_INVALID', at, a.id, message)), []);
+      if (!key || !column) {
+        const refs = from.keys.map((k) => k.attr ?? 'its surrogate key').join(', ');
+        return bad(`${path}/fkOf`, `${a.id} declares an FK column of ${c.source}, whose from end references ${refs}; set fkOf.attr to one of those key attributes (or omit it for a single key), see fkReferences.`);
+      }
+      if (column.physicalType !== key.col.physicalType) {
+        return bad(`${path}/logicalType`, `${a.id} is ${column.physicalType} but the key it references is ${key.col.physicalType}; change its logicalType (or physicalType override) to match.`);
+      }
+      return [{ end: 'from' as const, ...(key.attr !== undefined && { attr: key.attr }), name: column.name, column, path }];
+    });
+    declared.forEach((d, k) => {
+      if ([...c.pins, ...declared.slice(0, k)].some((p) => pinMatches(p, from, d.attr))) {
+        ctx.diags.push(diag('FK_ATTRIBUTE_INVALID', `${d.path}/fkOf`, d.column.realizes ?? c.source, `FK column ${d.attr ?? 'surrogate key'} of ${c.source} is already declared or pinned; keep one.`));
       }
     });
     if (c.bridged) {
       tables.push(...pattern('bridge').expand({ ...c, kind: 'bridge', from, to }, ctx));
     } else if (c.cardinality === 'M:N') {
-      ctx.invalid(c.path, c.source, `${c.source} is M:N, so it needs pattern bridge; FK columns cannot carry it.`);
+      ctx.invalid(c.path, c.source, `${c.source} is M:N, so pattern fk cannot carry it; use bridge or omit the pattern.`, `Omit the pattern of ${c.source} (M:N defaults to bridge), or change its cardinality to 1:N.`);
     } else if (to.foreign) {
-      ctx.invalid(c.path, c.source, `${c.source} puts FK columns on ${c.to.object.id}, which is not in the owner model ${model.model.id}.`);
+      ctx.invalid(c.path, c.source, `${c.source} puts FK columns on ${c.to.object.id}, which is not in the owner model ${model.model.id}.`, `Make the model that holds ${c.to.object.id} the owner of ${c.source}, or set its pattern to bridge.`);
     } else {
       // FK columns go on the `to` (many) side; NOT NULL only when every `to` must relate to a `from` (D58)
       // and every row is a `to` (not so for a subtype rolled up into its supertype's table).
-      tables.splice(tables.indexOf(to.table), 1, withForeignKey(to.table, from, c, ctx, c.toOptional !== false || c.to.keyObject !== c.to.object));
+      tables.splice(tables.indexOf(to.table), 1, withForeignKey(to.table, from, { ...c, pins: [...declared, ...c.pins] }, ctx, c.toOptional !== false || c.to.keyObject !== c.to.object));
     }
   };
 
+  const declared = model.objects.flatMap((o, i) => o.attributes.flatMap((a, j) => (a.fkOf ? [{ a, path: `/objects/${i}/attributes/${j}` }] : [])));
   model.relationships
     .map((r, i) => ({ r, path: `/relationships/${i}` }))
     .sort((a, b) => byId(a.r, b.r))
@@ -150,7 +180,8 @@ export function physicalize(model: ModelDoc, registry?: RegistryView, patterns: 
         paramsPath: `${path}/physicalization/params`,
         cardinality: r.cardinality,
         toOptional: r.toOptional,
-        bridged: r.physicalization?.pattern === 'bridge',
+        bridged: r.physicalization?.pattern === 'bridge' || r.cardinality === 'M:N', // D62: M:N defaults to bridge
+        declared: declared.filter((d) => d.a.fkOf?.relationship === r.id),
         from: endOf('from', model, r.from),
         to: endOf('to', model, r.to),
       }),
@@ -162,7 +193,7 @@ export function physicalize(model: ModelDoc, registry?: RegistryView, patterns: 
       const { modelId, id } = parseRef(l[end]);
       const m = modelId === model.model.id ? model : registry?.model(modelId ?? '');
       if (!m?.objects.some((o) => o.id === id)) {
-        ctx.diags.push(diag('REF_CROSS_UNRESOLVED', '', l.id, `Registry link ${l.id} ${end} ${l[end]} does not resolve, so it was not physicalized.`));
+        ctx.diags.push(diag('REF_CROSS_UNRESOLVED', '', l.id, `Registry link ${l.id} ${end} ${l[end]} does not resolve, so it was not physicalized.`, `Point ${l.id} ${end} at an object that exists, in registry.json.`));
         return null;
       }
       return endOf(end, m, id);
@@ -181,7 +212,8 @@ export function physicalize(model: ModelDoc, registry?: RegistryView, patterns: 
       paramsPath: '',
       cardinality: l.cardinality,
       toOptional: l.toOptional,
-      bridged: l.physicalization.pattern === 'bridge',
+      bridged: (l.physicalization.pattern ?? (l.cardinality === 'M:N' ? 'bridge' : 'fk')) === 'bridge',
+      declared: [],
       from: ends[0],
       to: ends[1],
     });
@@ -205,24 +237,33 @@ function context(model: ModelDoc): PhysCtx {
     },
     name(name, path, objectId) {
       const problem = namingProblem(name, model.settings.namingStandard);
-      if (problem) diags.push(diag('NAMING_VIOLATION', path, objectId, `Physical name ${problem} (settings.namingStandard).`));
+      if (problem) diags.push(diag('NAMING_VIOLATION', path, objectId, `Physical name ${problem} (settings.namingStandard).`, ...namingRemedy(model, name, path, objectId)));
       return name;
     },
     type(t, path, objectId) {
       const out = physicalType(t, model.settings);
       if (out !== undefined) return out;
       const target = model.settings.targets?.[0] ?? 'databricks';
-      diags.push(diag('PHYS_PARAM_INVALID', path, objectId, `No ${target} type for ${t.logicalType}; add settings.typeMapping.${target}.${t.logicalType}.`));
+      diags.push(diag('PHYS_PARAM_INVALID', path, objectId, `No ${target} type for ${t.logicalType}.`, `Add settings.typeMapping.${target}.${t.logicalType}, or use another logical type.`));
       return t.logicalType;
     },
-    invalid(path, objectId, message) {
-      diags.push(diag('PHYS_PARAM_INVALID', path, objectId, message));
+    invalid(path, objectId, message, hint, fixes) {
+      diags.push(diag('PHYS_PARAM_INVALID', path, objectId, message, hint, fixes));
     },
     setting(key, params, paramsPath) {
       const own = params?.[key];
       return own !== undefined ? { value: own, path: paramsPath && `${paramsPath}/${key}` } : { value: model.settings[key], path: `/settings/${key}` };
     },
   };
+}
+
+/** Hint and fixes for a name that breaks the standard: a pinned name can be re-pinned in conforming form. */
+function namingRemedy(model: ModelDoc, name: string, path: string, objectId: string): [string, Fix[]] {
+  if (path.startsWith('/settings/')) return [`Change ${path.slice(1).replace(/\//g, '.')} or settings.namingStandard.`, []];
+  if (!path.includes('/physicalization/')) return [`Rename ${objectId}, or pin a conforming physical name in its physicalization params.`, []];
+  const conforming = physicalName(name, model.settings.namingStandard);
+  if (conforming === name || namingProblem(conforming, model.settings.namingStandard)) return ['Pin a name that follows settings.namingStandard.', []];
+  return [`Pin "${conforming}" instead.`, physicalizationFix(model, path, `Pin "${conforming}" instead of "${name}"`, conforming)];
 }
 
 /** Tables for logical objects, in object-ID order so collision suffixes are stable. */
@@ -244,7 +285,7 @@ function duplicates(model: ModelDoc, tables: readonly PhysicalObject[], ctx: Phy
   const check = (names: readonly string[], what: string, t: PhysicalObject): void => {
     const seen = new Set<string>();
     for (const n of names) {
-      if (seen.has(n.toLowerCase())) ctx.diags.push(diag('NAMING_VIOLATION', ...source(t), `Physical ${what} name "${n}" is used twice; rename or pin one.`));
+      if (seen.has(n.toLowerCase())) ctx.diags.push(diag('NAMING_VIOLATION', ...source(t), `Physical ${what} name "${n}" is used twice.`, 'Rename one of the two logical elements, or pin a different physical name.'));
       seen.add(n.toLowerCase());
     }
   };
@@ -276,7 +317,7 @@ export function checkPhysical(doc: ModelDoc, ctx: OpContext, kind: DocumentKind<
 }
 
 export function unchecked(): Diagnostic {
-  return diag('REF_CROSS_UNCHECKED', '/physical', null, 'The physical section has tables from registry links; without a registry it cannot be checked or regenerated.');
+  return diag('REF_CROSS_UNCHECKED', '/physical', null, 'The physical section has tables from registry links; without a registry it cannot be checked or regenerated.', 'Run with --registry so the link tables can be checked and regenerated.');
 }
 
 function drift(doc: ModelDoc, fresh: PhysicalObject[], kind: DocumentKind<ModelDoc, never>): Diagnostic[] {
@@ -295,7 +336,7 @@ function drift(doc: ModelDoc, fresh: PhysicalObject[], kind: DocumentKind<ModelD
     const base = at.get(c.id) ?? (c.parentId !== undefined ? `${at.get(c.parentId) ?? '/physical'}/columns` : '/physical');
     const path = c.kind === 'changed' || c.kind === 'reordered' ? base + (fields[0]?.path ?? '') : base;
     const what = c.kind === 'added' ? 'is missing from the stored physical section' : c.kind === 'removed' ? 'is not generated by the engine' : `is ${c.kind} (${fields.map((f) => f.path).join(', ')})`;
-    out.push(diag('PHYSICAL_DRIFT', path, c.id, `${c.id} ${what}; physical is generated (D23): run stc physicalize.`));
+    out.push(diag('PHYSICAL_DRIFT', path, c.id, `${c.id} ${what}.`, 'Run stc physicalize; physical is generated (D23), so hand edits are overwritten.', [PHYSICALIZE]));
   }
   if (stale[0] !== undefined) {
     out.push(
@@ -303,7 +344,9 @@ function drift(doc: ModelDoc, fresh: PhysicalObject[], kind: DocumentKind<ModelD
         'PHYSICAL_ENGINE_VERSION',
         `${at.get(stale[0]) ?? '/physical'}/generatedBy/engineVersion`,
         stale[0],
-        `${stale.length} table(s) were generated by another engine version (now ${ENGINE_VERSION}); run stc physicalize to refresh.`,
+        `${stale.length} table(s) were generated by another engine version (now ${ENGINE_VERSION}).`,
+        'Run stc physicalize to refresh generatedBy.',
+        [PHYSICALIZE],
       ),
     );
   }

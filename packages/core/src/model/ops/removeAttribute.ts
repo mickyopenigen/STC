@@ -6,7 +6,7 @@ export const removeAttribute: ModelOpDef<'removeAttribute'> = {
   validate(doc, op) {
     const at = attributeAt(doc, op.id);
     if (!at) return notFound('/objects', op.id, 'attribute');
-    return stillReferenced(doc, op.id, refersTo(doc, new Set([op.id])), `/objects/${at[0]}/attributes/${at[1]}`);
+    return stillReferenced(doc, op.id, refersTo(doc, new Set([op.id])), `/objects/${at[0]}/attributes/${at[1]}`, op);
   },
   apply(doc, op) {
     const [oi, ai] = attributeAt(doc, op.id)!;

@@ -1,11 +1,11 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { Background, Controls, ReactFlow, type ColorMode, type Edge, type Node, type NodeChange, type ReactFlowInstance } from '@xyflow/react';
 import type { Diagnostic } from '@stc/core';
-import type { ModelOp } from '@stc/schema';
-import { addObject, connect, removeAttribute, removeObject } from '../edit/ops.js';
+import type { DiagramNode, ModelOp } from '@stc/schema';
+import { addDiagram, addObject, connect, removeAttribute, removeObject, renameDiagram } from '../edit/ops.js';
 import type { HostPort, StateMessage } from '../protocol.js';
 import { buildGraph, GRID, neighbourhood, pickDiagram, VIEW_LAYERS, type ViewLayer } from '../view/graph.js';
-import { autoLayoutOps, moveOps } from '../view/layout.js';
+import { autoLayoutNodes, movedNodes, shownNodes } from '../view/layout.js';
 import { CanvasEnvContext, SelectContext, type CanvasEnv, type Selection } from './context.js';
 import { PropertiesPanel } from './PropertiesPanel.js';
 import { PropertiesPopover } from './Popover.js';
@@ -96,6 +96,30 @@ function AddObjectForm({ onAdd }: { onAdd(name: string): void }) {
   );
 }
 
+/** Inline name prompt for renames and new diagrams. Posts nothing itself; an empty name submits nothing. */
+function NameForm(props: { label: string; initial: string; submit: string; onSubmit(name: string): void; onCancel(): void; children?: ReactNode }) {
+  return (
+    <form
+      className="stc-inline-form stc-rename"
+      onSubmit={(e) => {
+        e.preventDefault();
+        const name = String(new FormData(e.currentTarget).get('name') ?? '').trim();
+        if (name) props.onSubmit(name);
+      }}
+    >
+      {props.children}
+      <label>
+        {props.label}{' '}
+        <input name="name" defaultValue={props.initial} autoFocus onKeyDown={(e) => e.key === 'Escape' && props.onCancel()} />
+      </label>
+      <button type="submit">{props.submit}</button>
+      <button type="button" onClick={props.onCancel}>
+        Cancel
+      </button>
+    </form>
+  );
+}
+
 const SHORTCUTS =
   'Selecting an object highlights its connections. Shortcuts on a selected object: Enter opens its properties (Escape closes them), A adds an attribute, F2 renames, Delete removes. / or Ctrl+F searches.';
 
@@ -122,7 +146,12 @@ export function Canvas({ state, layer, onLayerChange, host, rejected, landscapeR
     if (openIt) setOpen(true);
   }, []);
   const [drag, setDrag] = useState<{ id: string; position: { x: number; y: number } } | null>(null);
+  // An object or diagram id being renamed.
   const [renaming, setRenaming] = useState<string | null>(null);
+  // Positions for a diagram the user is naming: from "New diagram", or a drag or auto-layout on a model without one.
+  const [seed, setSeed] = useState<DiagramNode[] | null>(null);
+  // Diagram ids before an addDiagram was posted, to switch to the one core adds (it assigns the id).
+  const createdFrom = useRef<Set<string> | null>(null);
   const [query, setQuery] = useState('');
   const [notice, setNotice] = useState('');
   const [flow, setFlow] = useState<ReactFlowInstance | null>(null);
@@ -133,7 +162,13 @@ export function Canvas({ state, layer, onLayerChange, host, rejected, landscapeR
   }, [landscapeRequest]);
 
   // Fresh host state supersedes the optimistic position of a dropped node.
-  useEffect(() => setDrag(null), [state]);
+  useEffect(() => {
+    setDrag(null);
+    const before = createdFrom.current;
+    createdFrom.current = null;
+    const added = before && state?.doc?.diagrams.find((d) => !before.has(d.id));
+    if (added) setDiagramId(added.id);
+  }, [state]);
   useEffect(() => {
     if (!selection) setOpen(false);
   }, [selection]);
@@ -149,8 +184,6 @@ export function Canvas({ state, layer, onLayerChange, host, rejected, landscapeR
     [doc, layer, diagram, registry, ghosts],
   );
   const editable = doc !== null && layer !== 'physical';
-  // Moving a ghost only changes this model's diagram, so ghosts drag like local objects.
-  const canLayout = editable && diagram !== undefined;
   const selectedAttr = selection?.kind === 'attribute' ? selection.id : undefined;
   const selected = useMemo(
     () => (selectedAttr ? (doc?.objects.find((o) => o.attributes.some((a) => a.id === selectedAttr))?.id ?? null) : selection?.kind === 'object' ? selection.id : null),
@@ -166,13 +199,14 @@ export function Canvas({ state, layer, onLayerChange, host, rejected, landscapeR
         className: `${focusClass(focus?.nodes, n.id)}${editable && n.type === 'object' ? ' nopan' : ''}`,
         ...(drag?.id === n.id ? { position: drag.position } : {}),
         ...(selectedAttr && n.id === selected ? { data: { ...n.data, selectedAttr } } : {}),
-        draggable: canLayout && n.type !== 'table',
+        // Moving a ghost only changes this model's diagram, so ghosts drag like local objects.
+        draggable: editable && n.type !== 'table',
         connectable: editable && n.type === 'object',
         deletable: false,
         selectable: true,
         selected: n.id === selected,
       })),
-    [graph, drag, canLayout, editable, selected, selectedAttr, focus],
+    [graph, drag, editable, selected, selectedAttr, focus],
   );
   const edges = useMemo<Edge[]>(
     () =>
@@ -194,6 +228,13 @@ export function Canvas({ state, layer, onLayerChange, host, rejected, landscapeR
   // Ghost (qualified) and physical ids never match: only this model's objects can be edited.
   const localObject = (id: string | null | undefined) => (editable && id ? doc!.objects.find((o) => o.id === id) : undefined);
   const renamingObject = localObject(renaming);
+  const renamingDiagram = editable && renaming && renaming === diagram?.id ? diagram : undefined;
+  /** Saves layout positions in the shown diagram, or offers to create one when the model has none. */
+  const place = (nodes: DiagramNode[] | null) => {
+    if (!nodes) setDrag(null);
+    else if (diagram) emit([{ op: 'setLayout', diagramId: diagram.id, nodes }]);
+    else setSeed(nodes);
+  };
   // The popover sits beside the selected object, or a selected relationship's source object.
   const anchor = selected ?? (selection?.kind === 'relationship' ? graph?.edges.find((e) => e.id === selection.id)?.source : undefined);
   const closePopover = () => {
@@ -269,12 +310,22 @@ export function Canvas({ state, layer, onLayerChange, host, rejected, landscapeR
             </select>
           </label>
         )}
+        {editable && diagram && mode === 'diagram' && (
+          <button type="button" onClick={() => setRenaming(diagram.id)}>
+            Rename diagram
+          </button>
+        )}
+        {editable && mode === 'diagram' && (
+          <button type="button" title="Save the current positions as a new diagram" onClick={() => graph && setSeed(shownNodes(diagram?.nodes ?? [], graph))}>
+            New diagram
+          </button>
+        )}
         {doc && (
           <button
             type="button"
-            disabled={!canLayout || mode !== 'diagram'}
-            title={diagram ? 'Arrange this diagram automatically' : 'This model has no diagram to save a layout in'}
-            onClick={() => graph && diagram && emit(autoLayoutOps(diagram.id, diagram.nodes, graph))}
+            disabled={!editable || mode !== 'diagram'}
+            title={diagram ? 'Arrange this diagram automatically' : 'Arrange automatically and save the layout in a new diagram'}
+            onClick={() => graph && place(autoLayoutNodes(diagram?.nodes ?? [], graph))}
           >
             Auto-layout
           </button>
@@ -312,25 +363,37 @@ export function Canvas({ state, layer, onLayerChange, host, rejected, landscapeR
           {notice}
         </span>
       </div>
-      {renamingObject && (
-        <form
-          className="stc-inline-form stc-rename"
-          onSubmit={(e) => {
-            e.preventDefault();
-            const name = String(new FormData(e.currentTarget).get('name') ?? '').trim();
-            if (name && name !== renamingObject.name) emit([{ op: 'updateObject', id: renamingObject.id, set: { name } }]);
+      {(renamingObject ?? renamingDiagram) && (
+        <NameForm
+          key={renaming}
+          label={renamingObject ? `Rename ${renamingObject.name}` : `Rename diagram ${renamingDiagram!.name}`}
+          initial={(renamingObject ?? renamingDiagram)!.name}
+          submit="Rename"
+          onCancel={() => setRenaming(null)}
+          onSubmit={(name) => {
+            if (renamingObject && name !== renamingObject.name) emit([{ op: 'updateObject', id: renamingObject.id, set: { name } }]);
+            if (renamingDiagram && name !== renamingDiagram.name) emit(renameDiagram(renamingDiagram.id, name));
             setRenaming(null);
           }}
+        />
+      )}
+      {seed && editable && (
+        <NameForm
+          label="New diagram name"
+          initial={diagram ? `Diagram ${doc!.diagrams.length + 1}` : 'Main'}
+          submit="Create diagram"
+          onCancel={() => {
+            setSeed(null);
+            setDrag(null);
+          }}
+          onSubmit={(name) => {
+            createdFrom.current = new Set(doc!.diagrams.map((d) => d.id));
+            emit(addDiagram(name, seed));
+            setSeed(null);
+          }}
         >
-          <label>
-            Rename {renamingObject.name}{' '}
-            <input name="name" defaultValue={renamingObject.name} autoFocus onKeyDown={(e) => e.key === 'Escape' && setRenaming(null)} />
-          </label>
-          <button type="submit">Rename</button>
-          <button type="button" onClick={() => setRenaming(null)}>
-            Cancel
-          </button>
-        </form>
+          {!diagram && <span>Positions are saved in a diagram, and this model has none yet. Create one to keep this layout.</span>}
+        </NameForm>
       )}
       {!doc && <DiagnosticsBanner title="The model cannot be shown until these problems are fixed." diagnostics={state.diagnostics} />}
       {doc && errors.length > 0 && <DiagnosticsBanner title="The model has validation errors." diagnostics={errors} />}
@@ -364,12 +427,8 @@ export function Canvas({ state, layer, onLayerChange, host, rejected, landscapeR
                 forceColorMode={colorMode}
                 onInit={setFlow}
                 onNodesChange={onNodesChange}
-                onNodeDragStop={(_, node) => {
-                  const ops = graph && diagram ? moveOps(diagram.id, diagram.nodes, graph, node.id, node.position) : null;
-                  if (ops) emit(ops);
-                  else setDrag(null);
-                }}
-                nodesDraggable={canLayout}
+                onNodeDragStop={(_, node) => place(graph && movedNodes(diagram?.nodes ?? [], graph, node.id, node.position))}
+                nodesDraggable={editable}
                 nodesConnectable={editable}
                 onConnect={(c) => emit(connect(doc!, c.source, c.target))}
                 onNodeClick={(_e, n) => n.type === 'object' && select({ kind: 'object', id: n.id })}

@@ -33,7 +33,7 @@ export function mergeDocs<D>(kind: DocumentKind<D, never>, base: D | undefined, 
   const conflicts: MergeConflict[] = [];
   const conflict = (at: Path, b: unknown, o: unknown, t: unknown, message: string): unknown => {
     if (at.real[0] === LAYOUT_SECTION) return opts.layout === 'theirs' ? t : o;
-    const c: MergeConflict = diag('MERGE_CONFLICT', toPointer(at.real), at.objectId, message);
+    const c: MergeConflict = diag('MERGE_CONFLICT', toPointer(at.real), at.objectId, message, 'Ours was kept; if theirs should win, apply it with an op.');
     if (b !== undefined) c.base = b;
     if (o !== undefined) c.ours = o;
     if (t !== undefined) c.theirs = t;

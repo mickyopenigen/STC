@@ -1,6 +1,7 @@
 import type { Attribute, AuditColumns, LogicalType, ModelObject, PhysicalColumn, PhysicalObject } from '@stc/schema';
 import { slugify, uniqueId } from '../../ids/slug.js';
 import type { PatternDef, PhysCtx } from '../engine.js';
+import { physicalizationFix } from '../fix.js';
 import { physicalName, tableName } from '../naming.js';
 
 export const oneToOne: PatternDef = {
@@ -64,16 +65,17 @@ export function objectTable(o: ModelObject, path: string, ctx: PhysCtx, pattern:
   const taken = new Set<string>();
   const scd2 = pattern === 'scd2';
   if (params.discriminatorColumn !== undefined && pattern !== 'subtype.rollup') {
-    ctx.invalid(`${path}/physicalization/params/discriminatorColumn`, o.id, `${o.id} pins discriminatorColumn, which only applies to pattern subtype.rollup.`);
+    const at = `${path}/physicalization/params/discriminatorColumn`;
+    ctx.invalid(at, o.id, `${o.id} pins discriminatorColumn, which only applies to pattern subtype.rollup.`, `Remove discriminatorColumn from ${o.id}, or set its pattern to subtype.rollup.`, physicalizationFix(ctx.model, at, `Remove discriminatorColumn from ${o.id}`));
   }
-  if (params.scd2 !== undefined && !scd2) ctx.invalid(`${paramsPath}/scd2`, o.id, `${o.id} sets scd2 column names, which only apply to pattern scd2.`);
-  if (params.surrogateKey !== undefined && inherited) ctx.invalid(`${paramsPath}/surrogateKey`, o.id, `${o.id} is keyed by its supertype's key, so it cannot set surrogateKey.`);
+  if (params.scd2 !== undefined && !scd2) ctx.invalid(`${paramsPath}/scd2`, o.id, `${o.id} sets scd2 column names, which only apply to pattern scd2.`, `Remove scd2 from ${o.id}'s params, or set its pattern to scd2.`, physicalizationFix(ctx.model, `${paramsPath}/scd2`, `Remove scd2 from ${o.id}`));
+  if (params.surrogateKey !== undefined && inherited) ctx.invalid(`${paramsPath}/surrogateKey`, o.id, `${o.id} is keyed by its supertype's key, so it cannot set surrogateKey.`, `Remove surrogateKey from ${o.id}'s params.`, physicalizationFix(ctx.model, `${paramsPath}/surrogateKey`, `Remove surrogateKey from ${o.id}`));
   const attrs = attributeColumns(o, path, id, taken, ctx);
 
   const skSetting = ctx.setting('surrogateKey', params, paramsPath);
   const skName = skSetting.value?.name;
   const strategy = inherited ? 'none' : (skSetting.value?.strategy ?? (scd2 ? 'identity' : 'none'));
-  if (scd2 && strategy === 'none') ctx.invalid(`${skSetting.path}/strategy`, o.id, `${o.id} uses scd2, which needs a surrogate key, but the strategy is none.`);
+  if (scd2 && strategy === 'none') ctx.invalid(`${skSetting.path}/strategy`, o.id, `${o.id} uses scd2, which needs a surrogate key, but the strategy is none.`, `Set the surrogate-key strategy to identity or uuid, or give ${o.id} another pattern.`);
   const sk: PhysicalColumn[] =
     strategy === 'none'
       ? []

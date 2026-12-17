@@ -1,7 +1,7 @@
 import type { SchemaError } from '@stc/schema';
 import { parseJson } from '../json/parse.js';
 import { serialize } from '../json/serialize.js';
-import { diag, fromPointer, type Diagnostic } from '../validate/codes.js';
+import { CODES, diag, fromPointer, type Diagnostic } from '../validate/codes.js';
 import type { DocumentKind, OpContext, OpDef } from './kind.js';
 
 export type LoadResult<D> = { ok: true; doc: D } | { ok: false; errors: Diagnostic[] };
@@ -20,7 +20,7 @@ export function load<D>(text: string, kind: DocumentKind<D, never>): LoadResult<
     const supported = kind.formatVersions.map((m) => `${m}.x`).join(', ');
     return {
       ok: false,
-      errors: [diag('FORMAT_VERSION_UNSUPPORTED', '/formatVersion', null, `formatVersion ${fv} is not supported (reads ${supported}).`)],
+      errors: [diag('FORMAT_VERSION_UNSUPPORTED', '/formatVersion', null, `formatVersion ${fv} is not supported (reads ${supported}).`, `Open this file with an stc release that reads formatVersion ${fv}.`)],
     };
   }
   const errors = kind.validateSchema(v);
@@ -35,7 +35,7 @@ export function checkCanonical<D>(text: string, doc: D, kind: DocumentKind<D, ne
   const b = canonical.split('\n');
   let line = 0;
   while (a[line] === b[line]) line++;
-  return [diag('FMT_NOT_CANONICAL', '', null, `Not in canonical form from line ${line + 1}; re-serialize with stc to fix.`)];
+  return [diag('FMT_NOT_CANONICAL', '', null, `Not in canonical form from line ${line + 1}.`, CODES.FMT_NOT_CANONICAL.fix)];
 }
 
 /**
@@ -54,7 +54,7 @@ export function applyOps<D, O extends { op: string }>(
   for (const [opIndex, raw] of ops.entries()) {
     const def = Object.hasOwn(kind.ops, raw.op) ? (kind.ops as Readonly<Record<string, OpDef<D, O>>>)[raw.op] : undefined;
     if (!def) {
-      return { ok: false, errors: [{ ...diag('OP_UNKNOWN', '', null, `No op "${raw.op}" for ${kind.kind} documents.`), opIndex }] };
+      return { ok: false, errors: [{ ...diag('OP_UNKNOWN', '', null, `No op "${raw.op}" for ${kind.kind} documents.`, `Use a ${kind.kind} op from \`stc schema ops\`; "${raw.op}" is not one.`), opIndex }] };
     }
     const op = def.resolve ? def.resolve(cur, raw, ctx) : raw;
     const errors = def.validate(cur, op, ctx).filter((d) => d.severity === 'error');
@@ -92,14 +92,33 @@ export function schemaDiagnostics(validate: { (v: unknown): boolean; errors?: Sc
     const path = e.instancePath;
     const { id, node } = walk(value, path);
     if (e.keyword === 'pattern' && String(e.params.pattern).endsWith(ID_PATTERN_TAIL)) {
-      return diag('ID_FORMAT', path, id, `${JSON.stringify(node)} is not a valid ID or reference (${String(e.params.pattern)}).`);
+      return diag('ID_FORMAT', path, id, `${JSON.stringify(node)} is not a valid ID or reference (${String(e.params.pattern)}).`, `Use a lowercase <prefix>_<slug> ID here, e.g. obj_customer, or <modelId>:<id> for another model.`);
     }
     if (e.keyword === 'enum' && node === 'physical' && /^\/objects\/\d+\/layers\/\d+$/.test(path)) {
-      return diag('LAYER_PHYSICAL_IN_OBJECTS', path, id, 'Objects cannot carry the physical layer; physical tables are generated (D46).');
+      return diag('LAYER_PHYSICAL_IN_OBJECTS', path, id, 'Objects cannot carry the physical layer; physical tables are generated (D46).', 'Remove "physical" from these layers; stc physicalize generates the table.');
     }
     const extra = e.keyword === 'additionalProperties' ? ` (${String(e.params.additionalProperty)})` : '';
-    return diag('SCHEMA_INVALID', path, id, `${e.message ?? e.keyword}${extra}`);
+    return diag('SCHEMA_INVALID', path, id, `${e.message ?? e.keyword}${extra}`, schemaHint(e, path));
   });
+}
+
+/** The specific remedy for the common Ajv keywords; others fall back to the code's generic fix. */
+function schemaHint(e: SchemaError, path: string): string | undefined {
+  const at = path || 'the root';
+  switch (e.keyword) {
+    case 'required':
+      return `Add the required field ${String(e.params.missingProperty)} at ${at}.`;
+    case 'additionalProperties':
+      return `Remove the unknown field ${String(e.params.additionalProperty)} from ${at}.`;
+    case 'enum':
+      return `Use one of: ${(e.params.allowedValues as unknown[]).map((v) => JSON.stringify(v)).join(', ')}.`;
+    case 'type':
+      return `Use a value of type ${String(e.params.type)} at ${at}.`;
+    case 'const':
+      return `Set ${at} to ${JSON.stringify(e.params.allowedValue)}.`;
+    default:
+      return undefined;
+  }
 }
 
 /** The node at `pointer` and the nearest enclosing `id` (the node's own id counts). */

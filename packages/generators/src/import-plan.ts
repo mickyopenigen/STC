@@ -202,6 +202,7 @@ export function planImport(ir: ImportIR, existing?: ModelDoc, options: PlanImpor
     };
     if (Object.keys(params).length) objectOps.push({ op: 'setPhysicalization', target: self.objectId, physicalization: { pattern: '1:1', params } } as ModelOp);
 
+    // FK columns become relationships with pinned column names (D43 default); the declared-attribute form (fkOf) is not emitted.
     for (const { fk, m } of fks) {
       const relName = humanize(`${m.to.name}_${t.name}`);
       const id = newId('rel', relName);

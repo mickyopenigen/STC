@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { expectGolden } from '../../../tools/golden.js';
 import {
   ENGINE_VERSION,
+  applyOps,
   applyText,
   createRegistryView,
   load,
@@ -194,6 +195,18 @@ describe('FK references and bridge table names', () => {
     expect([t?.id, t?.name]).toEqual(['tbl_holds', 'customer_account_holding']);
   });
 
+  it('physicalizes M:N with no pattern as the same bridge (D62), and rejects an explicit fk link pattern on M:N', () => {
+    const noPattern = { ...c, relationships: c.relationships.map(({ physicalization, ...r }) => ({ ...r, physicalization: { params: physicalization?.params } })) };
+    const v = view();
+    const linkDoc = (pattern?: 'fk') => ({ ...v.doc, links: v.doc.links.map((l) => ({ ...l, physicalization: { owner: l.physicalization!.owner, ...(pattern && { pattern }), params: l.physicalization!.params } })) });
+    const linkView = (pattern?: 'fk') => createRegistryView(linkDoc(pattern), new Map(v.modelIds().map((id) => [id, v.model(id) as ModelDoc])));
+    const all = (r: ReturnType<typeof physicalize>): string => r.physical.map((t) => table(r.physical, t.id)).join('');
+    const fresh = physicalize(noPattern, linkView());
+    expect(fresh.diagnostics).toEqual([]);
+    expect(all(fresh)).toBe(all(physicalize(c, v)));
+    expect(physicalize(c, linkView('fk')).diagnostics.map((d) => [d.code, d.objectId])).toEqual([['PHYS_PARAM_INVALID', 'lnk_holds']]);
+  });
+
   it('checks a pinned table name against the naming standard and rejects it off a bridge', () => {
     const bad = withRel(c, { tableName: 'Customer-Address' });
     expect(physicalize(bad, view()).diagnostics.map((d) => [d.code, d.path])).toEqual([['NAMING_VIOLATION', '/relationships/0/physicalization/params/tableName']]);
@@ -379,5 +392,71 @@ describe('per-object and per-relationship overrides of settings (#85)', () => {
     });
     expect(diags(sub('subtype.rollup', { auditColumns: [] }))).toEqual([['PHYS_PARAM_INVALID', `/objects/${person}/physicalization/params`]]);
     expect(diags(sub('subtype.split', { surrogateKey: { strategy: 'uuid' } }))).toEqual([['PHYS_PARAM_INVALID', `/objects/${person}/physicalization/params/surrogateKey`]]);
+  });
+});
+
+describe('declared FK attributes (D43)', () => {
+  // rel_account_loan: obj_account 1:N obj_loan, referenced by att_account_number (STRING).
+  const p = doc(productText);
+  type Attr = ModelDoc['objects'][number]['attributes'][number];
+  const fkAttr: Attr = { id: 'att_acct_no', name: 'Acct no', logicalType: 'string', fkOf: { relationship: 'rel_account_loan' } };
+  const withAttr = (a: Attr, objectId = 'obj_loan', m: ModelDoc = p): ModelDoc => ({
+    ...m,
+    objects: m.objects.map((o) => (o.id === objectId ? { ...o, attributes: [...o.attributes, a] } : o)),
+  });
+  const pinned: ModelDoc = {
+    ...p,
+    relationships: p.relationships.map((r) => ({ ...r, physicalization: { params: { fkColumns: [{ end: 'from' as const, attr: 'att_account_number', name: 'acct_no' }] } } })),
+  };
+  const errs = (m: ModelDoc): string[][] =>
+    validateText('model', serialize(m, modelKind), { gate: 'validate' })
+      .filter((d) => d.code !== 'PHYSICAL_DRIFT')
+      .map((d) => [d.code, d.path]);
+
+  it('physicalizes to the same tables as the equivalent pinned relationship, and re-physicalizing is a no-op', () => {
+    const declared = physicalize(withAttr(fkAttr));
+    expect(declared.diagnostics).toEqual([]);
+    expect(declared.physical).toEqual(physicalize(pinned).physical);
+    const out = physicalizeText(serialize(withAttr(fkAttr), modelKind));
+    if (!out.ok) throw new Error(JSON.stringify(out.errors));
+    expect(codes(out.text)).toEqual([]);
+    expect(physicalizeText(out.text)).toEqual({ ok: true, text: out.text, changed: false });
+  });
+
+  it('keeps a declared key attribute in the primary key, NOT NULL', () => {
+    const loan = physicalize(withAttr({ ...fkAttr, keyRole: 'primary' })).physical.find((t) => t.id === 'tbl_loan');
+    expect(loan?.primaryKey).toEqual(['col_loan__loan_id', 'col_loan__account_number']);
+    expect(loan?.columns.find((c) => c.id === 'col_loan__account_number')).toMatchObject({ name: 'acct_no', nullable: false, role: 'foreignKey' });
+  });
+
+  it('rejects the wrong side, a bridge, a dangling relationship or key attr, a non-key, a type mismatch and a double declaration', () => {
+    const at = '/objects/1/attributes/2';
+    const fkOf = (f: Attr['fkOf']): ModelDoc => withAttr({ ...fkAttr, fkOf: f });
+    expect(errs(withAttr(fkAttr, 'obj_account'))).toEqual([['FK_ATTRIBUTE_INVALID', '/objects/0/attributes/2/fkOf']]);
+    const bridged = { ...withAttr(fkAttr), relationships: p.relationships.map((r) => ({ ...r, cardinality: 'M:N' as const, physicalization: { pattern: 'bridge' as const } })) };
+    expect(errs(bridged)).toEqual([['FK_ATTRIBUTE_INVALID', `${at}/fkOf`]]);
+    expect(errs(fkOf({ relationship: 'rel_nope' }))).toEqual([['REF_DANGLING', `${at}/fkOf/relationship`]]);
+    expect(errs(fkOf({ relationship: 'rel_account_loan', attr: 'att_loan_id' }))).toEqual([['REF_DANGLING', `${at}/fkOf/attr`]]);
+    expect(errs(fkOf({ relationship: 'rel_account_loan', attr: 'att_opened_on' }))).toEqual([['FK_ATTRIBUTE_INVALID', `${at}/fkOf`]]);
+    expect(errs(withAttr({ ...fkAttr, logicalType: 'date' }))).toEqual([['FK_ATTRIBUTE_INVALID', `${at}/logicalType`]]);
+    expect(errs(withAttr(fkAttr, 'obj_loan', pinned))).toEqual([['FK_ATTRIBUTE_INVALID', `${at}/fkOf`]]);
+    expect(errs(withAttr({ ...fkAttr, id: 'att_acct_no_2', name: 'Acct no 2' }, 'obj_loan', withAttr(fkAttr)))).toEqual([
+      ['FK_ATTRIBUTE_INVALID', '/objects/1/attributes/3/fkOf'],
+    ]);
+  });
+
+  it('updateAttribute sets and unsets fkOf; removeRelationship refuses while it is declared', () => {
+    const set = applyOps(
+      p,
+      [
+        { op: 'addAttribute', objectId: 'obj_loan', name: 'Acct no', logicalType: 'string' },
+        { op: 'updateAttribute', id: 'att_acct_no', set: { fkOf: { relationship: 'rel_account_loan' } } },
+      ],
+      modelKind,
+    );
+    if (!set.ok) throw new Error(JSON.stringify(set.errors));
+    expect(applyOps(set.doc, [{ op: 'removeRelationship', id: 'rel_account_loan' }], modelKind)).toMatchObject({ ok: false, errors: [{ code: 'OP_STILL_REFERENCED' }] });
+    const unset = applyOps(set.doc, [{ op: 'updateAttribute', id: 'att_acct_no', unset: ['fkOf'] }, { op: 'removeRelationship', id: 'rel_account_loan' }], modelKind);
+    expect(unset.ok).toBe(true);
   });
 });

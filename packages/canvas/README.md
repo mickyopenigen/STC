@@ -27,8 +27,10 @@ Every action posts one `ops` batch at the state's `version`; the host applies it
 
 | Action | Ops |
 |---|---|
-| Drag an object (conceptual/logical, model has a diagram) | `setLayout` with every shown node, snapped to the 20-unit grid. A drop within half a grid step of the start posts nothing. |
-| **Auto-layout** (dagre, left to right) | `setLayout` for the chosen diagram; positions are grid-snapped and deterministic. |
+| Drag an object (conceptual/logical) | `setLayout` with every shown node, snapped to the 20-unit grid. A drop within half a grid step of the start posts nothing. With no diagram, offers **New diagram** seeded with the dropped layout instead. |
+| **Auto-layout** (dagre, left to right) | `setLayout` for the chosen diagram; positions are grid-snapped and deterministic. With no diagram, offers **New diagram** seeded with the auto-layout instead. |
+| **New diagram**, then **Create diagram** | `addDiagram` with the name and every shown node at its drawn place (plus the current diagram's nodes on other layers). Core assigns the `dgm_` id; the canvas switches to the new diagram when the host's state arrives. |
+| **Rename diagram**, then **Rename** | `updateDiagram` `set.name` (nothing when unchanged) |
 | `A` on a selected or focused object (logical) | `addAttribute` named "New attribute", type `string` |
 | `F2`, then **Rename** | `updateObject` `set.name` |
 | `Delete` / `Backspace` on an object | `removeRelationship` for its relationships, `setLayout` without it for each diagram that places it, then `removeObject` (core still refuses other references). On a focused attribute row: `removeAttribute`. |
@@ -43,7 +45,7 @@ Every action posts one `ops` batch at the state's `version`; the host applies it
 
 Panel text fields commit on blur or Enter and only when the value changed; invalid numbers or JSON show an inline error and post nothing. Expressions, rules and distribution hints are edited as JSON. Op builders live in `src/edit/ops.ts` (layout ops in `src/view/layout.ts`).
 
-- **Diagrams:** the **Diagram** picker switches between the model's named diagrams. Each shows every object of the layer; the diagram stores positions. With no diagram, positions are computed and layout actions are off: there is no op that creates a diagram yet.
+- **Diagrams:** the **Diagram** picker switches between the model's named diagrams. Each shows every object of the layer; the diagram stores positions. With no diagram, positions are computed; the first drag or auto-layout asks for a name and creates the diagram (Cancel discards the move). There is no Remove diagram action yet.
 - **Ghost nodes:** a diagram node ref `<modelId>:<objectId>` from another model renders read-only, dotted, with **Open source model** (`goToSource`). They can be moved on this model's diagram.
 - **Landscape:** registry models as clusters, holding the objects registry links connect, with the links between them. Read-only.
 

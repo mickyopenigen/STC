@@ -1,5 +1,5 @@
 // The single catalogue of diagnostic codes. Later P0 issues add their codes here; each code needs a
-// failing fixture under test/fixtures/errors/<CODE>/ (enforced by test/codes.test.ts).
+// failing fixture under test/fixtures/errors/<CODE>/ and fix + explain text (both enforced by test/codes.test.ts).
 
 export type Severity = 'error' | 'warning' | 'info';
 /** apply: blocks a write after ops; validate: `stc validate`; check: `--check` modes. */
@@ -9,120 +9,323 @@ export interface CodeInfo {
   readonly severity: Severity;
   readonly gates: readonly Gate[];
   readonly description: string;
+  /** The generic remedy, one line; a diagnostic's `hint` is the specific one. */
+  readonly fix: string;
+  /** The long form for `stc explain`: what it means, why STC checks it, how to clear it. */
+  readonly explain: string;
 }
 
 const ALL: readonly Gate[] = ['apply', 'validate', 'check'];
 
 export const CODES = {
-  JSON_PARSE: { severity: 'error', gates: ALL, description: 'The file is not strict JSON (RFC 8259).' },
-  JSON_DUPLICATE_KEY: { severity: 'error', gates: ALL, description: 'An object has the same key twice.' },
+  JSON_PARSE: {
+    severity: 'error',
+    gates: ALL,
+    description: 'The file is not strict JSON (RFC 8259).',
+    fix: 'Fix the JSON syntax at the reported line and column.',
+    explain:
+      'STC reads model, registry and ontology files as strict JSON: no comments, no trailing commas, no single quotes, no NaN or Infinity. ' +
+      'A file that does not parse cannot be checked any further, so every other check waits for this one. ' +
+      'Go to the reported position, fix the syntax (often a missing comma or an unclosed bracket left by a hand edit or a bad merge), and validate again.',
+  },
+  JSON_DUPLICATE_KEY: {
+    severity: 'error',
+    gates: ALL,
+    description: 'An object has the same key twice.',
+    fix: 'Delete one of the two keys.',
+    explain:
+      'JSON parsers disagree about a repeated key (most silently keep the last one), so a file with one could mean different things to different tools. ' +
+      'STC refuses it rather than guess. Keep the value you meant and delete the other key.',
+  },
   FORMAT_VERSION_UNSUPPORTED: {
     severity: 'error',
     gates: ALL,
     description: 'formatVersion has a major version this engine cannot read (D56).',
+    fix: 'Use the stc release that reads this formatVersion.',
+    explain:
+      'formatVersion is <major>.<minor>. A newer minor version only adds optional fields, so this engine reads it; another major version may change meaning, so the engine stops (D56). ' +
+      'Install the stc release that wrote the file. Do not edit formatVersion by hand: the content would still be in the other format.',
   },
-  SCHEMA_INVALID: { severity: 'error', gates: ALL, description: 'The document does not match its JSON Schema.' },
-  ID_FORMAT: { severity: 'error', gates: ALL, description: 'An ID or reference is not <prefix>_<slug> (or <modelId>:<prefix>_<slug>).' },
-  ID_DUPLICATE: { severity: 'error', gates: ALL, description: 'The same ID is used twice in one document.' },
+  SCHEMA_INVALID: {
+    severity: 'error',
+    gates: ALL,
+    description: 'The document does not match its JSON Schema.',
+    fix: 'Change the value at the path to match the schema (`stc schema model` prints it).',
+    explain:
+      'Every document kind has a JSON Schema (model, registry, ontology). A field with the wrong type, a missing required field or an unknown field fails it, and nothing else can be checked reliably until it passes. ' +
+      'Read the message for the keyword that failed, compare the value at the path with `stc schema model` (or registry), and correct it. Prefer `stc apply` ops to hand edits: ops are schema-checked before anything is written.',
+  },
+  ID_FORMAT: {
+    severity: 'error',
+    gates: ALL,
+    description: 'An ID or reference is not <prefix>_<slug> (or <modelId>:<prefix>_<slug>).',
+    fix: 'Use <prefix>_<slug> (e.g. obj_customer), or <modelId>:<id> for another model.',
+    explain:
+      'IDs are the stable identity of every element: diffs, merges and cross-model references all key on them. Each kind has a prefix (obj_, att_, rel_, vvl_, dgm_, lnk_) followed by a lowercase slug, and a reference into another model is <modelId>:<id>. ' +
+      'Fix the ID or reference at the path. When creating elements, leave id out of the op and STC derives one from the name.',
+  },
+  ID_DUPLICATE: {
+    severity: 'error',
+    gates: ALL,
+    description: 'The same ID is used twice in one document.',
+    fix: 'Give one of the two elements a new, unused ID.',
+    explain:
+      'IDs must be unique across a whole document (attribute IDs too, because rules and keys refer to them without their object). Two elements with one ID make every reference to it ambiguous. ' +
+      'This usually comes from copy-paste or a merge. Change the ID of the copy and update anything that should point at it.',
+  },
   REF_DANGLING: {
     severity: 'error',
     gates: ALL,
     description: 'A local reference (attribute, diagram node, VVL parent code) points at nothing.',
+    fix: 'Point the reference at an element that exists, or remove it.',
+    explain:
+      'A reference inside the model (business key, partition or cluster column, rule attribute, FK column pin, diagram node or VVL parent code) names an ID or code the model does not have, usually because the target was removed or renamed by hand. ' +
+      'Restore the target or remove the reference. Removing through ops (`stc apply`) prevents this: remove ops refuse while references remain (OP_STILL_REFERENCED).',
   },
   REF_CROSS_UNRESOLVED: {
     severity: 'error',
     gates: ALL,
     description: 'A <modelId>:<id> reference names a model or ID the registry does not have.',
+    fix: 'Register the model (`stc registry add`) or correct the ID after the colon.',
+    explain:
+      'Cross-model references resolve only through the registry (registry.json). This one names a model the registry does not list, or an element that model does not have. ' +
+      'Check the spelling, run `stc registry list` to see what is registered, then register the missing model or point the reference at an element that exists.',
   },
   REF_CROSS_NOT_IMPORTED: {
     severity: 'error',
     gates: ALL,
     description: 'A cross-model VVL reference is not listed in the model imports.',
+    fix: "List the VVL in this model's imports (addImport op).",
+    explain:
+      'A model declares the shared VVLs it uses from other models in its imports section, so the dependency is visible in the file and in reviews. ' +
+      'Add an import for that model that lists the VVL (addImport op), or use a local VVL instead.',
   },
   REF_CROSS_UNCHECKED: {
     severity: 'warning',
     gates: ALL,
     description: 'A cross-model reference could not be checked because no registry was given.',
+    fix: 'Run again with --registry (or from a directory under registry.json).',
+    explain:
+      'Without a registry, STC cannot tell whether a <modelId>:<id> reference, or a physical table generated from a registry link, is still correct, so it warns rather than pass it silently. ' +
+      'Run the command with --registry, or from inside the directory tree that holds registry.json, to check it fully.',
   },
-  VVL_UNKNOWN: { severity: 'error', gates: ALL, description: 'A vvlRef names a VVL that does not exist.' },
-  VVL_CODE_DUPLICATE: { severity: 'error', gates: ALL, description: 'A VVL lists the same value code twice.' },
+  VVL_UNKNOWN: {
+    severity: 'error',
+    gates: ALL,
+    description: 'A vvlRef names a VVL that does not exist.',
+    fix: 'Point vvlRef at an existing VVL, add the VVL, or unassign it (assignVvl with null).',
+    explain:
+      'An attribute (or an import) names a valid value list the model does not have. Generated checks, test data and documentation depend on the VVL, so the reference must resolve. ' +
+      'Add the VVL (addVvl), correct the ID, or unassign it from the attribute (assignVvl with vvlRef null).',
+  },
+  VVL_CODE_DUPLICATE: {
+    severity: 'error',
+    gates: ALL,
+    description: 'A VVL lists the same value code twice.',
+    fix: 'Remove or recode one of the two values.',
+    explain:
+      'A VVL code is the value stored in the data, so each must be unique within its list; a duplicate makes checks and lookups ambiguous. ' +
+      'Remove the extra value (removeVvlValue) or change its code (updateVvlValue).',
+  },
   VVL_CODE_UNKNOWN: {
     severity: 'error',
     gates: ALL,
     description: 'An Expr compares a VVL-backed attribute with a code that is not in the VVL.',
+    fix: 'Use a code from the VVL, or add the code to the VVL.',
+    explain:
+      'A rule, applicability or derivation compares an attribute that has a VVL with a literal the VVL does not list, so the condition can never hold for valid data. ' +
+      'Usually it is a typo or a code that was removed. Change the literal to an existing code, or add the code to the VVL (addVvlValue).',
   },
-  REL_ENDPOINT_MISSING: { severity: 'error', gates: ALL, description: 'A relationship from/to names an object that does not exist.' },
-  REALIZES_TARGET_MISSING: { severity: 'error', gates: ALL, description: 'An object realizes an object that does not exist.' },
+  REL_ENDPOINT_MISSING: {
+    severity: 'error',
+    gates: ALL,
+    description: 'A relationship from/to names an object that does not exist.',
+    fix: 'Point the relationship at an existing object, or remove the relationship.',
+    explain:
+      'Both ends of a relationship must be objects in this model (or, qualified, in a registered model). The named object is missing, typically because a hand edit or merge removed it. ' +
+      'Restore the object, repoint the relationship (updateRelationship), or remove it (removeRelationship).',
+  },
+  REALIZES_TARGET_MISSING: {
+    severity: 'error',
+    gates: ALL,
+    description: 'An object realizes an object that does not exist.',
+    fix: 'Point realizes at an existing conceptual object, or remove the entry.',
+    explain:
+      'realizes links a logical object to the conceptual object it implements, and the named conceptual object is not in the model. ' +
+      "Restore it, or change the object's realizes list (updateObject) to name one that exists.",
+  },
+  FK_ATTRIBUTE_INVALID: {
+    severity: 'error',
+    gates: ALL,
+    description: 'An attribute declared as a relationship FK (fkOf, D43) is on the wrong side, does not match a key the relationship references, has a different physical type, or is declared or pinned twice.',
+    fix: "Point fkOf at a key the relationship references, match the key's physical type, or remove the duplicate declaration or pin.",
+    explain:
+      'An attribute may stand in for one FK column of a local 1:1 or 1:N relationship (fkOf). It must sit on the relationship\'s to object, reference a key the from end actually uses (see fkReferences), ' +
+      'have exactly the same physical type as that key (no widening: INT cannot reference BIGINT), and be the only declaration or pin for that column. M:N relationships use a bridge and cannot take declared FK attributes. ' +
+      'Fix the fkOf target or the attribute type (updateAttribute), or remove fkOf to let physicalization derive the column.',
+  },
   REALIZES_LAYER_INVALID: {
     severity: 'error',
     gates: ALL,
     description: 'realizes must link a logical object to a conceptual object (D3a).',
+    fix: 'Make the source logical and the target conceptual (setLayers), or remove the entry.',
+    explain:
+      'realizes traces the logical layer to the conceptual layer (D3a). It is invalid when the source is not on the logical layer or the target is not on the conceptual layer. ' +
+      'Adjust the layers with setLayers, or remove the entry if the link meant something else.',
   },
   SUPERTYPE_INVALID: {
     severity: 'error',
     gates: ALL,
     description: 'An object supertype names an object that does not exist, or the supertype chain loops back to the object.',
+    fix: 'Point supertype at an existing object outside its own subtype chain, or unset it.',
+    explain:
+      'Subtyping must form a tree: every supertype exists, and following supertypes never returns to the start. A loop has no root table to physicalize, and a missing supertype has nothing to inherit from. ' +
+      'Change or unset supertype on one object in the chain (updateObject).',
   },
   LAYER_PHYSICAL_IN_OBJECTS: {
     severity: 'error',
     gates: ALL,
     description: 'objects[].layers contains physical; physical exists only in the generated physical section (D46).',
+    fix: 'Remove "physical" from the layers; stc physicalize generates the table.',
+    explain:
+      'Objects carry the conceptual and logical layers. The physical layer is not authored: stc physicalize generates it into the physical section from the logical objects (D23, D46). ' +
+      'Remove "physical" from layers and shape the table through settings and physicalization params instead.',
   },
-  REGISTRY_MODEL_MISSING: { severity: 'error', gates: ALL, description: 'A registry link names a model that is not registered.' },
+  REGISTRY_MODEL_MISSING: {
+    severity: 'error',
+    gates: ALL,
+    description: 'A registry link names a model that is not registered.',
+    fix: 'Register the model (`stc registry add`) or fix the model ID in the link.',
+    explain:
+      'A registry link joins objects in two registered models, and one end names a model ID the registry does not list. ' +
+      'Register that model with `stc registry add <id> <path>`, or correct the model ID before the colon.',
+  },
   REGISTRY_LINK_UNRESOLVED: {
     severity: 'error',
     gates: ALL,
     description: 'A registry link endpoint names an object its model does not have.',
+    fix: 'Point the link at an object that exists in that model.',
+    explain:
+      'The model is registered, but the object after the colon is not in it, usually because it was removed from its model file. ' +
+      'Restore the object in its model, or change the link endpoint to one that exists.',
   },
   NAMING_VIOLATION: {
     severity: 'error',
     gates: ['validate', 'check'],
     description: 'A generated or pinned physical name breaks settings.namingStandard or is duplicated; reported on the driving logical element (D48).',
+    fix: 'Rename the logical element, pin a conforming physical name, or adjust settings.namingStandard.',
+    explain:
+      'Physical names come from logical names through settings.namingStandard (case, abbreviations, prefixes, maximum length, reserved words), and pinned names must follow it too (D48). ' +
+      'Table names must be unique in a model, and column names in a table, ignoring case. The diagnostic points at the logical element or pin that produced the name: rename it, pin another physical name in its physicalization params, or adjust the naming standard.',
   },
   PHYS_PARAM_INVALID: {
     severity: 'error',
     gates: ['validate', 'check'],
-    description: 'Physicalization params or settings cannot be realized (e.g. M:N without bridge, unmapped type, pin on a non-key).',
+    description: 'Physicalization params or settings cannot be realized (e.g. M:N with explicit pattern fk, unmapped type, pin on a non-key).',
+    fix: 'Change the physicalization pattern or params (setPhysicalization), or the setting the message names.',
+    explain:
+      'A physicalization pattern or param asks for something the engine cannot generate: a param that belongs to another pattern, a pin that does not match what the relationship references, a logical type with no physical type mapping, or a pattern whose prerequisites are missing. ' +
+      'The physical layer cannot be regenerated until this is fixed. Follow the hint: usually change the pattern, drop the param, or add the missing setting.',
   },
   PHYSICAL_DRIFT: {
     severity: 'error',
     gates: ['validate', 'check'],
     description: 'The stored physical section differs from a fresh physicalize run (hand edit or stale; D23, D25).',
+    fix: 'Run `stc physicalize <file>`.',
+    explain:
+      'The physical section is generated from the logical model (D23) and must equal what a fresh physicalize run produces (D25). It drifts when the logical model changed without regenerating, or when someone edited physical by hand. ' +
+      'Run `stc physicalize` to regenerate it. To change a physical name or type, change the logical model, settings or physicalization params: hand edits to physical are overwritten.',
   },
   PHYSICAL_ENGINE_VERSION: {
     severity: 'warning',
     gates: ['validate', 'check'],
     description: 'Physical content matches but generatedBy.engineVersion differs; stc physicalize refreshes it (D55).',
+    fix: 'Run `stc physicalize <file>` to refresh generatedBy.',
+    explain:
+      'The physical tables are exactly what this engine generates, but another engine version stamped them (D55). The content is fine, so this is only a warning. ' +
+      'Run `stc physicalize` to update the stamp, ideally in its own commit so the diff is easy to review.',
   },
   FMT_NOT_CANONICAL: {
     severity: 'warning',
     gates: ['validate'],
     description: 'The file is valid but not in canonical form; re-serializing would change it (D57).',
+    fix: 'Let stc rewrite the file: `stc physicalize <file>` for a model, or `stc apply <file>` with an empty op batch.',
+    explain:
+      'STC writes files in one canonical form: fixed section order, sorted keys, 2-space indent, LF and a trailing newline (D57). That keeps diffs minimal and output byte-identical. ' +
+      'A hand edit or another tool left this file valid but formatted differently. Let stc re-serialize it. `stc validate --strict` makes this an error, for CI.',
   },
   MERGE_CONFLICT: {
     severity: 'error',
     gates: ['apply'],
     description: 'A 3-way merge found the same field changed differently, a delete against a modify, or two different reorders; ours was kept.',
+    fix: 'Review the field at the path; if theirs should win, apply it with an op.',
+    explain:
+      'stc merge merges by ID and field. When both sides changed the same field differently, one side deleted what the other modified, or both reordered a list differently, it cannot choose, so it keeps ours and reports the conflict. ' +
+      'The merged file is valid. Look at the path, decide which value is right, and apply theirs with an op if it should win.',
   },
-  OP_UNKNOWN: { severity: 'error', gates: ['apply'], description: 'The op name is not in this document kind\'s op family.' },
-  OP_TARGET_NOT_FOUND: { severity: 'error', gates: ['apply'], description: 'An op names an id, code or model that does not exist.' },
-  OP_ID_TAKEN: { severity: 'error', gates: ['apply'], description: 'An add op names an id, code or model that already exists.' },
+  OP_UNKNOWN: {
+    severity: 'error',
+    gates: ['apply'],
+    description: "The op name is not in this document kind's op family.",
+    fix: 'Use an op name from `stc schema ops`, on the right kind of file.',
+    explain:
+      'Each document kind accepts its own op family: model ops for model files, registry ops for registry.json. The op name is not one of them, or belongs to the other kind. ' +
+      'Check the spelling against `stc schema ops`, and check that the batch is applied to the right file.',
+  },
+  OP_TARGET_NOT_FOUND: {
+    severity: 'error',
+    gates: ['apply'],
+    description: 'An op names an id, code or model that does not exist.',
+    fix: 'Use an ID that exists (`stc show <file>` lists them), or add the target earlier in the batch.',
+    explain:
+      'The op updates, moves or removes something by ID or code, and the document has no such element when the op runs. A batch applies in order, so earlier ops in it count. ' +
+      'Check the ID with `stc show`, or move the op that creates the target earlier in the batch.',
+  },
+  OP_ID_TAKEN: {
+    severity: 'error',
+    gates: ['apply'],
+    description: 'An add op names an id, code or model that already exists.',
+    fix: 'Choose another ID, or leave id out so STC derives a unique one.',
+    explain:
+      'IDs are unique and immutable, so an add op cannot reuse one. If you meant to change the existing element, use its update op. ' +
+      'Otherwise give a new ID, or omit id and STC derives one from the name, with a numeric suffix on collision.',
+  },
   OP_STILL_REFERENCED: {
     severity: 'error',
     gates: ['apply'],
     description: 'A remove op targets something still referenced elsewhere; remove the references first (Decision 10).',
+    fix: 'Remove or repoint the references earlier in the same batch, then remove.',
+    explain:
+      'Removes never cascade silently (Decision 10): the batch must say what happens to every reference, so a review sees it. ' +
+      'The message lists where the target is still used. Put ops that remove or repoint those references before the remove op. Where STC can build that batch, the diagnostic carries it as a fix that replaces the failing op.',
   },
-  OP_INVALID_INDEX: { severity: 'error', gates: ['apply'], description: 'An op index is outside the target list.' },
+  OP_INVALID_INDEX: {
+    severity: 'error',
+    gates: ['apply'],
+    description: 'An op index is outside the target list.',
+    fix: 'Use an index in the range the message gives, or leave index out to append.',
+    explain:
+      'Ops that insert or move by position take an index into the target list as it is when the op runs. The index is negative, not an integer, or past the end. ' +
+      'Use a value in the range the message gives, or omit index to append.',
+  },
   OP_PHYSICAL_TARGET: {
     severity: 'error',
     gates: ['apply'],
     description: 'An op names a generated physical element (tbl_/col_); edit the logical model and re-run physicalize (D23).',
+    fix: 'Target the logical element the table or column realizes, then run stc physicalize.',
+    explain:
+      'Physical tables and columns (tbl_, col_) are generated by stc physicalize and cannot be edited (D23). ' +
+      'Change what drives them instead: the logical element (named by their realizes field), its physicalization params, or the model settings. Then run stc physicalize.',
   },
   DDL_DESTRUCTIVE_CHANGE: {
     severity: 'error',
     gates: ['check'],
     description:
       'An alter-mode DDL compile would drop a table or column, change a column type other than by widening, or re-partition a table; refused unless allowDestructive.',
+    fix: 'Review the data impact, then compile again with --allow-destructive, or revert the model change.',
+    explain:
+      'In alter mode the DDL target compares two physical layers and emits ALTER statements. Dropping a table or column, changing a type other than by widening, or re-partitioning can lose data, so it is refused by default. ' +
+      'If the model change is intended, review the data impact and compile again with --allow-destructive; otherwise revert the change that caused it.',
   },
 } as const satisfies Record<string, CodeInfo>;
 
@@ -140,6 +343,10 @@ export interface Diagnostic {
   path: string;
   objectId: string | null;
   message: string;
+  /** The specific remedy for this instance; shells fall back to CODES[code].fix. */
+  hint?: string;
+  /** Machine-applicable remedies, each applied through the normal validate -> apply path. */
+  fixes?: Fix[];
   /** apply only: index of the op that caused it. */
   opIndex?: number;
   /** Set by I/O shells. */
@@ -148,8 +355,18 @@ export interface Diagnostic {
   range?: { start: Pos; end: Pos };
 }
 
-export function diag(code: ErrorCode, path: string, objectId: string | null, message: string): Diagnostic {
-  return { code, severity: CODES[code].severity, path, objectId, message };
+/**
+ * Apply `ops` (an op batch for the diagnosed document), then regenerate the physical layer when `physicalize`.
+ * A fix for an OP_ code includes the failing op and replaces it in its batch; any other fix applies to the document as diagnosed.
+ */
+export interface Fix {
+  title: string;
+  ops: object[];
+  physicalize?: true;
+}
+
+export function diag(code: ErrorCode, path: string, objectId: string | null, message: string, hint?: string, fixes?: Fix[]): Diagnostic {
+  return { code, severity: CODES[code].severity, path, objectId, message, ...(hint ? { hint } : {}), ...(fixes?.length ? { fixes } : {}) };
 }
 
 /** RFC 6901 pointer from raw segments. */

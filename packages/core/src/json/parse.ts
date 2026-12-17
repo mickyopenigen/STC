@@ -118,7 +118,7 @@ export function parseJson(text: string, opts: { pointerMap?: boolean } = {}): Pa
         expect(':');
         path.push(key);
         if (seen.has(key)) {
-          const d = diag('JSON_DUPLICATE_KEY', toPointer(path), null, `Duplicate key "${key}" at ${where(keyAt)}.`);
+          const d = diag('JSON_DUPLICATE_KEY', toPointer(path), null, `Duplicate key "${key}" at ${where(keyAt)}.`, `Keep one "${key}" key in this object and delete the other.`);
           dups.push(withRange(d, { start: keyAt, end: keyEnd }));
         }
         seen.add(key);
@@ -173,7 +173,7 @@ export function parseJson(text: string, opts: { pointerMap?: boolean } = {}): Pa
     return pointers ? { ok: true, value: v, pointers } : { ok: true, value: v };
   } catch (e) {
     if (!(e instanceof ParseError)) throw e;
-    const d = diag('JSON_PARSE', toPointer(path), null, `Invalid JSON: ${e.msg} at ${where(e.pos)}.`);
+    const d = diag('JSON_PARSE', toPointer(path), null, `Invalid JSON: ${e.msg} at ${where(e.pos)}.`, `Fix the JSON at ${where(e.pos)}; comments, trailing commas and single quotes are not allowed.`);
     return { ok: false, errors: [withRange(d, { start: e.pos, end: Math.min(e.pos + 1, text.length) })] };
   }
 }

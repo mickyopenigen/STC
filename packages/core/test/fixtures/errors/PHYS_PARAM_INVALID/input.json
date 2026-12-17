@@ -48,6 +48,17 @@
       "from": "obj_borrower",
       "id": "rel_borrower_loan",
       "name": "Borrower loans",
+      "physicalization": {
+        "params": {
+          "fkColumns": [
+            {
+              "attr": "att_loan_id",
+              "end": "from",
+              "name": "loan_ref"
+            }
+          ]
+        }
+      },
       "to": "obj_loan"
     }
   ],
@@ -73,6 +84,63 @@
       ],
       "realizes": [
         "obj_borrower"
+      ]
+    },
+    {
+      "columns": [
+        {
+          "id": "col_borrower_loan__borrower_id",
+          "name": "borrower_id",
+          "nullable": false,
+          "physicalType": "STRING",
+          "role": "foreignKey"
+        },
+        {
+          "id": "col_borrower_loan__loan_id",
+          "name": "loan_id",
+          "nullable": false,
+          "physicalType": "STRING",
+          "role": "foreignKey"
+        }
+      ],
+      "foreignKeys": [
+        {
+          "columns": [
+            "col_borrower_loan__borrower_id"
+          ],
+          "realizes": "rel_borrower_loan",
+          "references": {
+            "columns": [
+              "col_borrower__borrower_id"
+            ],
+            "table": "tbl_borrower"
+          }
+        },
+        {
+          "columns": [
+            "col_borrower_loan__loan_id"
+          ],
+          "realizes": "rel_borrower_loan",
+          "references": {
+            "columns": [
+              "col_loan__loan_id"
+            ],
+            "table": "tbl_loan"
+          }
+        }
+      ],
+      "generatedBy": {
+        "engineVersion": "0.0.0",
+        "pattern": "bridge"
+      },
+      "id": "tbl_borrower_loan",
+      "name": "borrower_loans",
+      "primaryKey": [
+        "col_borrower_loan__borrower_id",
+        "col_borrower_loan__loan_id"
+      ],
+      "realizes": [
+        "rel_borrower_loan"
       ]
     },
     {
