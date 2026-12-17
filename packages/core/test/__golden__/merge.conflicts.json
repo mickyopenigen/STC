@@ -5,6 +5,7 @@
     "path": "/objects/1/attributes/3",
     "objectId": "att_email",
     "message": "ours removed it; theirs changed it",
+    "hint": "Ours was kept; if theirs should win, apply it with an op.",
     "base": {
       "id": "att_email",
       "length": 254,
@@ -24,6 +25,7 @@
     "path": "/objects/1/name",
     "objectId": "obj_customer",
     "message": "both sides changed it differently",
+    "hint": "Ours was kept; if theirs should win, apply it with an op.",
     "base": "Customer",
     "ours": "Client",
     "theirs": "Party"

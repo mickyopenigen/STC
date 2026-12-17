@@ -5,6 +5,7 @@
     {
       "code": "OP_TARGET_NOT_FOUND",
       "file": "customer/customer.model.json",
+      "hint": "Check the ID with stc show, or add obj_missing earlier in the batch.",
       "message": "No object obj_missing.",
       "objectId": "obj_missing",
       "opIndex": 6,

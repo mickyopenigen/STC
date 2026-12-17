@@ -1,6 +1,7 @@
 import type { Attribute, LogicalType, ModelObject, PhysicalColumn, PhysicalObject } from '@stc/schema';
 import { slugify, uniqueId } from '../../ids/slug.js';
 import type { PatternDef, PhysCtx } from '../engine.js';
+import { physicalizationFix } from '../fix.js';
 import { physicalName, tableName } from '../naming.js';
 
 export const oneToOne: PatternDef = {
@@ -62,12 +63,13 @@ export function objectTable(o: ModelObject, path: string, ctx: PhysCtx, pattern:
   const taken = new Set<string>();
   const scd2 = pattern === 'scd2';
   if (params.discriminatorColumn !== undefined && pattern !== 'subtype.rollup') {
-    ctx.invalid(`${path}/physicalization/params/discriminatorColumn`, o.id, `${o.id} pins discriminatorColumn, which only applies to pattern subtype.rollup.`);
+    const at = `${path}/physicalization/params/discriminatorColumn`;
+    ctx.invalid(at, o.id, `${o.id} pins discriminatorColumn, which only applies to pattern subtype.rollup.`, `Remove discriminatorColumn from ${o.id}, or set its pattern to subtype.rollup.`, physicalizationFix(ctx.model, at, `Remove discriminatorColumn from ${o.id}`));
   }
   const attrs = attributeColumns(o, path, id, taken, ctx);
 
   const strategy = inherited ? 'none' : (s.surrogateKey?.strategy ?? (scd2 ? 'identity' : 'none'));
-  if (scd2 && strategy === 'none') ctx.invalid('/settings/surrogateKey/strategy', o.id, `${o.id} uses scd2, which needs a surrogate key, but the strategy is none.`);
+  if (scd2 && strategy === 'none') ctx.invalid('/settings/surrogateKey/strategy', o.id, `${o.id} uses scd2, which needs a surrogate key, but the strategy is none.`, `Set settings.surrogateKey.strategy to identity or uuid, or give ${o.id} another pattern.`);
   const sk: PhysicalColumn[] =
     strategy === 'none'
       ? []

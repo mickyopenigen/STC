@@ -13,5 +13,6 @@
   "importDdl": { "file": "build/deploy.sql", "id": "customer", "out": "customer/customer.model.json" },
   "importUnityCatalog": { "catalog": "main", "schema": "product", "warehouse": "0000000000000000" },
   "merge": { "base": ".merge_file_a", "layout": "theirs", "ours": ".merge_file_b", "path": "customer/customer.model.json", "theirs": ".merge_file_c" },
-  "schema": { "name": "model" }
+  "schema": { "name": "model" },
+  "explain": { "code": "PHYSICAL_DRIFT" }
 }

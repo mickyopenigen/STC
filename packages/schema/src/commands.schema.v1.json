@@ -48,6 +48,9 @@
     },
     {
       "$ref": "#/$defs/schema"
+    },
+    {
+      "$ref": "#/$defs/explain"
     }
   ],
   "$defs": {
@@ -626,6 +629,19 @@
       "required": [
         "name"
       ],
+      "additionalProperties": false
+    },
+    "explain": {
+      "title": "ExplainInput",
+      "description": "stc explain [code]: one code's long explanation, or every code when omitted.",
+      "type": "object",
+      "properties": {
+        "code": {
+          "type": "string",
+          "pattern": "^[A-Z][A-Z0-9]*(_[A-Z0-9]+)*$"
+        }
+      },
+      "required": [],
       "additionalProperties": false
     }
   }
