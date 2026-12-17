@@ -1,12 +1,12 @@
-import { applyText, attachRanges } from '@stc/core';
+import { applyText, attachRanges, physicalizeText } from '@stc/core';
 import type { RejectedMessage, StateMessage } from '@stc/canvas';
 import { describe, expect, it } from 'vitest';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { ModelDoc } from '@stc/schema';
 import { workspaceRegistry } from '../src/registry.js';
-import { buildState, ghostsFor, minimalEdit } from '../src/session.js';
-import { exampleText, MODELS, session } from './fake.js';
+import { buildState, ghostsFor, minimalEdit, Session } from '../src/session.js';
+import { exampleText, FakeDoc, MODELS, session } from './fake.js';
 
 const REFERENCE = 'reference/reference.model.json';
 const addLoan = [
@@ -28,8 +28,9 @@ describe('canvas protocol (host side)', () => {
     const text = exampleText(REFERENCE);
     const { doc, posted, s } = session(text);
     await s.receive({ type: 'ops', baseVersion: 1, ops: addLoan as never });
-    const expected = applyText('model', text, addLoan);
-    expect(expected.ok && doc.text === expected.text).toBe(true);
+    const applied = applyText('model', text, addLoan);
+    const expected = applied.ok && physicalizeText(applied.text); // the editor re-physicalizes (D63)
+    expect(expected && expected.ok && doc.text === expected.text).toBe(true);
     expect([doc.edits, doc.saves, doc.undoStack.length]).toEqual([1, 1, 1]);
     expect(posted).toHaveLength(1);
     expect((posted[0] as StateMessage).version).toBe(2);
@@ -77,6 +78,51 @@ describe('canvas protocol (host side)', () => {
     await s.refresh();
     expect(posted).toHaveLength(2);
     expect((posted[1] as StateMessage).doc?.objects.map((o) => o.id)).not.toContain('obj_loan');
+  });
+});
+
+describe('auto-physicalize (D63)', () => {
+  const CUSTOMER = 'customer/customer.model.json';
+  const removeRel = [{ op: 'removeRelationship', id: 'rel_customer_address' }];
+  const addRel = [
+    { op: 'addRelationship', name: 'Customer address', from: 'obj_customer', to: 'obj_address', cardinality: 'M:N' },
+    { op: 'setPhysicalization', target: 'rel_customer_address', physicalization: { pattern: 'bridge' } },
+  ];
+  async function registered(text: string) {
+    const reg = await workspaceRegistry(join(MODELS, 'customer'), (p) => readFile(p, 'utf8').catch(() => undefined));
+    const doc = new FakeDoc(text);
+    const posted: (StateMessage | RejectedMessage)[] = [];
+    const s = new Session(doc, (m) => posted.push(m as StateMessage), async () => reg!.view);
+    return { doc, posted, s };
+  }
+  const drift = (m: StateMessage) => m.physicalStale || m.diagnostics.some((d) => d.code === 'PHYSICAL_DRIFT');
+
+  it('deleting and re-creating a relationship leaves no drift, each batch one undo step', async () => {
+    const text = exampleText(CUSTOMER);
+    const { doc, posted, s } = await registered(text);
+    await s.receive({ type: 'ops', baseVersion: 1, ops: removeRel as never });
+    expect(doc.text).not.toContain('rel_customer_address');
+    const removed = doc.text;
+    await s.receive({ type: 'ops', baseVersion: 2, ops: addRel as never });
+    expect(posted.map((m) => m.type)).toEqual(['state', 'state']);
+    expect(posted.map((m) => drift(m as StateMessage))).toEqual([false, false]);
+    expect(doc.text).toBe(text);
+    expect(doc.edits).toBe(2);
+    doc.undo();
+    expect(doc.text).toBe(removed);
+    doc.undo();
+    expect(doc.text).toBe(text);
+  });
+
+  it('leaves physical alone for diagram-only batches', async () => {
+    const stale = applyText('model', exampleText(CUSTOMER), removeRel);
+    if (!stale.ok) throw new Error('setup');
+    const { doc, posted, s } = await registered(stale.text);
+    await s.receive({ type: 'ops', baseVersion: 1, ops: [{ op: 'addDiagram', name: 'Main' }] as never });
+    expect(doc.text).toContain('dgm_main');
+    const physical = (t: string) => (JSON.parse(t) as ModelDoc).physical;
+    expect(physical(doc.text)).toEqual(physical(stale.text));
+    expect(drift(posted[0] as StateMessage)).toBe(true);
   });
 });
 
