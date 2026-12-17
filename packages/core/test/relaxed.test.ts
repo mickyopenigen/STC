@@ -34,6 +34,14 @@ describe('relaxed rules generate with a warning', () => {
     expect(physicalize(keyless).diagnostics.map((x) => [x.code, x.path])).toEqual([['PHYS_PARAM_INVALID', '/settings/surrogateKey/strategy']]);
   });
 
+  it('an FK to an scd2 table by business key warns, whether or not the table has a surrogate key', () => {
+    const d = doc(fx('SCD2_FK_BUSINESS_KEY'));
+    expect(physicalize(d).diagnostics.map((x) => [x.code, x.severity])).toEqual([['SCD2_FK_BUSINESS_KEY', 'warning']]);
+    const noSk = { ...d, settings: { surrogateKey: { strategy: 'none' as const } } };
+    expect(physicalize(noSk).diagnostics.map((x) => x.code).sort()).toEqual(['SCD2_FK_BUSINESS_KEY', 'SCD2_NO_SURROGATE']);
+    expect(physicalize({ ...d, settings: { surrogateKey: { strategy: 'identity' as const } } }).diagnostics).toEqual([]);
+  });
+
   it('a to-end FK pin without bridge is ignored', () => {
     const d = doc(fx('PHYS_PARAM_IGNORED'));
     const pinned = { ...d, relationships: d.relationships.map((r) => ({ ...r, physicalization: { params: { fkColumns: [{ end: 'to' as const, name: 'x' }] } } })) };

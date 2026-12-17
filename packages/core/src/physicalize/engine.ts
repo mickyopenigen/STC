@@ -101,7 +101,13 @@ export function physicalize(model: ModelDoc, registry?: RegistryView, patterns: 
         const col = e.table.columns.find((x) => x.realizes === a.id);
         return col ? [{ attr: a.id, slug: a.id.slice('att_'.length), col }] : [];
       });
-      if (keys.length) return { ...e, keys };
+      if (keys.length) {
+        // An scd2 table repeats its business key per version, so this FK is not unique on its own (Mike, #86).
+        if (e.table.generatedBy.pattern === 'scd2') {
+          ctx.diags.push(diag('SCD2_FK_BUSINESS_KEY', c.path, c.source, `${c.source} references the scd2 table of ${e.object.id} by its business key, which repeats across versions; give ${e.object.id} a surrogate key (or set fkReferences to surrogateKey), or join on the business key with the valid-from/valid-to filters applied to both tables.`));
+        }
+        return { ...e, keys };
+      }
       if (sk) return bySk(sk);
       ctx.invalid(c.path, c.source, `${c.source} references ${e.object.id}, which has no primary key, business key or surrogate key; add a key attribute or a settings.surrogateKey strategy.`);
       return undefined;

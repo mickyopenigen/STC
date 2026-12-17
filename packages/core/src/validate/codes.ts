@@ -104,6 +104,11 @@ export const CODES = {
     gates: ['validate', 'check'],
     description: 'An scd2 table has no surrogate key (settings.surrogateKey.strategy none), so it is keyed by its business key plus valid-from. Fix: set strategy identity or uuid, or silence it in settings.diagnostics.',
   },
+  SCD2_FK_BUSINESS_KEY: {
+    severity: 'warning',
+    gates: ['validate', 'check'],
+    description: 'An FK references an scd2 table by its business key, which repeats across versions, so the FK is not unique on its own. Fix: give the scd2 table a surrogate key, or join on the business key with bi-temporal filters on both tables.',
+  },
   PHYSICAL_DRIFT: {
     severity: 'error',
     gates: ['validate', 'check'],
