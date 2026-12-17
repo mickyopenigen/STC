@@ -82,7 +82,7 @@ export const CODES = {
   PHYS_PARAM_INVALID: {
     severity: 'error',
     gates: ['validate', 'check'],
-    description: 'Physicalization params or settings cannot be realized (e.g. M:N without bridge, unmapped type, pin on a non-key).',
+    description: 'Physicalization params or settings cannot be realized (e.g. M:N with explicit pattern fk, unmapped type, pin on a non-key).',
   },
   PHYSICAL_DRIFT: {
     severity: 'error',
