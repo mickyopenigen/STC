@@ -1,0 +1,33 @@
+{
+  "$schema": "https://schemas.stc.invalid/dq.schema.v1.json",
+  "formatVersion": "1.0",
+  "model": "lending",
+  "expectations": [
+    { "id": "exp_balance_not_null", "name": "Balance is present", "severity": "error", "source": "human", "owner": "risk", "description": "Every facility carries a balance.", "check": { "kind": "notNull", "attr": "att_balance" } },
+    { "id": "exp_notional_when_swap", "name": "Swaps carry a notional", "severity": "error", "source": "agent", "applicableWhen": { "op": "eq", "left": { "attr": "att_facility_type" }, "right": { "value": "SWAP" } }, "check": { "kind": "notNull", "attr": "att_notional" } },
+    { "id": "exp_type_in_vvl", "name": "Facility type is a known code", "severity": "error", "source": "generated", "check": { "kind": "inVvl", "attr": "att_facility_type" } },
+    { "id": "exp_balance_range", "name": "Balance within limits", "severity": "error", "source": "generated", "check": { "kind": "range", "attr": "att_balance", "min": 0, "max": 1000000 } },
+    { "id": "exp_maturity_after_2000", "name": "Maturity after 2000", "severity": "warning", "source": "human", "check": { "kind": "range", "attr": "att_maturity_date", "min": "2000-01-01" } },
+    { "id": "exp_account_number_format", "name": "Account number format", "severity": "error", "source": "generated", "check": { "kind": "format", "attr": "att_account_number", "pattern": "AC[0-9]{6}" } },
+    { "id": "exp_reference_unique", "name": "Reference is unique", "severity": "error", "source": "generated", "check": { "kind": "unique", "attrs": ["att_reference"] } },
+    { "id": "exp_facility_key", "name": "Facility id and type are unique", "severity": "error", "source": "human", "check": { "kind": "unique", "attrs": ["att_facility_id", "att_facility_type"] } },
+    { "id": "exp_matures_after_start", "name": "Matures after start", "severity": "error", "source": "generated", "check": { "kind": "rowRule", "object": "obj_facility", "expr": { "op": "gt", "left": { "attr": "att_maturity_date" }, "right": { "attr": "att_start_date" } } } },
+    { "id": "exp_term_loans_mature", "name": "Term loans have a maturity in range", "severity": "error", "source": "human", "check": { "kind": "rowRule", "object": "obj_facility", "expr": { "op": "or", "args": [ { "op": "not", "arg": { "op": "in", "left": { "attr": "att_facility_type" }, "values": ["TERM_LOAN"] } }, { "op": "and", "args": [ { "op": "not", "arg": { "op": "isNull", "arg": { "attr": "att_maturity_date" } } }, { "op": "le", "left": { "attr": "att_maturity_date" }, "right": { "value": "2060-12-31" } } ] } ] } } },
+    { "id": "exp_facilities_referential", "name": "Facilities reference an account", "severity": "error", "source": "generated", "check": { "kind": "referential", "relationship": "rel_account_facilities" } },
+    { "id": "exp_borrower_accounts_referential", "name": "Borrower accounts reference both ends", "severity": "error", "source": "generated", "check": { "kind": "referential", "relationship": "rel_borrower_accounts" } },
+    { "id": "exp_facility_count", "name": "Facility row count", "severity": "error", "source": "human", "check": { "kind": "rowCount", "object": "obj_facility", "min": 1, "max": 100000 } },
+    { "id": "exp_open_swap_count", "name": "At least one open swap", "severity": "warning", "source": "human", "applicableWhen": { "op": "isNull", "arg": { "attr": "att_maturity_date" } }, "check": { "kind": "rowCount", "object": "obj_facility", "min": 1 } },
+    { "id": "exp_balance_by_type", "name": "Balance per type under a billion", "severity": "error", "source": "human", "check": { "kind": "aggregate", "object": "obj_facility", "aggregation": "sum", "measure": "att_balance", "groupBy": ["att_facility_type"], "filter": { "op": "gt", "left": { "attr": "att_balance" }, "right": { "value": 0 } }, "cmp": "le", "value": 1000000000 } },
+    { "id": "exp_some_facilities", "name": "Some facilities exist", "severity": "error", "source": "human", "check": { "kind": "aggregate", "object": "obj_facility", "aggregation": "count", "cmp": "ge", "value": 1 } },
+    { "id": "exp_distinct_references", "name": "Many distinct references", "severity": "warning", "source": "human", "check": { "kind": "aggregate", "object": "obj_facility", "aggregation": "countDistinct", "measure": "att_reference", "cmp": "gt", "value": 10 } },
+    { "id": "exp_borrower_no_overlap", "name": "Borrower versions do not overlap", "severity": "error", "source": "generated", "check": { "kind": "noOverlap", "object": "obj_borrower" } },
+    { "id": "exp_borrower_no_gaps", "name": "Borrower versions leave no gaps", "severity": "error", "source": "generated", "check": { "kind": "noGaps", "object": "obj_borrower" } }
+  ],
+  "scenarios": [
+    { "id": "scn_matured_with_balance", "name": "Matured facility with balance", "kind": "valid", "object": "obj_facility", "source": "human", "expectedBehaviour": "Accrual is zero.", "predicate": { "op": "and", "args": [ { "op": "lt", "left": { "attr": "att_maturity_date" }, "right": { "value": "2025-01-01" } }, { "op": "gt", "left": { "attr": "att_balance" }, "right": { "value": 0 } } ] }, "coverage": { "minRows": 5 } },
+    { "id": "scn_swap", "name": "Swap", "kind": "edge", "object": "obj_facility", "source": "agent", "predicate": { "op": "eq", "left": { "attr": "att_facility_type" }, "right": { "value": "SWAP" } }, "coverage": { "minShare": 0.1 } },
+    { "id": "scn_matured_swap", "name": "Matured swap", "kind": "edge", "object": "obj_facility", "source": "agent", "dependsOn": ["scn_swap"], "predicate": { "op": "and", "args": [ { "op": "eq", "left": { "attr": "att_facility_type" }, "right": { "value": "SWAP" } }, { "op": "lt", "left": { "attr": "att_maturity_date" }, "right": { "value": "2025-01-01" } } ] }, "coverage": { "minRows": 2 } },
+    { "id": "scn_open_term_loan", "name": "Open-ended facility", "kind": "valid", "object": "obj_facility", "source": "human", "predicate": { "op": "isNull", "arg": { "attr": "att_maturity_date" } }, "coverage": { "minRows": 1 } },
+    { "id": "scn_negative_balance", "name": "Negative balance", "kind": "violation", "object": "obj_facility", "source": "human", "predicate": { "op": "lt", "left": { "attr": "att_balance" }, "right": { "value": 0 } }, "coverage": { "minRows": 2 } }
+  ]
+}

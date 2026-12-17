@@ -1,0 +1,110 @@
+{
+  "$schema": "https://schemas.stc.invalid/dq.schema.v1.json",
+  "formatVersion": "1.0",
+  "model": "customer",
+  "expectations": [
+    {
+      "check": {
+        "attr": "att_address_id",
+        "kind": "notNull"
+      },
+      "id": "exp_address_id_not_null",
+      "name": "Address.Address id is not null",
+      "severity": "error",
+      "source": "generated"
+    },
+    {
+      "check": {
+        "attrs": [
+          "att_address_id"
+        ],
+        "kind": "unique"
+      },
+      "id": "exp_address_primary_key",
+      "name": "Address primary key is unique",
+      "severity": "error",
+      "source": "generated"
+    },
+    {
+      "check": {
+        "attr": "att_country",
+        "kind": "inVvl"
+      },
+      "id": "exp_country_in_vvl",
+      "name": "Address.Country is a reference:vvl_country code",
+      "severity": "error",
+      "source": "generated"
+    },
+    {
+      "check": {
+        "kind": "referential",
+        "relationship": "rel_customer_address"
+      },
+      "id": "exp_customer_address_referential",
+      "name": "Customer address: every reference resolves",
+      "severity": "error",
+      "source": "generated"
+    },
+    {
+      "check": {
+        "kind": "noGaps",
+        "object": "obj_customer"
+      },
+      "id": "exp_customer_no_gaps",
+      "name": "Customer versions leave no gaps",
+      "severity": "error",
+      "source": "generated"
+    },
+    {
+      "check": {
+        "kind": "noOverlap",
+        "object": "obj_customer"
+      },
+      "id": "exp_customer_no_overlap",
+      "name": "Customer versions do not overlap",
+      "severity": "error",
+      "source": "generated"
+    },
+    {
+      "check": {
+        "attr": "att_customer_number",
+        "kind": "notNull"
+      },
+      "id": "exp_customer_number_not_null",
+      "name": "Customer.Customer number is not null",
+      "severity": "error",
+      "source": "generated"
+    },
+    {
+      "check": {
+        "attr": "att_full_name",
+        "kind": "notNull"
+      },
+      "id": "exp_full_name_not_null",
+      "name": "Customer.Full name is not null",
+      "severity": "error",
+      "source": "generated"
+    },
+    {
+      "check": {
+        "kind": "referential",
+        "relationship": "lnk_holds"
+      },
+      "id": "exp_holds_referential",
+      "name": "holds: every reference resolves",
+      "severity": "error",
+      "source": "generated"
+    },
+    {
+      "check": {
+        "attr": "att_line_1",
+        "kind": "notNull"
+      },
+      "id": "exp_line_1_not_null",
+      "name": "Address.Line 1 is not null",
+      "severity": "error",
+      "source": "generated"
+    }
+  ],
+  "scenarios": []
+}

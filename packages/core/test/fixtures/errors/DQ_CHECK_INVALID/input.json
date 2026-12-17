@@ -1,0 +1,18 @@
+{
+  "$schema": "https://schemas.stc.invalid/dq.schema.v1.json",
+  "formatVersion": "1.0",
+  "model": "lending",
+  "expectations": [
+    {
+      "check": {
+        "attr": "att_balance",
+        "kind": "inVvl"
+      },
+      "id": "exp_balance_in_vvl",
+      "name": "Balance is a code",
+      "severity": "error",
+      "source": "human"
+    }
+  ],
+  "scenarios": []
+}

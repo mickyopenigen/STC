@@ -372,6 +372,26 @@ export const CODES = {
       'In alter mode the DDL target compares two physical layers and emits ALTER statements. Dropping a table or column, changing a type other than by widening, or re-partitioning can lose data, so it is refused by default. ' +
       'If the model change is intended, review the data impact and compile again with --allow-destructive; otherwise revert the change that caused it.',
   },
+  DQ_CHECK_INVALID: {
+    severity: 'error',
+    gates: ALL,
+    description: 'A DQ expectation or scenario cannot be checked as written: an attribute outside its object, inVvl on an attribute without a VVL, a missing measure, a temporal check on a non-scd2 object, or a bad regex.',
+    fix: 'Change the expectation so its attributes, measure and object fit the check kind.',
+    explain:
+      'Every DQ expectation compiles to a query over the generated data, and every scenario drives what Cogitator generates (D37). ' +
+      'Each check kind needs a particular shape: row rules, aggregates, applicableWhen and scenario predicates use attributes of their own object only; inVvl needs an attribute with a vvlRef; sum, avg, min, max and countDistinct need a measure; noOverlap and noGaps need an scd2 object; a format pattern must be a valid regular expression. ' +
+      'Fix the field named in the message, or remove the expectation (removeExpectation).',
+  },
+  DQ_SCENARIO_UNSATISFIABLE: {
+    severity: 'error',
+    gates: ALL,
+    description: 'No row can match a valid or edge scenario: its predicate contradicts itself, a hard (error) expectation or a model constraint.',
+    fix: 'Relax the blocking rule named in the message, change the scenario predicate, or make the scenario kind violation if its rows are meant to break the rule.',
+    explain:
+      'Cogitator must generate rows for every valid and edge scenario while satisfying every hard expectation and the model (nullability, VVLs, min/max, patterns, rules). ' +
+      'This scenario asks for rows that a hard rule forbids, or for more rows than a row-count or uniqueness rule allows, so no data can meet its coverage target. STC reports it before any generation and names the blocking rule. ' +
+      'If the rows are deliberately bad data, make the scenario kind violation: violation scenarios are generated only on request and are expected to break rules. Otherwise relax the rule or the predicate.',
+  },
 } as const satisfies Record<string, CodeInfo>;
 
 export type ErrorCode = keyof typeof CODES;

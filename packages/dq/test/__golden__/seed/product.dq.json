@@ -1,0 +1,122 @@
+{
+  "$schema": "https://schemas.stc.invalid/dq.schema.v1.json",
+  "formatVersion": "1.0",
+  "model": "product",
+  "expectations": [
+    {
+      "check": {
+        "kind": "referential",
+        "relationship": "rel_account_loans"
+      },
+      "id": "exp_account_loans_referential",
+      "name": "Account loans: every reference resolves",
+      "severity": "error",
+      "source": "generated"
+    },
+    {
+      "check": {
+        "attr": "att_account_number",
+        "kind": "notNull"
+      },
+      "id": "exp_account_number_not_null",
+      "name": "Account.Account number is not null",
+      "severity": "error",
+      "source": "generated"
+    },
+    {
+      "check": {
+        "attrs": [
+          "att_account_number"
+        ],
+        "kind": "unique"
+      },
+      "id": "exp_account_primary_key",
+      "name": "Account primary key is unique",
+      "severity": "error",
+      "source": "generated"
+    },
+    {
+      "check": {
+        "attr": "att_currency",
+        "kind": "inVvl"
+      },
+      "id": "exp_currency_in_vvl",
+      "name": "Account.Currency is a reference:vvl_currency code",
+      "severity": "error",
+      "source": "generated"
+    },
+    {
+      "check": {
+        "attr": "att_currency",
+        "kind": "notNull"
+      },
+      "id": "exp_currency_not_null",
+      "name": "Account.Currency is not null",
+      "severity": "error",
+      "source": "generated"
+    },
+    {
+      "check": {
+        "attr": "att_loan_id",
+        "kind": "notNull"
+      },
+      "id": "exp_loan_id_not_null",
+      "name": "Loan.Loan id is not null",
+      "severity": "error",
+      "source": "generated"
+    },
+    {
+      "check": {
+        "attrs": [
+          "att_loan_id"
+        ],
+        "kind": "unique"
+      },
+      "id": "exp_loan_primary_key",
+      "name": "Loan primary key is unique",
+      "severity": "error",
+      "source": "generated"
+    },
+    {
+      "check": {
+        "attr": "att_opened_on",
+        "kind": "notNull"
+      },
+      "id": "exp_opened_on_not_null",
+      "name": "Account.Opened on is not null",
+      "severity": "error",
+      "source": "generated"
+    },
+    {
+      "check": {
+        "attr": "att_principal",
+        "kind": "notNull"
+      },
+      "id": "exp_principal_not_null",
+      "name": "Loan.Principal is not null",
+      "severity": "error",
+      "source": "generated"
+    },
+    {
+      "check": {
+        "attr": "att_product_type",
+        "kind": "inVvl"
+      },
+      "id": "exp_product_type_in_vvl",
+      "name": "Loan.Product type is a reference:vvl_product_type code",
+      "severity": "error",
+      "source": "generated"
+    },
+    {
+      "check": {
+        "attr": "att_product_type",
+        "kind": "notNull"
+      },
+      "id": "exp_product_type_not_null",
+      "name": "Loan.Product type is not null",
+      "severity": "error",
+      "source": "generated"
+    }
+  ],
+  "scenarios": []
+}

@@ -1,0 +1,38 @@
+{
+  "$schema": "https://schemas.stc.invalid/dq.schema.v1.json",
+  "formatVersion": "1.0",
+  "model": "lending",
+  "expectations": [],
+  "scenarios": [
+    {
+      "coverage": {
+        "minRows": 3
+      },
+      "id": "scn_swap_without_notional",
+      "kind": "valid",
+      "name": "Swap without notional",
+      "object": "obj_facility",
+      "predicate": {
+        "args": [
+          {
+            "left": {
+              "attr": "att_facility_type"
+            },
+            "op": "eq",
+            "right": {
+              "value": "SWAP"
+            }
+          },
+          {
+            "arg": {
+              "attr": "att_notional"
+            },
+            "op": "isNull"
+          }
+        ],
+        "op": "and"
+      },
+      "source": "human"
+    }
+  ]
+}

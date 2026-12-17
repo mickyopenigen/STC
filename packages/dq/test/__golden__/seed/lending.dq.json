@@ -1,0 +1,215 @@
+{
+  "$schema": "https://schemas.stc.invalid/dq.schema.v1.json",
+  "formatVersion": "1.0",
+  "model": "lending",
+  "expectations": [
+    {
+      "check": {
+        "kind": "referential",
+        "relationship": "rel_account_facilities"
+      },
+      "id": "exp_account_facilities_referential",
+      "name": "Account facilities: every reference resolves",
+      "severity": "error",
+      "source": "generated"
+    },
+    {
+      "check": {
+        "attr": "att_account_number",
+        "kind": "format",
+        "pattern": "AC[0-9]{6}"
+      },
+      "id": "exp_account_number_format",
+      "name": "Account.Account number matches its pattern",
+      "severity": "error",
+      "source": "generated"
+    },
+    {
+      "check": {
+        "attr": "att_account_number",
+        "kind": "notNull"
+      },
+      "id": "exp_account_number_not_null",
+      "name": "Account.Account number is not null",
+      "severity": "error",
+      "source": "generated"
+    },
+    {
+      "check": {
+        "attrs": [
+          "att_account_number"
+        ],
+        "kind": "unique"
+      },
+      "id": "exp_account_primary_key",
+      "name": "Account primary key is unique",
+      "severity": "error",
+      "source": "generated"
+    },
+    {
+      "check": {
+        "attr": "att_balance",
+        "kind": "notNull"
+      },
+      "id": "exp_balance_not_null",
+      "name": "Facility.Balance is not null",
+      "severity": "error",
+      "source": "generated"
+    },
+    {
+      "check": {
+        "attr": "att_balance",
+        "kind": "range",
+        "max": 1000000,
+        "min": 0
+      },
+      "id": "exp_balance_range",
+      "name": "Facility.Balance is in range",
+      "severity": "error",
+      "source": "generated"
+    },
+    {
+      "check": {
+        "kind": "referential",
+        "relationship": "rel_borrower_accounts"
+      },
+      "id": "exp_borrower_accounts_referential",
+      "name": "Borrower accounts: every reference resolves",
+      "severity": "error",
+      "source": "generated"
+    },
+    {
+      "check": {
+        "kind": "noGaps",
+        "object": "obj_borrower"
+      },
+      "id": "exp_borrower_no_gaps",
+      "name": "Borrower versions leave no gaps",
+      "severity": "error",
+      "source": "generated"
+    },
+    {
+      "check": {
+        "kind": "noOverlap",
+        "object": "obj_borrower"
+      },
+      "id": "exp_borrower_no_overlap",
+      "name": "Borrower versions do not overlap",
+      "severity": "error",
+      "source": "generated"
+    },
+    {
+      "check": {
+        "attr": "att_borrower_number",
+        "kind": "notNull"
+      },
+      "id": "exp_borrower_number_not_null",
+      "name": "Borrower.Borrower number is not null",
+      "severity": "error",
+      "source": "generated"
+    },
+    {
+      "check": {
+        "attr": "att_facility_id",
+        "kind": "notNull"
+      },
+      "id": "exp_facility_id_not_null",
+      "name": "Facility.Facility id is not null",
+      "severity": "error",
+      "source": "generated"
+    },
+    {
+      "check": {
+        "expr": {
+          "left": {
+            "attr": "att_maturity_date"
+          },
+          "op": "gt",
+          "right": {
+            "attr": "att_start_date"
+          }
+        },
+        "kind": "rowRule",
+        "object": "obj_facility"
+      },
+      "id": "exp_facility_matures_after_start",
+      "name": "Facility: Matures after start",
+      "severity": "error",
+      "source": "generated"
+    },
+    {
+      "check": {
+        "attrs": [
+          "att_facility_id"
+        ],
+        "kind": "unique"
+      },
+      "id": "exp_facility_primary_key",
+      "name": "Facility primary key is unique",
+      "severity": "error",
+      "source": "generated"
+    },
+    {
+      "check": {
+        "attr": "att_facility_type",
+        "kind": "inVvl"
+      },
+      "id": "exp_facility_type_in_vvl",
+      "name": "Facility.Facility type is a vvl_facility_type code",
+      "severity": "error",
+      "source": "generated"
+    },
+    {
+      "check": {
+        "attr": "att_facility_type",
+        "kind": "notNull"
+      },
+      "id": "exp_facility_type_not_null",
+      "name": "Facility.Facility type is not null",
+      "severity": "error",
+      "source": "generated"
+    },
+    {
+      "applicableWhen": {
+        "left": {
+          "attr": "att_facility_type"
+        },
+        "op": "eq",
+        "right": {
+          "value": "SWAP"
+        }
+      },
+      "check": {
+        "attr": "att_notional",
+        "kind": "notNull"
+      },
+      "id": "exp_notional_not_null",
+      "name": "Facility.Notional is not null",
+      "severity": "error",
+      "source": "generated"
+    },
+    {
+      "check": {
+        "attrs": [
+          "att_reference"
+        ],
+        "kind": "unique"
+      },
+      "id": "exp_reference_unique",
+      "name": "Facility.Reference is unique",
+      "severity": "error",
+      "source": "generated"
+    },
+    {
+      "check": {
+        "attr": "att_start_date",
+        "kind": "notNull"
+      },
+      "id": "exp_start_date_not_null",
+      "name": "Facility.Start date is not null",
+      "severity": "error",
+      "source": "generated"
+    }
+  ],
+  "scenarios": []
+}
