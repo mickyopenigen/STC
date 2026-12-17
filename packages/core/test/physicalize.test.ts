@@ -194,7 +194,7 @@ describe('FK references and bridge table names', () => {
     expect([t?.id, t?.name]).toEqual(['tbl_holds', 'customer_account_holding']);
   });
 
-  it('physicalizes M:N with no pattern as the same bridge (D61), and rejects an explicit fk link pattern on M:N', () => {
+  it('physicalizes M:N with no pattern as the same bridge (D62), and rejects an explicit fk link pattern on M:N', () => {
     const noPattern = { ...c, relationships: c.relationships.map(({ physicalization, ...r }) => ({ ...r, physicalization: { params: physicalization?.params } })) };
     const v = view();
     const linkDoc = (pattern?: 'fk') => ({ ...v.doc, links: v.doc.links.map((l) => ({ ...l, physicalization: { owner: l.physicalization!.owner, ...(pattern && { pattern }), params: l.physicalization!.params } })) });

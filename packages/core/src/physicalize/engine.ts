@@ -143,7 +143,7 @@ export function physicalize(model: ModelDoc, registry?: RegistryView, patterns: 
         fkReferences: r.physicalization?.params?.fkReferences,
         cardinality: r.cardinality,
         toOptional: r.toOptional,
-        bridged: r.physicalization?.pattern === 'bridge' || r.cardinality === 'M:N', // D61: M:N defaults to bridge
+        bridged: r.physicalization?.pattern === 'bridge' || r.cardinality === 'M:N', // D62: M:N defaults to bridge
         from: endOf('from', model, r.from),
         to: endOf('to', model, r.to),
       }),

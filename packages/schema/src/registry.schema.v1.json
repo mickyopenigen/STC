@@ -71,7 +71,7 @@
           "$ref": "model.schema.v1.json#/$defs/modelId"
         },
         "pattern": {
-          "description": "Override only; omitted means bridge for M:N, fk otherwise (D61). Additive: registry formatVersion 1.3 (D56).",
+          "description": "Override only; omitted means bridge for M:N, fk otherwise (D62). Additive: registry formatVersion 1.3 (D56).",
           "enum": [
             "bridge",
             "fk"
