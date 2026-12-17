@@ -1,0 +1,97 @@
+{
+  "$schema": "https://schemas.stc.invalid/model.schema.v1.json",
+  "formatVersion": "1.3",
+  "model": {
+    "id": "lending",
+    "name": "Lending"
+  },
+  "settings": {
+    "surrogateKey": {
+      "strategy": "none"
+    }
+  },
+  "imports": [],
+  "vvls": [],
+  "objects": [
+    {
+      "attributes": [
+        {
+          "id": "att_borrower_id",
+          "keyRole": "primary",
+          "logicalType": "uuid",
+          "name": "Borrower id",
+          "nullable": false
+        },
+        {
+          "id": "att_name",
+          "logicalType": "string",
+          "name": "Name"
+        }
+      ],
+      "id": "obj_borrower",
+      "layers": [
+        "logical"
+      ],
+      "name": "Borrower",
+      "physicalization": {
+        "pattern": "scd2"
+      }
+    }
+  ],
+  "relationships": [],
+  "physical": [
+    {
+      "columns": [
+        {
+          "id": "col_borrower__borrower_id",
+          "name": "borrower_id",
+          "nullable": false,
+          "physicalType": "STRING",
+          "realizes": "att_borrower_id"
+        },
+        {
+          "id": "col_borrower__name",
+          "name": "name",
+          "nullable": true,
+          "physicalType": "STRING",
+          "realizes": "att_name"
+        },
+        {
+          "id": "col_borrower__valid_from",
+          "name": "valid_from",
+          "nullable": false,
+          "physicalType": "TIMESTAMP",
+          "role": "validFrom"
+        },
+        {
+          "id": "col_borrower__valid_to",
+          "name": "valid_to",
+          "nullable": true,
+          "physicalType": "TIMESTAMP",
+          "role": "validTo"
+        },
+        {
+          "id": "col_borrower__is_current",
+          "name": "is_current",
+          "nullable": false,
+          "physicalType": "BOOLEAN",
+          "role": "isCurrent"
+        }
+      ],
+      "generatedBy": {
+        "engineVersion": "0.0.0",
+        "pattern": "scd2"
+      },
+      "id": "tbl_borrower",
+      "name": "borrower",
+      "primaryKey": [
+        "col_borrower__borrower_id",
+        "col_borrower__valid_from"
+      ],
+      "realizes": [
+        "obj_borrower"
+      ]
+    }
+  ],
+  "diagrams": []
+}

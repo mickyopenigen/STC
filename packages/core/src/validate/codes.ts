@@ -165,13 +165,22 @@ export const CODES = {
       'Fix the fkOf target or the attribute type (updateAttribute), or remove fkOf to let physicalization derive the column.',
   },
   REALIZES_LAYER_INVALID: {
+    severity: 'warning',
+    gates: ALL,
+    description: 'realizes usually links a logical object to a conceptual one (D3a); other layer pairs (e.g. canonical -> mart) are allowed.',
+    fix: 'Check the realizes target, or set settings.diagnostics.REALIZES_LAYER_INVALID to off if the pairing is intended.',
+    explain:
+      'realizes normally traces a logical object to the conceptual object it implements (D3a). Other layer pairs are allowed, for example a mart object realizing a canonical one, so this is a warning, not an error. ' +
+      'If the target is a mistake, change it (updateObject); if the pairing is deliberate, silence the code in settings.diagnostics.',
+  },
+  REALIZES_CYCLE: {
     severity: 'error',
     gates: ALL,
-    description: 'realizes must link a logical object to a conceptual object (D3a).',
-    fix: 'Make the source logical and the target conceptual (setLayers), or remove the entry.',
+    description: 'An object realizes itself, directly or through a chain of local realizes links.',
+    fix: 'Remove one realizes link in the loop.',
     explain:
-      'realizes traces the logical layer to the conceptual layer (D3a). It is invalid when the source is not on the logical layer or the target is not on the conceptual layer. ' +
-      'Adjust the layers with setLayers, or remove the entry if the link meant something else.',
+      'realizes forms a trace from implementation to concept, so following it must never return to the starting object. A loop has no concept at its end. ' +
+      'Remove one realizes entry in the chain (updateObject). Only local links are followed; a foreign target belongs to its own model.',
   },
   SUPERTYPE_INVALID: {
     severity: 'error',
@@ -212,11 +221,20 @@ export const CODES = {
   NAMING_VIOLATION: {
     severity: 'error',
     gates: ['validate', 'check'],
-    description: 'A generated or pinned physical name breaks settings.namingStandard or is duplicated; reported on the driving logical element (D48).',
-    fix: 'Rename the logical element, pin a conforming physical name, or adjust settings.namingStandard.',
+    description: 'A physical name is duplicated, a reserved word or longer than maxLength (settings.namingStandard); reported on the driving logical element (D48).',
+    fix: 'Rename the logical element, pin another physical name, or adjust settings.namingStandard.',
     explain:
-      'Physical names come from logical names through settings.namingStandard (case, abbreviations, prefixes, maximum length, reserved words), and pinned names must follow it too (D48). ' +
-      'Table names must be unique in a model, and column names in a table, ignoring case. The diagnostic points at the logical element or pin that produced the name: rename it, pin another physical name in its physicalization params, or adjust the naming standard.',
+      'Physical names come from logical names through settings.namingStandard (D48). Names longer than maxLength or equal to a reserved word cannot be used, and table names must be unique in a model, and column names in a table, ignoring case. ' +
+      'The diagnostic points at the logical element or pin that produced the name: rename it, pin another physical name in its physicalization params, or adjust the naming standard. A name that only breaks the case is NAMING_STYLE, a warning.',
+  },
+  NAMING_STYLE: {
+    severity: 'warning',
+    gates: ['validate', 'check'],
+    description: 'A pinned or configured physical name breaks the settings.namingStandard case; it is used as written (D48).',
+    fix: 'Change the pinned name to match the naming case, or set settings.diagnostics.NAMING_STYLE to off.',
+    explain:
+      'Pinned and configured names (surrogate key, audit and scd2 columns, FK pins, table names) are used exactly as written, even when they break the naming case. ' +
+      'That is allowed, so this is a warning: change the pin to match settings.namingStandard.case, or silence the code if the mixed case is deliberate.',
   },
   PHYS_PARAM_INVALID: {
     severity: 'error',
@@ -226,6 +244,33 @@ export const CODES = {
     explain:
       'A physicalization pattern or param asks for something the engine cannot generate: a param that belongs to another pattern, a pin that does not match what the relationship references, a logical type with no physical type mapping, or a pattern whose prerequisites are missing. ' +
       'The physical layer cannot be regenerated until this is fixed. Follow the hint: usually change the pattern, drop the param, or add the missing setting.',
+  },
+  PHYS_PARAM_IGNORED: {
+    severity: 'warning',
+    gates: ['validate', 'check'],
+    description: 'A physicalization param does not apply to the chosen pattern (e.g. tableName without bridge, discriminatorColumn without subtype.rollup), so generation ignores it.',
+    fix: 'Remove the param or change the pattern.',
+    explain:
+      'Some params only mean something for one pattern: tableName and to-end FK pins for bridge, discriminatorColumn for subtype.rollup. With another pattern the engine generates the table without them. ' +
+      'Remove the param (setPhysicalization), or switch to the pattern it belongs to.',
+  },
+  SCD2_NO_SURROGATE: {
+    severity: 'warning',
+    gates: ['validate', 'check'],
+    description: 'An scd2 table has no surrogate key (surrogate-key strategy none), so it is keyed by its business key plus valid-from.',
+    fix: 'Set the surrogate-key strategy to identity or uuid, or set settings.diagnostics.SCD2_NO_SURROGATE to off.',
+    explain:
+      'scd2 keeps one row per version, so the business key repeats and cannot be the primary key on its own. Without a surrogate key the table is keyed by business key plus valid-from. ' +
+      'That works, but FKs into the table then reference a repeating key (see SCD2_FK_BUSINESS_KEY). A surrogate key gives each version a unique key.',
+  },
+  SCD2_FK_BUSINESS_KEY: {
+    severity: 'warning',
+    gates: ['validate', 'check'],
+    description: 'An FK references an scd2 table by its business key, which repeats across versions, so the FK is not unique on its own.',
+    fix: 'Give the scd2 table a surrogate key (or set fkReferences to surrogateKey), or join on the business key with bi-temporal filters on both tables.',
+    explain:
+      'An scd2 table holds one row per version, so its business key appears once per version. An FK on that key alone matches every version of the row, and Databricks FK constraints expect the referenced columns to be the primary key. ' +
+      'A surrogate key is the correct fix. A business-key join still returns the right row when both tables apply the valid-from/valid-to filters, so this is a warning (Mike, #86).',
   },
   PHYSICAL_DRIFT: {
     severity: 'error',
@@ -353,6 +398,18 @@ export interface Diagnostic {
   file?: string;
   /** P1: from the pointer map. */
   range?: { start: Pos; end: Pos };
+}
+
+/** settings.diagnostics levels, honoured for warning-class codes only. */
+export type DiagnosticLevels = Readonly<Record<string, 'off' | 'warning' | 'error'>>;
+
+/** Drops or re-levels warning-class diagnostics per settings.diagnostics; error-class codes cannot be changed. Idempotent. */
+export function withDiagnosticLevels(levels: DiagnosticLevels | undefined, diags: Diagnostic[]): Diagnostic[] {
+  if (!levels) return diags;
+  return diags.flatMap((d) => {
+    const level = CODES[d.code].severity === 'warning' && Object.hasOwn(levels, d.code) ? levels[d.code] : undefined;
+    return level === undefined ? [d] : level === 'off' ? [] : [{ ...d, severity: level }];
+  });
 }
 
 /**

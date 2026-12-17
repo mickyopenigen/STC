@@ -1,5 +1,6 @@
 import type { Attribute, AuditColumns, LogicalType, ModelObject, PhysicalColumn, PhysicalObject } from '@stc/schema';
 import { slugify, uniqueId } from '../../ids/slug.js';
+import { diag } from '../../validate/codes.js';
 import type { PatternDef, PhysCtx } from '../engine.js';
 import { physicalizationFix } from '../fix.js';
 import { physicalName, tableName } from '../naming.js';
@@ -53,7 +54,7 @@ export function attributeColumns(o: ModelObject, path: string, tableId: string, 
 }
 
 /**
- * One table per logical object. scd2 also forces a surrogate key (the primary key), adds valid-from/valid-to/
+ * One table per logical object. scd2 also defaults to a surrogate key (the primary key), adds valid-from/valid-to/
  * is-current columns, and leaves the business key out of the primary key because it repeats per version.
  * `inherited` (a subtype.split subtype): no surrogate or primary key of its own; the caller adds the supertype's.
  */
@@ -66,16 +67,15 @@ export function objectTable(o: ModelObject, path: string, ctx: PhysCtx, pattern:
   const scd2 = pattern === 'scd2';
   if (params.discriminatorColumn !== undefined && pattern !== 'subtype.rollup') {
     const at = `${path}/physicalization/params/discriminatorColumn`;
-    ctx.invalid(at, o.id, `${o.id} pins discriminatorColumn, which only applies to pattern subtype.rollup.`, `Remove discriminatorColumn from ${o.id}, or set its pattern to subtype.rollup.`, physicalizationFix(ctx.model, at, `Remove discriminatorColumn from ${o.id}`));
+    ctx.ignored(at, o.id, `${o.id} pins discriminatorColumn, which only applies to pattern subtype.rollup.`, `Remove discriminatorColumn from ${o.id}, or set its pattern to subtype.rollup.`, physicalizationFix(ctx.model, at, `Remove discriminatorColumn from ${o.id}`));
   }
-  if (params.scd2 !== undefined && !scd2) ctx.invalid(`${paramsPath}/scd2`, o.id, `${o.id} sets scd2 column names, which only apply to pattern scd2.`, `Remove scd2 from ${o.id}'s params, or set its pattern to scd2.`, physicalizationFix(ctx.model, `${paramsPath}/scd2`, `Remove scd2 from ${o.id}`));
-  if (params.surrogateKey !== undefined && inherited) ctx.invalid(`${paramsPath}/surrogateKey`, o.id, `${o.id} is keyed by its supertype's key, so it cannot set surrogateKey.`, `Remove surrogateKey from ${o.id}'s params.`, physicalizationFix(ctx.model, `${paramsPath}/surrogateKey`, `Remove surrogateKey from ${o.id}`));
+  if (params.scd2 !== undefined && !scd2) ctx.ignored(`${paramsPath}/scd2`, o.id, `${o.id} sets scd2 column names, which only apply to pattern scd2.`, `Remove scd2 from ${o.id}'s params, or set its pattern to scd2.`, physicalizationFix(ctx.model, `${paramsPath}/scd2`, `Remove scd2 from ${o.id}`));
+  if (params.surrogateKey !== undefined && inherited) ctx.ignored(`${paramsPath}/surrogateKey`, o.id, `${o.id} is keyed by its supertype's key, so it cannot set surrogateKey.`, `Remove surrogateKey from ${o.id}'s params.`, physicalizationFix(ctx.model, `${paramsPath}/surrogateKey`, `Remove surrogateKey from ${o.id}`));
   const attrs = attributeColumns(o, path, id, taken, ctx);
 
   const skSetting = ctx.setting('surrogateKey', params, paramsPath);
   const skName = skSetting.value?.name;
   const strategy = inherited ? 'none' : (skSetting.value?.strategy ?? (scd2 ? 'identity' : 'none'));
-  if (scd2 && strategy === 'none') ctx.invalid(`${skSetting.path}/strategy`, o.id, `${o.id} uses scd2, which needs a surrogate key, but the strategy is none.`, `Set the surrogate-key strategy to identity or uuid, or give ${o.id} another pattern.`);
   const sk: PhysicalColumn[] =
     strategy === 'none'
       ? []
@@ -110,7 +110,15 @@ export function objectTable(o: ModelObject, path: string, ctx: PhysCtx, pattern:
 
   const colOf = (attr: string): string => attrs.find((c) => c.realizes === attr)?.id ?? attr;
   const keys = inherited ? [] : keyAttributes(o).map((a) => colOf(a.id));
-  const primaryKey = sk.length ? sk.map((c) => c.id) : keys;
+  // scd2 without a surrogate: the business key repeats per version, so valid-from joins it in the primary key.
+  if (scd2 && !sk.length) {
+    if (keys.length) {
+      ctx.diags.push(diag('SCD2_NO_SURROGATE', `${skSetting.path}/strategy`, o.id, `${o.id} uses scd2 without a surrogate key, so it is keyed by its business key plus valid-from.`, 'Set the surrogate-key strategy to identity or uuid to add one.'));
+    } else {
+      ctx.invalid(`${skSetting.path}/strategy`, o.id, `${o.id} uses scd2 with surrogate-key strategy none and has no primary or business key, so nothing keys its versions.`, `Give ${o.id} a business key, or set the surrogate-key strategy to identity or uuid.`);
+    }
+  }
+  const primaryKey = sk.length ? sk.map((c) => c.id) : scd2 && keys.length ? [...keys, versions[0]!.id] : keys;
   return {
     id,
     name: ctx.name(tableName(o.name, ns), `${path}/name`, o.id),

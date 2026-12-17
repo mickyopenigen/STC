@@ -263,6 +263,21 @@
         "fkReferences": {
           "$ref": "#/$defs/fkReferences"
         },
+        "diagnostics": {
+          "title": "DiagnosticLevels",
+          "description": "Per diagnostic code: off, warning or error. Honoured for warning-class codes only; structural errors cannot be changed. Additive: model formatVersion 1.5 (D64).",
+          "type": "object",
+          "propertyNames": {
+            "pattern": "^[A-Z][A-Z0-9_]*$"
+          },
+          "additionalProperties": {
+            "enum": [
+              "off",
+              "warning",
+              "error"
+            ]
+          }
+        },
         "surrogateKey": {
           "$ref": "#/$defs/surrogateKeySettings"
         },

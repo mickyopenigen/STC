@@ -1,11 +1,11 @@
-import type { Attribute, Cardinality, ModelDoc, ModelObject, PhysicalObject, Settings } from '@stc/schema';
+import type { Attribute, Cardinality, ModelDoc, ModelObject, PhysicalColumn, PhysicalObject, Settings } from '@stc/schema';
 import { diff } from '../diff/diff.js';
 import type { DocumentKind, OpContext } from '../doc/kind.js';
 import { parseRef } from '../ids/refs.js';
 import { uniqueId } from '../ids/slug.js';
 import { modelRules } from '../model/rules.js';
 import type { RegistryView } from '../registry/view.js';
-import { diag, type Diagnostic, type Fix } from '../validate/codes.js';
+import { diag, withDiagnosticLevels, type Diagnostic, type Fix } from '../validate/codes.js';
 import { physicalizationFix } from './fix.js';
 import { namingProblem, physicalName } from './naming.js';
 import { bridge, pinMatches, withForeignKey, type BridgeInput, type Connection, type End } from './patterns/bridge.js';
@@ -24,12 +24,14 @@ export interface PhysCtx {
   readonly diags: Diagnostic[];
   /** `tbl_<slug>`, numeric suffix on collision. */
   tableId(slug: string): string;
-  /** Returns `name`; NAMING_VIOLATION when it breaks settings.namingStandard. */
+  /** Returns `name`; NAMING_VIOLATION (or NAMING_STYLE for case only) when it breaks settings.namingStandard. */
   name(name: string, path: string, objectId: string): string;
   /** Physical type for the model's target; PHYS_PARAM_INVALID when unmapped. */
   type(t: TypedValue, path: string, objectId: string): string;
   /** PHYS_PARAM_INVALID with the specific remedy, and fixes when one is machine-applicable. */
   invalid(path: string, objectId: string, message: string, hint: string, fixes?: Fix[]): void;
+  /** PHYS_PARAM_IGNORED: a param that does not apply to the pattern; generation proceeds without it. */
+  ignored(path: string, objectId: string, message: string, hint: string, fixes?: Fix[]): void;
   /** The object/relationship `params[key]`, else `settings[key]` (#85), with the pointer it came from ('' for a link param). */
   setting<K extends OverridableSetting>(key: K, params: Partial<Pick<Settings, K>> | undefined, paramsPath: string): { value: Settings[K]; path: string };
 }
@@ -52,7 +54,7 @@ export const PATTERNS: readonly PatternDef[] = [oneToOne, bridge, scd2, subtypeR
 export interface PhysicalizeResult {
   /** Sorted by ID. */
   physical: PhysicalObject[];
-  /** NAMING_VIOLATION, PHYS_PARAM_INVALID, and REF_CROSS_UNRESOLVED for owned links whose ends do not resolve. */
+  /** Naming and param diagnostics, and REF_CROSS_UNRESOLVED for owned links whose ends do not resolve; settings.diagnostics applied. */
   diagnostics: Diagnostic[];
 }
 
@@ -88,11 +90,13 @@ export function physicalize(model: ModelDoc, registry?: RegistryView, patterns: 
   type Declared = { a: Attribute; path: string };
   const connect = (c: Connection & { cardinality: Cardinality; toOptional: boolean | undefined; bridged: boolean; declared: readonly Declared[]; from: ReturnType<typeof endOf>; to: ReturnType<typeof endOf> }): void => {
     if (!c.from || !c.to) return; // a conceptual-only end has no table
-    // Override -> setting -> surrogateKey; a target without a surrogate is referenced by its key attributes.
+    // Override -> setting -> surrogateKey; a target without a surrogate is referenced by its key attributes, and one
+    // without key attributes by its surrogate whatever the setting.
     const refs = ctx.setting('fkReferences', c.params, c.paramsPath).value ?? 'surrogateKey';
     const withKeys = (e: NonNullable<typeof c.from>): End | undefined => {
-      const sk = refs === 'surrogateKey' ? e.table.columns.find((x) => x.role === 'surrogateKey') : undefined;
-      if (sk) return { ...e, keys: [{ slug: `${e.table.id.slice('tbl_'.length)}_sk`, col: sk }] };
+      const sk = e.table.columns.find((x) => x.role === 'surrogateKey');
+      const bySk = (col: PhysicalColumn): End => ({ ...e, keys: [{ slug: `${e.table.id.slice('tbl_'.length)}_sk`, col }] });
+      if (sk && refs === 'surrogateKey') return bySk(sk);
       // A subtype.split subtype table is keyed by its supertype's key, held in the FK its own object realizes.
       const inherited = e.table.foreignKeys?.find((f) => f.realizes === e.object.id);
       if (inherited) {
@@ -107,23 +111,32 @@ export function physicalize(model: ModelDoc, registry?: RegistryView, patterns: 
         const col = e.table.columns.find((x) => x.realizes === a.id);
         return col ? [{ attr: a.id, slug: a.id.slice('att_'.length), col }] : [];
       });
-      if (keys.length) return { ...e, keys };
-      ctx.invalid(c.path, c.source, `${c.source} references ${e.object.id}, which has no primary-key or business-key attributes.`, `Give ${e.object.id} a primary key (keyRole primary) or a business key.`);
+      if (keys.length) {
+        // An scd2 table repeats its business key per version, so this FK is not unique on its own (Mike, #86).
+        if (e.table.generatedBy.pattern === 'scd2') {
+          ctx.diags.push(diag('SCD2_FK_BUSINESS_KEY', c.path, c.source, `${c.source} references the scd2 table of ${e.object.id} by its business key, which repeats across versions; give ${e.object.id} a surrogate key (or set fkReferences to surrogateKey), or join on the business key with the valid-from/valid-to filters applied to both tables.`, `Give ${e.object.id} a surrogate key, or apply bi-temporal filters on both sides of the join.`));
+        }
+        return { ...e, keys };
+      }
+      if (sk) return bySk(sk);
+      ctx.invalid(c.path, c.source, `${c.source} references ${e.object.id}, which has no primary key, business key or surrogate key; add a key attribute or a settings.surrogateKey strategy.`, `Give ${e.object.id} a primary key (keyRole primary), a business key, or a surrogate-key strategy.`);
       return undefined;
     };
     const from = withKeys(c.from);
     const to = c.bridged ? withKeys(c.to) : { ...c.to, keys: [] };
     if (!from || !to) return;
     if (c.tableName !== undefined && !c.bridged) {
-      ctx.invalid(c.tableNamePath, c.source, `${c.source} pins tableName, which only applies to pattern bridge.`, `Remove tableName from ${c.source}, or set its pattern to bridge.`, physicalizationFix(model, c.tableNamePath, `Remove tableName from ${c.source}`));
+      ctx.ignored(c.tableNamePath, c.source, `${c.source} pins tableName, which only applies to pattern bridge.`, `Remove tableName from ${c.source}, or set its pattern to bridge.`, physicalizationFix(model, c.tableNamePath, `Remove tableName from ${c.source}`));
     }
     if (c.params?.auditColumns !== undefined && !c.bridged) {
-      ctx.invalid(c.paramsPath && `${c.paramsPath}/auditColumns`, c.source, `${c.source} sets auditColumns, which only applies to pattern bridge.`, `Remove auditColumns from ${c.source}, or set its pattern to bridge.`, physicalizationFix(model, `${c.paramsPath}/auditColumns`, `Remove auditColumns from ${c.source}`));
+      ctx.ignored(c.paramsPath && `${c.paramsPath}/auditColumns`, c.source, `${c.source} sets auditColumns, which only applies to pattern bridge.`, `Remove auditColumns from ${c.source}, or set its pattern to bridge.`, physicalizationFix(model, `${c.paramsPath}/auditColumns`, `Remove auditColumns from ${c.source}`));
     }
     c.pins.forEach((p, k) => {
       const e = p.end === 'from' ? from : to;
       const what = p.attr ?? 'surrogate key';
-      if (!e.keys.some((key) => pinMatches(p, e, key.attr)) || (!c.bridged && p.end === 'to')) {
+      if (!c.bridged && p.end === 'to') {
+        ctx.ignored(`${c.pinsPath}/${k}`, c.source, `${c.source} pins a to-end FK column, which only applies to pattern bridge.`, 'Remove this pin, or set the pattern to bridge.', physicalizationFix(model, `${c.pinsPath}/${k}`, `Remove the to-end pin from ${c.source}`));
+      } else if (!e.keys.some((key) => pinMatches(p, e, key.attr))) {
         ctx.invalid(`${c.pinsPath}/${k}`, c.source, `Pinned FK column ${what} (${p.end}) is not what the ${p.end} end of ${c.source} references (see fkReferences).`, `Pin a column the ${p.end} end references, or remove this pin.`, physicalizationFix(model, `${c.pinsPath}/${k}`, `Remove the ${what} pin from ${c.source}`));
       } else if (c.pins.slice(0, k).some((q) => q.end === p.end && q.attr === p.attr)) {
         ctx.invalid(`${c.pinsPath}/${k}`, c.source, `FK column ${what} (${p.end}) of ${c.source} is pinned twice.`, 'Remove this second pin.', physicalizationFix(model, `${c.pinsPath}/${k}`, `Remove the second ${what} pin from ${c.source}`));
@@ -220,7 +233,7 @@ export function physicalize(model: ModelDoc, registry?: RegistryView, patterns: 
   }
 
   duplicates(model, tables, ctx);
-  return { physical: tables.sort(byId), diagnostics: ctx.diags };
+  return { physical: tables.sort(byId), diagnostics: withDiagnosticLevels(model.settings.diagnostics, ctx.diags) };
 }
 
 function context(model: ModelDoc): PhysCtx {
@@ -236,8 +249,8 @@ function context(model: ModelDoc): PhysCtx {
       return id;
     },
     name(name, path, objectId) {
-      const problem = namingProblem(name, model.settings.namingStandard);
-      if (problem) diags.push(diag('NAMING_VIOLATION', path, objectId, `Physical name ${problem} (settings.namingStandard).`, ...namingRemedy(model, name, path, objectId)));
+      const p = namingProblem(name, model.settings.namingStandard);
+      if (p) diags.push(diag(p.code, path, objectId, `Physical name ${p.problem} (settings.namingStandard).`, ...namingRemedy(model, name, path, objectId)));
       return name;
     },
     type(t, path, objectId) {
@@ -253,6 +266,9 @@ function context(model: ModelDoc): PhysCtx {
     setting(key, params, paramsPath) {
       const own = params?.[key];
       return own !== undefined ? { value: own, path: paramsPath && `${paramsPath}/${key}` } : { value: model.settings[key], path: `/settings/${key}` };
+    },
+    ignored(path, objectId, message, hint, fixes) {
+      diags.push(diag('PHYS_PARAM_IGNORED', path, objectId, `${message} It is ignored.`, hint, fixes));
     },
   };
 }

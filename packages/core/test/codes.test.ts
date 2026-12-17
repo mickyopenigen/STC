@@ -123,12 +123,12 @@ describe('machine-applicable fixes', () => {
     expect(diagnose(new URL(`${code}/`, dir)).some((d) => d.fixes?.length)).toBe(true);
   });
 
-  it('NAMING_VIOLATION on a pinned name offers to pin the conforming name', () => {
+  it('NAMING_STYLE on a pinned name offers to pin the conforming name', () => {
     const doc = JSON.parse(readFileSync(new URL('NAMING_VIOLATION/input.json', dir), 'utf8')) as ModelDoc;
     doc.settings = {};
     doc.objects[0]!.physicalization = { pattern: '1:1', params: { columns: [{ attr: 'att_order_id', physicalName: 'OrderId' }] } };
     const text = JSON.stringify(doc);
-    const d = validateText('model', text, { gate: 'validate' }).find((x) => x.code === 'NAMING_VIOLATION');
+    const d = validateText('model', text, { gate: 'validate' }).find((x) => x.code === 'NAMING_STYLE');
     expect(d?.path).toBe('/objects/0/physicalization/params/columns/0/physicalName');
     expect(d?.hint).toBe('Pin "orderid" instead.');
     const after = validateText('model', applyFix('model', text, d!.fixes![0]!), { gate: 'validate' });

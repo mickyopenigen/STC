@@ -155,7 +155,18 @@ function checkModel(doc: ModelDoc, ctx: OpContext): Diagnostic[] {
     o.realizes?.forEach((r, k) => {
       const t = ref<ModelObject>(r, `${p}/realizes/${k}`, o.id, objects, 'REALIZES_TARGET_MISSING');
       if (t && !(o.layers.includes('logical') && t.layers.includes('conceptual'))) {
-        out.push(diag('REALIZES_LAYER_INVALID', `${p}/realizes/${k}`, o.id, `${o.id} must be logical and ${r} conceptual for realizes.`, `Add the logical layer to ${o.id} and the conceptual layer to ${r} (setLayers), or remove ${r} from its realizes.`));
+        out.push(diag('REALIZES_LAYER_INVALID', `${p}/realizes/${k}`, o.id, `${o.id} realizes ${r}, but realizes usually links a logical object to a conceptual one; check the target, or set settings.diagnostics.REALIZES_LAYER_INVALID to off if intended.`, `Check ${r} is the object ${o.id} implements, or silence REALIZES_LAYER_INVALID in settings.diagnostics.`));
+      }
+      // Local chains only: a foreign target's realizes are its own model's business.
+      const seen = new Set<string>();
+      const loops = (id: string): boolean => {
+        if (id === o.id) return true;
+        if (seen.has(id)) return false;
+        seen.add(id);
+        return (objects.get(id)?.realizes ?? []).some((x) => parseRef(x).modelId === null && loops(x));
+      };
+      if (parseRef(r).modelId === null && loops(r)) {
+        out.push(diag('REALIZES_CYCLE', `${p}/realizes/${k}`, o.id, `${o.id} realizes itself through ${r}; remove one realizes link in the loop.`, `Remove ${r} from the realizes of ${o.id}, or break the loop elsewhere.`));
       }
     });
     if (o.supertype !== undefined && ref(o.supertype, `${p}/supertype`, o.id, objects, 'SUPERTYPE_INVALID')) {

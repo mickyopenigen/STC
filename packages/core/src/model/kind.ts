@@ -1,6 +1,7 @@
 import { validateModel, type ModelDoc, type ModelOp } from '@stc/schema';
 import { schemaDiagnostics } from '../doc/engine.js';
-import type { DocumentKind } from '../doc/kind.js';
+import type { DocumentKind, OpContext } from '../doc/kind.js';
+import { withDiagnosticLevels } from '../validate/codes.js';
 import { checkPhysical } from '../physicalize/engine.js';
 import { modelRules } from './rules.js';
 import { modelOps } from './ops/index.js';
@@ -42,8 +43,11 @@ export const modelKind: DocumentKind<ModelDoc, ModelOp> = {
     return imports === doc.imports && objects === doc.objects && diagrams === doc.diagrams ? doc : { ...doc, imports, objects, diagrams };
   },
   ops: modelOps,
-  // Physical checks never block apply (Decision 4).
-  rules: [...modelRules, { gates: ['validate', 'check'], check: (doc, ctx) => checkPhysical(doc, ctx, modelKind) }],
+  // Physical checks never block apply (Decision 4). settings.diagnostics re-levels warnings, so a promoted one blocks apply.
+  rules: [...modelRules, { gates: ['validate', 'check'] as const, check: (doc: ModelDoc, ctx: OpContext) => checkPhysical(doc, ctx, modelKind) }].map((r) => ({
+    ...r,
+    check: (doc: ModelDoc, ctx: OpContext) => withDiagnosticLevels(doc.settings.diagnostics, r.check(doc, ctx)),
+  })),
 };
 
 /** Like map, but returns `xs` itself when `f` returned every element unchanged. */

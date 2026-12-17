@@ -32,11 +32,14 @@ export function tableName(logical: string, ns: NamingStandard = {}): string {
   return `${ns.tablePrefix ?? ''}${physicalName(logical, ns)}${ns.tableSuffix ?? ''}`;
 }
 
-/** Why `name` breaks the standard, or undefined. Pinned names are checked the same way as generated ones. */
-export function namingProblem(name: string, ns: NamingStandard = {}): string | undefined {
+/**
+ * Why `name` breaks the standard, or undefined. Length and reserved words are errors; a case mismatch is only a style
+ * warning, since generated names always match the case and only pins or configured names (prefix, audit, scd2) can miss it.
+ */
+export function namingProblem(name: string, ns: NamingStandard = {}): { code: 'NAMING_VIOLATION' | 'NAMING_STYLE'; problem: string } | undefined {
   const c = ns.case ?? 'snake';
-  if (!CASE[c].test(name)) return `"${name}" is not ${c} case`;
-  if (ns.maxLength !== undefined && name.length > ns.maxLength) return `"${name}" is longer than ${ns.maxLength} characters`;
-  if ((ns.reservedWords ?? []).some((w) => w.toLowerCase() === name.toLowerCase())) return `"${name}" is a reserved word`;
+  if (ns.maxLength !== undefined && name.length > ns.maxLength) return { code: 'NAMING_VIOLATION', problem: `"${name}" is longer than ${ns.maxLength} characters` };
+  if ((ns.reservedWords ?? []).some((w) => w.toLowerCase() === name.toLowerCase())) return { code: 'NAMING_VIOLATION', problem: `"${name}" is a reserved word` };
+  if (!CASE[c].test(name)) return { code: 'NAMING_STYLE', problem: `"${name}" is not ${c} case` };
   return undefined;
 }
