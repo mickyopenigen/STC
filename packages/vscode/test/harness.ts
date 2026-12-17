@@ -8,11 +8,14 @@ import { act, render } from '@testing-library/react';
 import { createElement } from 'react';
 import { App, type CanvasToHost, type HostToCanvas, type OpsMessage } from '@stc/canvas';
 import { createNodeHost, runCli } from '@stc/cli';
-import { Session } from '../src/session.js';
+import { layoutOnly, Session } from '../src/session.js';
 import { workspaceRegistry } from '../src/registry.js';
 import { FakeDoc, MODELS } from './fake.js';
 
-/** Runs `stc apply <rel> ops.json` on a fresh copy of the examples whose `rel` holds `text`; returns the file after. */
+/**
+ * Runs `stc apply <rel> ops.json` on a fresh copy of the examples whose `rel` holds `text`, then, unless the batch is
+ * layout-only, `stc physicalize <rel>` (the editor re-physicalizes, D63; a refusal leaves the file); returns the file after.
+ */
 export async function stcApply(rel: string, text: string, ops: unknown): Promise<{ exitCode: number; text: string }> {
   const dir = mkdtempSync(join(tmpdir(), 'stc-parity-cli-'));
   try {
@@ -20,6 +23,7 @@ export async function stcApply(rel: string, text: string, ops: unknown): Promise
     writeFileSync(join(dir, rel), text);
     writeFileSync(join(dir, 'ops.json'), JSON.stringify(ops));
     const r = await runCli(['apply', rel, 'ops.json', '--json'], createNodeHost(dir));
+    if (r.exitCode === 0 && !layoutOnly(ops as { op: string }[])) await runCli(['physicalize', rel, '--json'], createNodeHost(dir));
     return { exitCode: r.exitCode, text: readFileSync(join(dir, rel), 'utf8') };
   } finally {
     rmSync(dir, { recursive: true, force: true });
@@ -91,7 +95,7 @@ export async function mountCanvas(rel: string, text?: string) {
     if (batches.length !== 1) throw new Error(`expected exactly one op batch, got ${batches.length}: ${JSON.stringify(batches)}`);
     const cli = await stcApply(rel, before, batches[0]!.ops);
     if (cli.exitCode !== 0) throw new Error(`stc apply exited ${cli.exitCode} for ${JSON.stringify(batches[0]!.ops)}`);
-    if (doc.text !== cli.text) throw new Error(`host text differs from stc apply for ${JSON.stringify(batches[0]!.ops)}`);
+    if (doc.text !== cli.text) throw new Error(`host text differs from stc apply + physicalize for ${JSON.stringify(batches[0]!.ops)}`);
     return batches[0]!;
   }
 

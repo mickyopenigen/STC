@@ -611,9 +611,9 @@ $ stc merge .merge_base .merge_ours .merge_theirs --path customer/customer.model
 }
 ```
 
-### `stc schema <model|registry|ontology|ops|cli-result|commands>`
+### `stc schema <model|registry|ontology|ops|cli-result|commands|dq|question|cogitator-manifest|ledger>`
 
-Prints a published JSON Schema (D57). Human mode prints the schema itself; `--json` wraps it.
+Prints a published JSON Schema (D57). DQ and Noosphere op batches are `$defs/dqOpBatch` in `dq` and `$defs/ontologyOpBatch` in `ontology`. Human mode prints the schema itself; `--json` wraps it.
 
 ```json
 $ stc schema registry --json

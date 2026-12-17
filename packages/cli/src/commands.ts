@@ -366,7 +366,7 @@ export const registryList: CommandSpec<RegistryListInput, { registry: string } &
     return [
       ...r.data.models.map((m) => `model ${m.id}  ${m.path}`),
       ...r.data.links.map(
-        (l) => `link  ${l.id}  ${l.from} -[${l.relationship} ${l.cardinality}]-> ${l.to}${l.physicalization ? `  (${l.physicalization.pattern}, owner ${l.physicalization.owner})` : ''}`,
+        (l) => `link  ${l.id}  ${l.from} -[${l.relationship} ${l.cardinality}]-> ${l.to}${l.physicalization ? `  (${l.physicalization.pattern ?? 'default'}, owner ${l.physicalization.owner})` : ''}`,
       ),
     ].join('\n');
   },

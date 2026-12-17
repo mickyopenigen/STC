@@ -50,6 +50,48 @@
       "$ref": "#/$defs/schema"
     },
     {
+      "$ref": "#/$defs/dqSeed"
+    },
+    {
+      "$ref": "#/$defs/dqAddExpectation"
+    },
+    {
+      "$ref": "#/$defs/dqAddScenario"
+    },
+    {
+      "$ref": "#/$defs/dqCheck"
+    },
+    {
+      "$ref": "#/$defs/cogitator"
+    },
+    {
+      "$ref": "#/$defs/cogitatorAnswer"
+    },
+    {
+      "$ref": "#/$defs/query"
+    },
+    {
+      "$ref": "#/$defs/context"
+    },
+    {
+      "$ref": "#/$defs/noosphereSeed"
+    },
+    {
+      "$ref": "#/$defs/noosphereAddTerm"
+    },
+    {
+      "$ref": "#/$defs/noosphereAddSynonym"
+    },
+    {
+      "$ref": "#/$defs/noosphereAddRule"
+    },
+    {
+      "$ref": "#/$defs/noosphereAddJoinPath"
+    },
+    {
+      "$ref": "#/$defs/noosphereValidate"
+    },
+    {
       "$ref": "#/$defs/explain"
     }
   ],
@@ -622,12 +664,377 @@
             "ontology",
             "ops",
             "cli-result",
-            "commands"
+            "commands",
+            "dq",
+            "question",
+            "cogitator-manifest",
+            "ledger"
           ]
         }
       },
       "required": [
         "name"
+      ],
+      "additionalProperties": false
+    },
+    "dqSeed": {
+      "title": "DqSeedInput",
+      "description": "stc dq seed <model>: derive baseline expectations from the meta model into the sibling <model>.dq.json.",
+      "type": "object",
+      "properties": {
+        "file": {
+          "description": "Model file.",
+          "type": "string",
+          "minLength": 1
+        },
+        "registry": {
+          "description": "true: find registry.json by walking up; a string: path to it.",
+          "type": [
+            "boolean",
+            "string"
+          ]
+        },
+        "dryRun": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "file"
+      ],
+      "additionalProperties": false
+    },
+    "dqAddExpectation": {
+      "title": "DqAddExpectationInput",
+      "description": "stc dq add-expectation <dq> --op <json>",
+      "type": "object",
+      "properties": {
+        "file": {
+          "description": "DQ file.",
+          "type": "string",
+          "minLength": 1
+        },
+        "op": {
+          "description": "The op as JSON, same shape as in an op batch.",
+          "$ref": "dq.schema.v1.json#/$defs/addExpectationOp"
+        }
+      },
+      "required": [
+        "file",
+        "op"
+      ],
+      "additionalProperties": false
+    },
+    "dqAddScenario": {
+      "title": "DqAddScenarioInput",
+      "description": "stc dq add-scenario <dq> --op <json>",
+      "type": "object",
+      "properties": {
+        "file": {
+          "description": "DQ file.",
+          "type": "string",
+          "minLength": 1
+        },
+        "op": {
+          "description": "The op as JSON, same shape as in an op batch.",
+          "$ref": "dq.schema.v1.json#/$defs/addScenarioOp"
+        }
+      },
+      "required": [
+        "file",
+        "op"
+      ],
+      "additionalProperties": false
+    },
+    "dqCheck": {
+      "title": "DqCheckInput",
+      "description": "stc dq check --data <dir>: run DQ expectations against data; confirms each labelled violation row is caught.",
+      "type": "object",
+      "properties": {
+        "data": {
+          "description": "Directory of generated (or any) data files.",
+          "type": "string",
+          "minLength": 1
+        },
+        "file": {
+          "description": "One DQ file; every registered DQ file when omitted.",
+          "type": "string",
+          "minLength": 1
+        },
+        "registry": {
+          "description": "true: find registry.json by walking up; a string: path to it.",
+          "type": [
+            "boolean",
+            "string"
+          ]
+        }
+      },
+      "required": [
+        "data"
+      ],
+      "additionalProperties": false
+    },
+    "cogitator": {
+      "title": "CogitatorInput",
+      "description": "stc cogitator <file|--registry> --rows N --seed S [--include-violations] --out <dir> [--format]",
+      "type": "object",
+      "properties": {
+        "file": {
+          "type": "string",
+          "minLength": 1
+        },
+        "registry": {
+          "description": "true: find registry.json by walking up; a string: path to it.",
+          "type": [
+            "boolean",
+            "string"
+          ]
+        },
+        "rows": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "seed": {
+          "type": "string",
+          "minLength": 1
+        },
+        "includeViolations": {
+          "type": "boolean"
+        },
+        "out": {
+          "type": "string",
+          "minLength": 1
+        },
+        "format": {
+          "enum": [
+            "parquet",
+            "delta",
+            "csv"
+          ]
+        }
+      },
+      "required": [
+        "rows",
+        "seed",
+        "out"
+      ],
+      "additionalProperties": false,
+      "anyOf": [
+        {
+          "required": [
+            "file"
+          ]
+        },
+        {
+          "required": [
+            "registry"
+          ]
+        }
+      ]
+    },
+    "cogitatorAnswer": {
+      "title": "CogitatorAnswerInput",
+      "description": "stc cogitator answer <questions.json> --data <dir>: fill expectedAnswer.",
+      "type": "object",
+      "properties": {
+        "questions": {
+          "type": "string",
+          "minLength": 1
+        },
+        "data": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "required": [
+        "questions",
+        "data"
+      ],
+      "additionalProperties": false
+    },
+    "query": {
+      "title": "QueryInput",
+      "description": "stc query --data <dir> --sql \"…\": read-only DuckDB over the data files and the ledger view.",
+      "type": "object",
+      "properties": {
+        "data": {
+          "type": "string",
+          "minLength": 1
+        },
+        "sql": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "required": [
+        "data",
+        "sql"
+      ],
+      "additionalProperties": false
+    },
+    "context": {
+      "title": "ContextInput",
+      "description": "stc context [--question \"…\"] [--max-tokens N]: an LLM-ready slice of the registry.",
+      "type": "object",
+      "properties": {
+        "question": {
+          "type": "string",
+          "minLength": 1
+        },
+        "maxTokens": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "registry": {
+          "description": "true: find registry.json by walking up; a string: path to it.",
+          "type": [
+            "boolean",
+            "string"
+          ]
+        }
+      },
+      "required": [],
+      "additionalProperties": false
+    },
+    "noosphereSeed": {
+      "title": "NoosphereSeedInput",
+      "description": "stc noosphere seed <model>: generate the sibling <model>.ontology.json from the conceptual/logical layers.",
+      "type": "object",
+      "properties": {
+        "file": {
+          "description": "Model file.",
+          "type": "string",
+          "minLength": 1
+        },
+        "registry": {
+          "description": "true: find registry.json by walking up; a string: path to it.",
+          "type": [
+            "boolean",
+            "string"
+          ]
+        },
+        "dryRun": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "file"
+      ],
+      "additionalProperties": false
+    },
+    "noosphereAddTerm": {
+      "title": "NoosphereAddTermInput",
+      "description": "stc noosphere add-term <ontology> --op <json>",
+      "type": "object",
+      "properties": {
+        "file": {
+          "description": "Ontology file.",
+          "type": "string",
+          "minLength": 1
+        },
+        "op": {
+          "description": "The op as JSON, same shape as in an op batch.",
+          "$ref": "ontology.schema.v1.json#/$defs/addTermOp"
+        }
+      },
+      "required": [
+        "file",
+        "op"
+      ],
+      "additionalProperties": false
+    },
+    "noosphereAddSynonym": {
+      "title": "NoosphereAddSynonymInput",
+      "description": "stc noosphere add-synonym <ontology> --op <json>",
+      "type": "object",
+      "properties": {
+        "file": {
+          "description": "Ontology file.",
+          "type": "string",
+          "minLength": 1
+        },
+        "op": {
+          "description": "The op as JSON, same shape as in an op batch.",
+          "$ref": "ontology.schema.v1.json#/$defs/addSynonymOp"
+        }
+      },
+      "required": [
+        "file",
+        "op"
+      ],
+      "additionalProperties": false
+    },
+    "noosphereAddRule": {
+      "title": "NoosphereAddRuleInput",
+      "description": "stc noosphere add-rule <ontology> --op <json>",
+      "type": "object",
+      "properties": {
+        "file": {
+          "description": "Ontology file.",
+          "type": "string",
+          "minLength": 1
+        },
+        "op": {
+          "description": "The op as JSON, same shape as in an op batch.",
+          "$ref": "ontology.schema.v1.json#/$defs/addRuleOp"
+        }
+      },
+      "required": [
+        "file",
+        "op"
+      ],
+      "additionalProperties": false
+    },
+    "noosphereAddJoinPath": {
+      "title": "NoosphereAddJoinPathInput",
+      "description": "stc noosphere add-join-path <ontology> --op <json>",
+      "type": "object",
+      "properties": {
+        "file": {
+          "description": "Ontology file.",
+          "type": "string",
+          "minLength": 1
+        },
+        "op": {
+          "description": "The op as JSON, same shape as in an op batch.",
+          "$ref": "ontology.schema.v1.json#/$defs/addJoinPathOp"
+        }
+      },
+      "required": [
+        "file",
+        "op"
+      ],
+      "additionalProperties": false
+    },
+    "noosphereValidate": {
+      "title": "NoosphereValidateInput",
+      "description": "stc noosphere validate <ontology> --data <dir> [--questions <file>]: mark assertions validated, contested or proposed against metadata and the oracle.",
+      "type": "object",
+      "properties": {
+        "file": {
+          "description": "Ontology file.",
+          "type": "string",
+          "minLength": 1
+        },
+        "data": {
+          "type": "string",
+          "minLength": 1
+        },
+        "questions": {
+          "description": "Answered questions file (question.schema).",
+          "type": "string",
+          "minLength": 1
+        },
+        "registry": {
+          "description": "true: find registry.json by walking up; a string: path to it.",
+          "type": [
+            "boolean",
+            "string"
+          ]
+        }
+      },
+      "required": [
+        "file",
+        "data"
       ],
       "additionalProperties": false
     },

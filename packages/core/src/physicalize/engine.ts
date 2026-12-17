@@ -123,7 +123,7 @@ export function physicalize(model: ModelDoc, registry?: RegistryView, patterns: 
     if (c.bridged) {
       tables.push(...pattern('bridge').expand({ ...c, kind: 'bridge', from, to }, ctx));
     } else if (c.cardinality === 'M:N') {
-      ctx.invalid(c.path, c.source, `${c.source} is M:N, so it needs pattern bridge; FK columns cannot carry it.`, `Set the pattern of ${c.source} to bridge, or change its cardinality to 1:N.`, c.path ? physicalizationFix(model, `${c.path}/physicalization/pattern`, `Set the pattern of ${c.source} to bridge`, 'bridge') : []);
+      ctx.invalid(c.path, c.source, `${c.source} is M:N, so pattern fk cannot carry it; use bridge or omit the pattern.`, `Omit the pattern of ${c.source} (M:N defaults to bridge), or change its cardinality to 1:N.`);
     } else if (to.foreign) {
       ctx.invalid(c.path, c.source, `${c.source} puts FK columns on ${c.to.object.id}, which is not in the owner model ${model.model.id}.`, `Make the model that holds ${c.to.object.id} the owner of ${c.source}, or set its pattern to bridge.`);
     } else {
@@ -149,7 +149,7 @@ export function physicalize(model: ModelDoc, registry?: RegistryView, patterns: 
         fkReferences: r.physicalization?.params?.fkReferences,
         cardinality: r.cardinality,
         toOptional: r.toOptional,
-        bridged: r.physicalization?.pattern === 'bridge',
+        bridged: r.physicalization?.pattern === 'bridge' || r.cardinality === 'M:N', // D62: M:N defaults to bridge
         from: endOf('from', model, r.from),
         to: endOf('to', model, r.to),
       }),
@@ -179,7 +179,7 @@ export function physicalize(model: ModelDoc, registry?: RegistryView, patterns: 
       fkReferences: l.physicalization.params?.fkReferences,
       cardinality: l.cardinality,
       toOptional: l.toOptional,
-      bridged: l.physicalization.pattern === 'bridge',
+      bridged: (l.physicalization.pattern ?? (l.cardinality === 'M:N' ? 'bridge' : 'fk')) === 'bridge',
       from: ends[0],
       to: ends[1],
     });

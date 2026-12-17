@@ -211,7 +211,7 @@ export const CODES = {
   PHYS_PARAM_INVALID: {
     severity: 'error',
     gates: ['validate', 'check'],
-    description: 'Physicalization params or settings cannot be realized (e.g. M:N without bridge, unmapped type, pin on a non-key).',
+    description: 'Physicalization params or settings cannot be realized (e.g. M:N with explicit pattern fk, unmapped type, pin on a non-key).',
     fix: 'Change the physicalization pattern or params (setPhysicalization), or the setting the message names.',
     explain:
       'A physicalization pattern or param asks for something the engine cannot generate: a param that belongs to another pattern, a pin that does not match what the relationship references, a logical type with no physical type mapping, or a pattern whose prerequisites are missing. ' +
