@@ -154,6 +154,16 @@ export const CODES = {
       'realizes links a logical object to the conceptual object it implements, and the named conceptual object is not in the model. ' +
       "Restore it, or change the object's realizes list (updateObject) to name one that exists.",
   },
+  FK_ATTRIBUTE_INVALID: {
+    severity: 'error',
+    gates: ALL,
+    description: 'An attribute declared as a relationship FK (fkOf, D43) is on the wrong side, does not match a key the relationship references, has a different physical type, or is declared or pinned twice.',
+    fix: "Point fkOf at a key the relationship references, match the key's physical type, or remove the duplicate declaration or pin.",
+    explain:
+      'An attribute may stand in for one FK column of a local 1:1 or 1:N relationship (fkOf). It must sit on the relationship\'s to object, reference a key the from end actually uses (see fkReferences), ' +
+      'have exactly the same physical type as that key (no widening: INT cannot reference BIGINT), and be the only declaration or pin for that column. M:N relationships use a bridge and cannot take declared FK attributes. ' +
+      'Fix the fkOf target or the attribute type (updateAttribute), or remove fkOf to let physicalization derive the column.',
+  },
   REALIZES_LAYER_INVALID: {
     severity: 'error',
     gates: ALL,

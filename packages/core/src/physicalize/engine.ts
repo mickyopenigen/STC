@@ -1,4 +1,4 @@
-import type { Cardinality, FkReferences, ModelDoc, ModelObject, PhysicalObject } from '@stc/schema';
+import type { Attribute, Cardinality, FkReferences, ModelDoc, ModelObject, PhysicalObject } from '@stc/schema';
 import { diff } from '../diff/diff.js';
 import type { DocumentKind, OpContext } from '../doc/kind.js';
 import { parseRef } from '../ids/refs.js';
@@ -80,7 +80,8 @@ export function physicalize(model: ModelDoc, registry?: RegistryView, patterns: 
     return object && table && keyObject ? { end, modelId: m.model.id, foreign: m !== model, table, object, keyObject } : undefined;
   };
 
-  const connect = (c: Connection & { cardinality: Cardinality; toOptional: boolean | undefined; bridged: boolean; fkReferences: FkReferences | undefined; from: ReturnType<typeof endOf>; to: ReturnType<typeof endOf> }): void => {
+  type Declared = { a: Attribute; path: string };
+  const connect = (c: Connection & { cardinality: Cardinality; toOptional: boolean | undefined; bridged: boolean; fkReferences: FkReferences | undefined; declared: readonly Declared[]; from: ReturnType<typeof endOf>; to: ReturnType<typeof endOf> }): void => {
     if (!c.from || !c.to) return; // a conceptual-only end has no table
     // Override -> setting -> surrogateKey; a target without a surrogate is referenced by its key attributes.
     const refs = c.fkReferences ?? model.settings.fkReferences ?? 'surrogateKey';
@@ -120,6 +121,26 @@ export function physicalize(model: ModelDoc, registry?: RegistryView, patterns: 
         ctx.invalid(`${c.pinsPath}/${k}`, c.source, `FK column ${what} (${p.end}) of ${c.source} is pinned twice.`, 'Remove this second pin.', physicalizationFix(model, `${c.pinsPath}/${k}`, `Remove the second ${what} pin from ${c.source}`));
       }
     });
+    // Declared FK attributes (D43; the rules put them on the `to` object): each takes the place of one derived FK column.
+    const declared = c.declared.flatMap(({ a, path }) => {
+      const want = a.fkOf?.attr;
+      const key = want !== undefined ? from.keys.find((k) => k.attr === want) : from.keys.length === 1 ? from.keys[0] : undefined;
+      const column = to.table.columns.find((x) => x.realizes === a.id);
+      const bad = (at: string, message: string): [] => (ctx.diags.push(diag('FK_ATTRIBUTE_INVALID', at, a.id, message)), []);
+      if (!key || !column) {
+        const refs = from.keys.map((k) => k.attr ?? 'its surrogate key').join(', ');
+        return bad(`${path}/fkOf`, `${a.id} declares an FK column of ${c.source}, whose from end references ${refs}; set fkOf.attr to one of those key attributes (or omit it for a single key), see fkReferences.`);
+      }
+      if (column.physicalType !== key.col.physicalType) {
+        return bad(`${path}/logicalType`, `${a.id} is ${column.physicalType} but the key it references is ${key.col.physicalType}; change its logicalType (or physicalType override) to match.`);
+      }
+      return [{ end: 'from' as const, ...(key.attr !== undefined && { attr: key.attr }), name: column.name, column, path }];
+    });
+    declared.forEach((d, k) => {
+      if ([...c.pins, ...declared.slice(0, k)].some((p) => pinMatches(p, from, d.attr))) {
+        ctx.diags.push(diag('FK_ATTRIBUTE_INVALID', `${d.path}/fkOf`, d.column.realizes ?? c.source, `FK column ${d.attr ?? 'surrogate key'} of ${c.source} is already declared or pinned; keep one.`));
+      }
+    });
     if (c.bridged) {
       tables.push(...pattern('bridge').expand({ ...c, kind: 'bridge', from, to }, ctx));
     } else if (c.cardinality === 'M:N') {
@@ -129,10 +150,11 @@ export function physicalize(model: ModelDoc, registry?: RegistryView, patterns: 
     } else {
       // FK columns go on the `to` (many) side; NOT NULL only when every `to` must relate to a `from` (D58)
       // and every row is a `to` (not so for a subtype rolled up into its supertype's table).
-      tables.splice(tables.indexOf(to.table), 1, withForeignKey(to.table, from, c, ctx, c.toOptional !== false || c.to.keyObject !== c.to.object));
+      tables.splice(tables.indexOf(to.table), 1, withForeignKey(to.table, from, { ...c, pins: [...declared, ...c.pins] }, ctx, c.toOptional !== false || c.to.keyObject !== c.to.object));
     }
   };
 
+  const declared = model.objects.flatMap((o, i) => o.attributes.flatMap((a, j) => (a.fkOf ? [{ a, path: `/objects/${i}/attributes/${j}` }] : [])));
   model.relationships
     .map((r, i) => ({ r, path: `/relationships/${i}` }))
     .sort((a, b) => byId(a.r, b.r))
@@ -150,6 +172,7 @@ export function physicalize(model: ModelDoc, registry?: RegistryView, patterns: 
         cardinality: r.cardinality,
         toOptional: r.toOptional,
         bridged: r.physicalization?.pattern === 'bridge' || r.cardinality === 'M:N', // D62: M:N defaults to bridge
+        declared: declared.filter((d) => d.a.fkOf?.relationship === r.id),
         from: endOf('from', model, r.from),
         to: endOf('to', model, r.to),
       }),
@@ -180,6 +203,7 @@ export function physicalize(model: ModelDoc, registry?: RegistryView, patterns: 
       cardinality: l.cardinality,
       toOptional: l.toOptional,
       bridged: (l.physicalization.pattern ?? (l.cardinality === 'M:N' ? 'bridge' : 'fk')) === 'bridge',
+      declared: [],
       from: ends[0],
       to: ends[1],
     });

@@ -21,6 +21,7 @@ function checkModel(doc: ModelDoc, ctx: OpContext): Diagnostic[] {
   const objects = new Map(doc.objects.map((o) => [o.id, o]));
   const attrs = new Map(doc.objects.flatMap((o) => o.attributes.map((a) => [a.id, a] as const)));
   const vvls = new Map(doc.vvls.map((v) => [v.id, v]));
+  const rels = new Map(doc.relationships.map((r) => [r.id, r]));
 
   // Attribute IDs are model-wide: Expr, businessKey and params refer to them without the object.
   const ids: [string, string][] = [
@@ -117,6 +118,19 @@ function checkModel(doc: ModelDoc, ctx: OpContext): Diagnostic[] {
     }
   }
 
+  /** A declared FK attribute (D43) sits on the object that holds the relationship's FK columns. Key match and type are checked by physicalize. */
+  function fkOf(fk: NonNullable<Attribute['fkOf']>, o: ModelObject, ap: string, attrId: string): void {
+    const r = ref(fk.relationship, `${ap}/fkOf/relationship`, attrId, rels, 'REF_DANGLING');
+    if (!r) return;
+    if (r.cardinality === 'M:N' || r.physicalization?.pattern === 'bridge') {
+      out.push(diag('FK_ATTRIBUTE_INVALID', `${ap}/fkOf`, attrId, `${r.id} is realized by a bridge table, so no object holds its FK columns; remove fkOf from ${attrId}.`));
+    } else if (r.to !== o.id) {
+      out.push(diag('FK_ATTRIBUTE_INVALID', `${ap}/fkOf`, attrId, `${r.id} puts its FK columns on ${r.to} (the to end); move ${attrId} to ${r.to} or remove its fkOf.`));
+    } else if (fk.attr !== undefined) {
+      ref(fk.attr, `${ap}/fkOf/attr`, attrId, new Map(objects.get(r.from)?.attributes.map((x) => [x.id, x])), 'REF_DANGLING');
+    }
+  }
+
   doc.imports.forEach((imp, i) => {
     imp.vvls.forEach((v, k) => ref(`${imp.model}:${v}`, `/imports/${i}/vvls/${k}`, null, vvls, 'VVL_UNKNOWN'));
   });
@@ -165,6 +179,7 @@ function checkModel(doc: ModelDoc, ctx: OpContext): Diagnostic[] {
       a.distribution?.correlations?.forEach((c, k) => ref(c.attr, `${ap}/distribution/correlations/${k}/attr`, a.id, attrs, 'REF_DANGLING'));
       if (a.applicableWhen) expr(a.applicableWhen, `${ap}/applicableWhen`, a.id);
       if (a.derivation) expr(a.derivation, `${ap}/derivation`, a.id);
+      if (a.fkOf) fkOf(a.fkOf, o, ap, a.id);
     });
   });
 

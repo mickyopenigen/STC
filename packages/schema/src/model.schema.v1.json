@@ -715,6 +715,23 @@
         "vvlRef": {
           "$ref": "#/$defs/vvlRef"
         },
+        "fkOf": {
+          "title": "FkOf",
+          "description": "Declares this attribute as an FK column of a local relationship (D43): it must sit on the relationship's to object, and supplies the FK column's name and type in place of the derived one. attr names the from-end key attribute it references; omit it when that end has a single key column (surrogate or key attribute). Additive: model formatVersion 1.3 (D56).",
+          "type": "object",
+          "properties": {
+            "relationship": {
+              "$ref": "#/$defs/relationshipId"
+            },
+            "attr": {
+              "$ref": "#/$defs/attributeId"
+            }
+          },
+          "required": [
+            "relationship"
+          ],
+          "additionalProperties": false
+        },
         "min": {
           "type": [
             "number",

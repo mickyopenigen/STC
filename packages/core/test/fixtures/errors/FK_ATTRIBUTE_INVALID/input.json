@@ -1,0 +1,62 @@
+{
+  "$schema": "https://schemas.stc.invalid/model.schema.v1.json",
+  "formatVersion": "1.3",
+  "model": {
+    "id": "fixture",
+    "name": "fixture"
+  },
+  "settings": {},
+  "imports": [],
+  "vvls": [],
+  "objects": [
+    {
+      "attributes": [
+        {
+          "id": "att_account_number",
+          "keyRole": "primary",
+          "logicalType": "string",
+          "name": "account number"
+        },
+        {
+          "fkOf": {
+            "relationship": "rel_account_loan"
+          },
+          "id": "att_loan_ref",
+          "logicalType": "string",
+          "name": "loan ref"
+        }
+      ],
+      "id": "obj_account",
+      "layers": [
+        "logical"
+      ],
+      "name": "account"
+    },
+    {
+      "attributes": [
+        {
+          "id": "att_loan_id",
+          "keyRole": "primary",
+          "logicalType": "string",
+          "name": "loan id"
+        }
+      ],
+      "id": "obj_loan",
+      "layers": [
+        "logical"
+      ],
+      "name": "loan"
+    }
+  ],
+  "relationships": [
+    {
+      "cardinality": "1:N",
+      "from": "obj_account",
+      "id": "rel_account_loan",
+      "name": "account loans",
+      "to": "obj_loan"
+    }
+  ],
+  "physical": [],
+  "diagrams": []
+}

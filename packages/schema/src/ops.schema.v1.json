@@ -194,6 +194,7 @@
               "derivation",
               "description",
               "distribution",
+              "fkOf",
               "keyRole",
               "length",
               "max",
