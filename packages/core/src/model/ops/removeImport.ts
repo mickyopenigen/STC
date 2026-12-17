@@ -7,7 +7,7 @@ export const removeImport: ModelOpDef<'removeImport'> = {
     const imp = doc.imports.find((i) => i.model === op.model);
     if (!imp) return notFound('/imports', op.model, 'import of');
     const refs = new Set(imp.vvls.map((v) => `${op.model}:${v}`));
-    return stillReferenced(doc, op.model, (s) => refs.has(s), '/imports');
+    return stillReferenced(doc, op.model, (s) => refs.has(s), '/imports', op);
   },
   apply: (doc, op) => ({ ...doc, imports: doc.imports.filter((i) => i.model !== op.model) }),
   inverse: (doc, op) => [{ op: 'addImport', ...doc.imports.find((i) => i.model === op.model)! }],

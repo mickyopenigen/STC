@@ -1,7 +1,7 @@
 import { cpSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import type { ErrorCode } from '@stc/core';
+import { CODES, type ErrorCode } from '@stc/core';
 import { createTargetRegistry, type CompileTarget } from '@stc/generators';
 import { schemas } from '@stc/schema';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -178,6 +178,8 @@ describe('stc physicalize', () => {
     expect(r.exitCode).toBe(1);
     expect(read(CUSTOMER)).toBe(edited);
     expectGolden(import.meta.url, 'physicalize-check-drift.json', r.stdout);
+    // Human output: grouped by file, each diagnostic followed by its fix line.
+    expectGolden(import.meta.url, 'validate-drift-human.txt', (await stc('validate', CUSTOMER, '--registry')).stderr);
 
     const fix = await json('physicalize', CUSTOMER);
     expect(fix.exitCode).toBe(0);
@@ -378,6 +380,19 @@ describe('stc schema', () => {
     expect((await json('schema', 'model')).result.data.schema).toEqual(schemas.model);
     expect(JSON.parse((await stc('schema', 'ops')).stdout)).toEqual(schemas.ops);
     expect((await stc('schema', 'nope')).exitCode).toBe(2);
+  });
+});
+
+describe('stc explain', () => {
+  it("prints one code's severity, fix and explanation; with no code, every code", async () => {
+    const one = await json('explain', 'PHYSICAL_DRIFT');
+    expect(one.result.data).toEqual({ code: 'PHYSICAL_DRIFT', ...CODES.PHYSICAL_DRIFT });
+    const human = (await stc('explain', 'PHYSICAL_DRIFT')).stdout;
+    expect(human).toContain(`fix: ${CODES.PHYSICAL_DRIFT.fix}`);
+    expect(human).toContain(CODES.PHYSICAL_DRIFT.explain);
+    const all = await json('explain');
+    expect(all.result.data.codes.map((c: { code: string }) => c.code)).toEqual(Object.keys(CODES));
+    expect((await stc('explain', 'NO_SUCH_CODE')).exitCode).toBe(2);
   });
 });
 

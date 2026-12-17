@@ -74,6 +74,36 @@
         "message": {
           "type": "string"
         },
+        "hint": {
+          "description": "The specific remedy for this instance; the code's generic fix is in `stc explain <code>`.",
+          "type": "string"
+        },
+        "fixes": {
+          "description": "Machine-applicable remedies: apply ops (an op batch for this file; a fix for an OP_ code includes the failing op and replaces it in its batch), then run stc physicalize when physicalize is true.",
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "title": {
+                "type": "string"
+              },
+              "ops": {
+                "type": "array",
+                "items": {
+                  "type": "object"
+                }
+              },
+              "physicalize": {
+                "const": true
+              }
+            },
+            "required": [
+              "title",
+              "ops"
+            ],
+            "additionalProperties": false
+          }
+        },
         "opIndex": {
           "description": "apply only: index of the op in the batch.",
           "type": "integer",

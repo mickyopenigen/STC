@@ -30,7 +30,15 @@
     {
       "code": "PHYSICAL_DRIFT",
       "file": "customer/customer.model.json",
-      "message": "col_customer__preferred_currency is changed (/name); physical is generated (D23): run stc physicalize.",
+      "fixes": [
+        {
+          "ops": [],
+          "physicalize": true,
+          "title": "Run stc physicalize"
+        }
+      ],
+      "hint": "Run stc physicalize; physical is generated (D23), so hand edits are overwritten.",
+      "message": "col_customer__preferred_currency is changed (/name).",
       "objectId": "col_customer__preferred_currency",
       "path": "/physical/0/columns/1/name",
       "severity": "error"

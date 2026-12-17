@@ -27,5 +27,6 @@
   "noosphereAddSynonym": { "file": "product/product.ontology.json", "op": { "op": "addSynonym", "term": "trm_exposure", "text": "amount at risk", "provenance": { "source": "agent", "env": "dev" } } },
   "noosphereAddRule": { "file": "product/product.ontology.json", "op": { "op": "addRule", "name": "Rate at most 25", "object": "obj_loan", "expr": { "op": "le", "left": { "attr": "att_interest_rate" }, "right": { "value": 25 } }, "provenance": { "source": "agent", "env": "dev" } } },
   "noosphereAddJoinPath": { "file": "product/product.ontology.json", "op": { "op": "addJoinPath", "name": "Account to loan", "from": "obj_account", "to": "obj_loan", "via": ["rel_account_loans"], "provenance": { "source": "agent", "env": "dev" } } },
-  "noosphereValidate": { "data": "out/oracle", "file": "product/product.ontology.json", "questions": "questions.json" }
+  "noosphereValidate": { "data": "out/oracle", "file": "product/product.ontology.json", "questions": "questions.json" },
+  "explain": { "code": "PHYSICAL_DRIFT" }
 }

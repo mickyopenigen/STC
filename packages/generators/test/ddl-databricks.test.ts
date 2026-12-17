@@ -106,7 +106,7 @@ describe('ddl-databricks alter mode', () => {
       loanOf(m).attributes = loanOf(m).attributes.filter((a) => a.id !== 'att_maturity_date');
     });
     expect(alter(dropped).refusals.map((d) => [d.code, d.severity, d.objectId, d.message])).toEqual([
-      ['DDL_DESTRUCTIVE_CHANGE', 'error', 'col_loan__maturity_date', 'Column maturity_date of `main`.`product`.`loan` would be dropped. Pass --allow-destructive to emit it.'],
+      ['DDL_DESTRUCTIVE_CHANGE', 'error', 'col_loan__maturity_date', 'Column maturity_date of `main`.`product`.`loan` would be dropped.'],
     ]);
 
     const m = next((m) => {

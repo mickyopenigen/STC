@@ -11,6 +11,11 @@ The examples use the fictional retail-lending fixture in `test/fixtures/lending/
   serializer: `{ ok, exitCode, data?, diagnostics, writes }`. Paths are relative to the working directory, with `/`.
 - **Diagnostics** carry `code`, `severity`, `path` (JSON pointer), `objectId`, `message`, and `opIndex` (apply) and
   `file` where they apply. Codes come from core's catalogue, plus two shell codes: `CLI_USAGE` (exit 2) and `CLI_IO` (exit 3).
+  Most also carry a `hint` (the specific remedy) and some carry `fixes`: `[{ title, ops, physicalize? }]`, an op batch
+  for that file that clears the diagnostic (run `stc physicalize` after it when `physicalize` is true). A fix for an
+  `OP_*` code includes the failing op and replaces it in its batch. `stc explain <CODE>` prints the long form.
+- **Human diagnostics** are grouped by file: `severity CODE path (op n): message`, then an indented `fix:` line (the
+  hint, else the code's generic fix).
 - **Registry:** `--registry <path>` names `registry.json`; a bare `--registry` finds it by walking up from the file
   (or the cwd). `apply` and `add` always check a model against the `registry.json` found by walking up, if there is one.
 - Human output goes to stdout on success and stderr on failure.
@@ -63,6 +68,7 @@ $ stc validate --registry --json      # customer's diagram points at product:obj
     {
       "code": "REF_CROSS_UNRESOLVED",
       "file": "customer/customer.model.json",
+      "hint": "Point it at an element product has.",
       "message": "product:obj_gone does not resolve: model product has no obj_gone.",
       "objectId": "dgm_main",
       "path": "/diagrams/0/nodes/1/ref",
@@ -71,6 +77,15 @@ $ stc validate --registry --json      # customer's diagram points at product:obj
   ],
   "writes": []
 }
+```
+
+Without `--json`, the same run prints each file once, with a `fix:` line under every diagnostic:
+
+```text
+$ stc validate customer/customer.model.json --registry      # a physical column was renamed by hand
+customer/customer.model.json
+  error PHYSICAL_DRIFT /physical/0/columns/1/name: col_customer__preferred_currency is changed (/name).
+    fix: Run stc physicalize; physical is generated (D23), so hand edits are overwritten.
 ```
 
 ### `stc show <file> [--object <id>]`
@@ -121,6 +136,7 @@ $ stc apply product/product.model.json ops.json --json   # op 1 names obj_nope
     {
       "code": "OP_TARGET_NOT_FOUND",
       "file": "product/product.model.json",
+      "hint": "Check the ID with stc show, or add obj_nope earlier in the batch.",
       "message": "No object obj_nope.",
       "objectId": "obj_nope",
       "opIndex": 1,
@@ -309,7 +325,15 @@ $ stc physicalize customer/customer.model.json --check --json      # a physical 
     {
       "code": "PHYSICAL_DRIFT",
       "file": "customer/customer.model.json",
-      "message": "col_customer__preferred_currency is changed (/name); physical is generated (D23): run stc physicalize.",
+      "fixes": [
+        {
+          "ops": [],
+          "physicalize": true,
+          "title": "Run stc physicalize"
+        }
+      ],
+      "hint": "Run stc physicalize; physical is generated (D23), so hand edits are overwritten.",
+      "message": "col_customer__preferred_currency is changed (/name).",
       "objectId": "col_customer__preferred_currency",
       "path": "/physical/0/columns/1/name",
       "severity": "error"
@@ -599,6 +623,33 @@ $ stc schema registry --json
   "data": {
     "name": "registry",
     "schema": { "…": "the registry.schema.v1.json document" }
+  },
+  "diagnostics": [],
+  "writes": []
+}
+```
+
+### `stc explain [code]`
+
+Prints a diagnostic code's severity, the gates that check it, its one-line `fix` and its long explanation (like
+`rustc --explain`); with no code, every code with its severity and description. An unknown code is a usage error.
+Human mode prints the text; `--json` (and MCP) return the same as `data`.
+
+```json
+$ stc explain PHYSICAL_DRIFT --json
+{
+  "ok": true,
+  "exitCode": 0,
+  "data": {
+    "code": "PHYSICAL_DRIFT",
+    "description": "The stored physical section differs from a fresh physicalize run (hand edit or stale; D23, D25).",
+    "explain": "The physical section is generated from the logical model (D23) and must equal what a fresh physicalize run produces (D25). …",
+    "fix": "Run `stc physicalize <file>`.",
+    "gates": [
+      "validate",
+      "check"
+    ],
+    "severity": "error"
   },
   "diagnostics": [],
   "writes": []

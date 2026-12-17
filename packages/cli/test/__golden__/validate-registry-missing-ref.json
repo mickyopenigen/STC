@@ -13,6 +13,7 @@
     {
       "code": "REF_CROSS_UNRESOLVED",
       "file": "customer/customer.model.json",
+      "hint": "Point it at an element product has.",
       "message": "product:obj_gone does not resolve: model product has no obj_gone.",
       "objectId": "dgm_main",
       "path": "/diagrams/0/nodes/1/ref",
