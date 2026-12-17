@@ -168,10 +168,10 @@ describe('op builders', () => {
     d.diagrams = [{ id: 'dgm_main', name: 'Main', nodes: [{ ref: 'obj_customer', x: 400, y: 200 }] }];
     return d;
   };
-  it('connecting two objects adds a 1:N relationship that core accepts', () => {
+  it('connecting two objects adds a 1:N relationship that core accepts, the drop target on the one side', () => {
     const d = exampleModel('customer');
-    const ops = edit.connect(d, 'obj_address', 'obj_customer');
-    expect(ops).toEqual([{ op: 'addRelationship', name: 'Address Customer', from: 'obj_address', to: 'obj_customer', cardinality: '1:N' }]);
+    const ops = edit.connect(d, { object: 'obj_address' }, { object: 'obj_customer' });
+    expect(ops).toEqual([{ op: 'addRelationship', name: 'Address Customer', from: 'obj_customer', to: 'obj_address', cardinality: '1:N' }]);
     expect(apply(d, ops).relationships).toHaveLength(d.relationships.length + 1);
   });
 
@@ -186,7 +186,8 @@ describe('op builders', () => {
       edit.moveAttribute('att_country', 'obj_customer', 0),
       edit.setField('attribute', 'att_country', 'vvlRef', undefined),
       edit.setLayers('obj_customer', ['logical']),
-      edit.connect(d, 'obj_customer', 'obj_address'),
+      edit.connect(d, { object: 'obj_customer' }, { object: 'obj_address' }),
+      edit.connect(d, { object: 'obj_customer', attr: 'att_email' }, { object: 'obj_address', attr: 'att_address_id' }),
       edit.removeRelationship('rel_customer_address'),
       edit.setPhysicalization('obj_customer', null),
     ];

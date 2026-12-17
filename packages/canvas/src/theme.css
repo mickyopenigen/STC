@@ -94,6 +94,15 @@ body { background: var(--stc-bg); color: var(--stc-fg); font-family: var(--stc-f
 .stc-rows > li { list-style: none; }
 .stc-row[aria-pressed='true'] { background: var(--vscode-list-activeSelectionBackground, #ddf4ff); color: var(--vscode-list-activeSelectionForeground, inherit); }
 .stc-handle { width: 10px; height: 10px; background: var(--stc-accent); border: 1px solid var(--stc-bg); }
+/* Connect: row handles show on hover; the drop target and line turn accent (valid) or error (invalid). */
+.stc-rows > li { position: relative; }
+.stc-row-handle { width: 8px; height: 8px; opacity: 0; }
+.react-flow__node:hover .stc-row-handle, .stc-row-handle.connectingfrom, .stc-row-handle.connectingto { opacity: 1; }
+.react-flow__handle.connectingto:not(.valid) { background: var(--stc-error-border); }
+.react-flow__node:has(.connectingto.valid) .stc-node { outline: 2px solid var(--stc-accent); }
+.react-flow__node:has(.connectingto:not(.valid)) .stc-node { outline: 2px dashed var(--stc-error-border); }
+.react-flow__connection.valid path { stroke: var(--stc-accent); }
+.react-flow__connection.invalid path { stroke: var(--stc-error-border); stroke-dasharray: 4 3; }
 .stc-panel button, .stc-panel input, .stc-panel select, .stc-panel textarea, .stc-inline-form input, .stc-inline-form button {
   font: inherit; color: var(--vscode-input-foreground, inherit); background: var(--vscode-input-background, var(--stc-bg)); border: 1px solid var(--vscode-input-border, var(--stc-border)); border-radius: 2px; }
 .stc-panel .stc-link { border: 0; background: none; color: var(--stc-link); }

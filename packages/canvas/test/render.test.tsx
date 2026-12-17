@@ -113,7 +113,10 @@ describe('physical layer', () => {
       fireEvent.pointerMove(el, { clientX: 200, clientY: 200 });
       fireEvent.pointerUp(el);
     }
-    for (const h of container.querySelectorAll('.react-flow__handle')) expect(h.classList.contains('connectable')).toBe(false);
+    // Only tables realizing an object can be connected, and that compiles to logical ops (connect.test.tsx).
+    for (const id of ['tbl_customer_address', 'tbl_holds']) {
+      for (const h of container.querySelectorAll(`.react-flow__node[data-id="${id}"] .react-flow__handle`)) expect(h.classList.contains('connectable')).toBe(false);
+    }
     expect(container.querySelector('.react-flow__nodes .draggable, .react-flow__edge.updatable')).toBeNull();
     expect(container.querySelector('.stc-node-physical input, .stc-node-physical [contenteditable]')).toBeNull();
     expect(posted.filter((m) => m.type === 'ops')).toEqual([]);
