@@ -1,0 +1,602 @@
+{
+  "question": "total loan balance by currency",
+  "tokens": 2211,
+  "truncated": false,
+  "items": [
+    {
+      "ref": "product:obj_loan",
+      "kind": "object",
+      "score": 7,
+      "entity": {
+        "description": "A loan drawn against an account.",
+        "id": "obj_loan",
+        "layers": [
+          "logical"
+        ],
+        "name": "Loan"
+      }
+    },
+    {
+      "ref": "product:att_currency",
+      "kind": "attribute",
+      "score": 4,
+      "entity": {
+        "id": "att_currency",
+        "length": 3,
+        "logicalType": "string",
+        "name": "Currency",
+        "nullable": false,
+        "vvlRef": "reference:vvl_currency",
+        "object": "obj_account"
+      }
+    },
+    {
+      "ref": "product:obj_account",
+      "kind": "object",
+      "score": 3,
+      "entity": {
+        "description": "A customer account.",
+        "id": "obj_account",
+        "layers": [
+          "logical"
+        ],
+        "name": "Account"
+      }
+    },
+    {
+      "ref": "product:att_loan_id",
+      "kind": "attribute",
+      "score": 3,
+      "entity": {
+        "id": "att_loan_id",
+        "keyRole": "primary",
+        "logicalType": "uuid",
+        "name": "Loan id",
+        "nullable": false,
+        "object": "obj_loan"
+      }
+    },
+    {
+      "ref": "reference:vvl_currency",
+      "kind": "vvl",
+      "score": 3,
+      "entity": {
+        "description": "Currencies the fictional lender accepts.",
+        "id": "vvl_currency",
+        "name": "Currency",
+        "values": [
+          {
+            "code": "EUR",
+            "label": "Euro"
+          },
+          {
+            "code": "GBP",
+            "label": "Pound sterling"
+          },
+          {
+            "code": "USD",
+            "label": "US dollar"
+          }
+        ]
+      }
+    },
+    {
+      "ref": "product:rel_account_loans",
+      "kind": "relationship",
+      "score": 3,
+      "entity": {
+        "cardinality": "1:N",
+        "from": "obj_account",
+        "id": "rel_account_loans",
+        "name": "Account loans",
+        "to": "obj_loan"
+      }
+    },
+    {
+      "ref": "product:cpt_loan",
+      "kind": "concept",
+      "score": 3,
+      "entity": {
+        "id": "cpt_loan",
+        "name": "Loan",
+        "description": "A loan drawn against an account.",
+        "object": "obj_loan",
+        "status": "proposed",
+        "provenance": {
+          "source": "generated",
+          "env": "dev",
+          "createdAt": "2026-12-17T09:00:00Z"
+        }
+      }
+    },
+    {
+      "ref": "product:att_principal",
+      "kind": "attribute",
+      "score": 2,
+      "entity": {
+        "id": "att_principal",
+        "logicalType": "decimal",
+        "name": "Principal",
+        "nullable": false,
+        "precision": 18,
+        "scale": 2,
+        "object": "obj_loan"
+      }
+    },
+    {
+      "ref": "product:cpt_account",
+      "kind": "concept",
+      "score": 2,
+      "entity": {
+        "id": "cpt_account",
+        "name": "Account",
+        "description": "A customer account.",
+        "object": "obj_account",
+        "status": "proposed",
+        "provenance": {
+          "source": "generated",
+          "env": "dev",
+          "createdAt": "2026-12-17T09:00:00Z"
+        }
+      }
+    },
+    {
+      "ref": "product:prp_account_currency",
+      "kind": "property",
+      "score": 1,
+      "entity": {
+        "id": "prp_account_currency",
+        "name": "Currency",
+        "concept": "cpt_account",
+        "attribute": "att_currency",
+        "status": "proposed",
+        "provenance": {
+          "source": "generated",
+          "env": "dev",
+          "createdAt": "2026-12-17T09:00:00Z"
+        }
+      }
+    },
+    {
+      "ref": "product:prp_loan_loan_id",
+      "kind": "property",
+      "score": 1,
+      "entity": {
+        "id": "prp_loan_loan_id",
+        "name": "Loan id",
+        "concept": "cpt_loan",
+        "attribute": "att_loan_id",
+        "status": "proposed",
+        "provenance": {
+          "source": "generated",
+          "env": "dev",
+          "createdAt": "2026-12-17T09:00:00Z"
+        }
+      }
+    },
+    {
+      "ref": "product:nrl_account_loans",
+      "kind": "relation",
+      "score": 1,
+      "entity": {
+        "id": "nrl_account_loans",
+        "name": "Account loans",
+        "from": "cpt_account",
+        "to": "cpt_loan",
+        "relationship": "rel_account_loans",
+        "status": "proposed",
+        "provenance": {
+          "source": "generated",
+          "env": "dev",
+          "createdAt": "2026-12-17T09:00:00Z"
+        }
+      }
+    },
+    {
+      "ref": "product:trm_currency",
+      "kind": "term",
+      "score": 1,
+      "entity": {
+        "id": "trm_currency",
+        "name": "Currency",
+        "refersTo": [
+          "att_currency"
+        ],
+        "status": "proposed",
+        "provenance": {
+          "source": "generated",
+          "env": "dev",
+          "createdAt": "2026-12-17T09:00:00Z"
+        }
+      }
+    },
+    {
+      "ref": "product:trm_loan",
+      "kind": "term",
+      "score": 1,
+      "entity": {
+        "id": "trm_loan",
+        "name": "Loan",
+        "definition": "A loan drawn against an account.",
+        "refersTo": [
+          "obj_loan"
+        ],
+        "status": "proposed",
+        "provenance": {
+          "source": "generated",
+          "env": "dev",
+          "createdAt": "2026-12-17T09:00:00Z"
+        }
+      }
+    },
+    {
+      "ref": "product:trm_loan_id",
+      "kind": "term",
+      "score": 1,
+      "entity": {
+        "id": "trm_loan_id",
+        "name": "Loan id",
+        "refersTo": [
+          "att_loan_id"
+        ],
+        "status": "proposed",
+        "provenance": {
+          "source": "generated",
+          "env": "dev",
+          "createdAt": "2026-12-17T09:00:00Z"
+        }
+      }
+    },
+    {
+      "ref": "reference:trm_currency",
+      "kind": "term",
+      "score": 1,
+      "entity": {
+        "id": "trm_currency",
+        "name": "Currency",
+        "definition": "Currencies the fictional lender accepts.",
+        "refersTo": [
+          "vvl_currency"
+        ],
+        "status": "proposed",
+        "provenance": {
+          "source": "generated",
+          "env": "dev",
+          "createdAt": "2026-12-17T09:00:00Z"
+        }
+      }
+    },
+    {
+      "ref": "product:jpt_account_loans",
+      "kind": "joinPath",
+      "score": 1,
+      "entity": {
+        "id": "jpt_account_loans",
+        "name": "Account loans",
+        "from": "obj_account",
+        "to": "obj_loan",
+        "via": [
+          "rel_account_loans"
+        ],
+        "status": "proposed",
+        "provenance": {
+          "source": "generated",
+          "env": "dev",
+          "createdAt": "2026-12-17T09:00:00Z"
+        }
+      }
+    },
+    {
+      "ref": "product:exp_account_currency_in_vvl",
+      "kind": "expectation",
+      "score": 1,
+      "entity": {
+        "check": {
+          "attr": "att_currency",
+          "kind": "inVvl"
+        },
+        "id": "exp_account_currency_in_vvl",
+        "name": "Account currency in VVL",
+        "severity": "error",
+        "source": "generated"
+      }
+    },
+    {
+      "ref": "product:exp_loan_principal_not_null",
+      "kind": "expectation",
+      "score": 1,
+      "entity": {
+        "check": {
+          "attr": "att_principal",
+          "kind": "notNull"
+        },
+        "id": "exp_loan_principal_not_null",
+        "name": "Loan principal not null",
+        "severity": "error",
+        "source": "generated"
+      }
+    },
+    {
+      "ref": "product:scn_large_loan",
+      "kind": "scenario",
+      "score": 1,
+      "entity": {
+        "coverage": {
+          "minRows": 5
+        },
+        "id": "scn_large_loan",
+        "kind": "valid",
+        "name": "Large loan",
+        "object": "obj_loan",
+        "predicate": {
+          "op": "ge",
+          "left": {
+            "attr": "att_principal"
+          },
+          "right": {
+            "value": 1000
+          }
+        },
+        "source": "human"
+      }
+    },
+    {
+      "ref": "product:att_account_number",
+      "kind": "attribute",
+      "score": 0,
+      "entity": {
+        "id": "att_account_number",
+        "keyRole": "primary",
+        "length": 16,
+        "logicalType": "string",
+        "name": "Account number",
+        "nullable": false,
+        "object": "obj_account"
+      }
+    },
+    {
+      "ref": "product:att_interest_rate",
+      "kind": "attribute",
+      "score": 0,
+      "entity": {
+        "id": "att_interest_rate",
+        "logicalType": "decimal",
+        "name": "Interest rate",
+        "precision": 7,
+        "scale": 4,
+        "object": "obj_loan"
+      }
+    },
+    {
+      "ref": "product:att_maturity_date",
+      "kind": "attribute",
+      "score": 0,
+      "entity": {
+        "id": "att_maturity_date",
+        "logicalType": "date",
+        "name": "Maturity date",
+        "object": "obj_loan"
+      }
+    },
+    {
+      "ref": "product:att_opened_on",
+      "kind": "attribute",
+      "score": 0,
+      "entity": {
+        "id": "att_opened_on",
+        "logicalType": "date",
+        "name": "Opened on",
+        "nullable": false,
+        "object": "obj_account"
+      }
+    },
+    {
+      "ref": "product:att_product_type",
+      "kind": "attribute",
+      "score": 0,
+      "entity": {
+        "id": "att_product_type",
+        "logicalType": "string",
+        "name": "Product type",
+        "nullable": false,
+        "vvlRef": "reference:vvl_product_type",
+        "object": "obj_loan"
+      }
+    },
+    {
+      "ref": "lnk_holds",
+      "kind": "link",
+      "score": 0,
+      "entity": {
+        "cardinality": "M:N",
+        "from": "customer:obj_customer",
+        "id": "lnk_holds",
+        "physicalization": {
+          "owner": "customer",
+          "pattern": "bridge"
+        },
+        "relationship": "holds",
+        "to": "product:obj_account"
+      }
+    },
+    {
+      "ref": "product:prp_account_account_number",
+      "kind": "property",
+      "score": 0,
+      "entity": {
+        "id": "prp_account_account_number",
+        "name": "Account number",
+        "concept": "cpt_account",
+        "attribute": "att_account_number",
+        "status": "proposed",
+        "provenance": {
+          "source": "generated",
+          "env": "dev",
+          "createdAt": "2026-12-17T09:00:00Z"
+        }
+      }
+    },
+    {
+      "ref": "product:prp_account_opened_on",
+      "kind": "property",
+      "score": 0,
+      "entity": {
+        "id": "prp_account_opened_on",
+        "name": "Opened on",
+        "concept": "cpt_account",
+        "attribute": "att_opened_on",
+        "status": "proposed",
+        "provenance": {
+          "source": "generated",
+          "env": "dev",
+          "createdAt": "2026-12-17T09:00:00Z"
+        }
+      }
+    },
+    {
+      "ref": "product:prp_loan_interest_rate",
+      "kind": "property",
+      "score": 0,
+      "entity": {
+        "id": "prp_loan_interest_rate",
+        "name": "Interest rate",
+        "concept": "cpt_loan",
+        "attribute": "att_interest_rate",
+        "status": "proposed",
+        "provenance": {
+          "source": "generated",
+          "env": "dev",
+          "createdAt": "2026-12-17T09:00:00Z"
+        }
+      }
+    },
+    {
+      "ref": "product:prp_loan_maturity_date",
+      "kind": "property",
+      "score": 0,
+      "entity": {
+        "id": "prp_loan_maturity_date",
+        "name": "Maturity date",
+        "concept": "cpt_loan",
+        "attribute": "att_maturity_date",
+        "status": "proposed",
+        "provenance": {
+          "source": "generated",
+          "env": "dev",
+          "createdAt": "2026-12-17T09:00:00Z"
+        }
+      }
+    },
+    {
+      "ref": "product:prp_loan_principal",
+      "kind": "property",
+      "score": 0,
+      "entity": {
+        "id": "prp_loan_principal",
+        "name": "Principal",
+        "concept": "cpt_loan",
+        "attribute": "att_principal",
+        "status": "proposed",
+        "provenance": {
+          "source": "generated",
+          "env": "dev",
+          "createdAt": "2026-12-17T09:00:00Z"
+        }
+      }
+    },
+    {
+      "ref": "product:prp_loan_product_type",
+      "kind": "property",
+      "score": 0,
+      "entity": {
+        "id": "prp_loan_product_type",
+        "name": "Product type",
+        "concept": "cpt_loan",
+        "attribute": "att_product_type",
+        "status": "proposed",
+        "provenance": {
+          "source": "generated",
+          "env": "dev",
+          "createdAt": "2026-12-17T09:00:00Z"
+        }
+      }
+    },
+    {
+      "ref": "product:trm_account",
+      "kind": "term",
+      "score": 0,
+      "entity": {
+        "id": "trm_account",
+        "name": "Account",
+        "definition": "A customer account.",
+        "refersTo": [
+          "obj_account"
+        ],
+        "status": "proposed",
+        "provenance": {
+          "source": "generated",
+          "env": "dev",
+          "createdAt": "2026-12-17T09:00:00Z"
+        }
+      }
+    },
+    {
+      "ref": "product:trm_principal",
+      "kind": "term",
+      "score": 0,
+      "entity": {
+        "id": "trm_principal",
+        "name": "Principal",
+        "refersTo": [
+          "att_principal"
+        ],
+        "status": "proposed",
+        "provenance": {
+          "source": "generated",
+          "env": "dev",
+          "createdAt": "2026-12-17T09:00:00Z"
+        }
+      }
+    },
+    {
+      "ref": "customer:jpt_holds",
+      "kind": "joinPath",
+      "score": 0,
+      "entity": {
+        "id": "jpt_holds",
+        "name": "holds",
+        "from": "customer:obj_customer",
+        "to": "product:obj_account",
+        "via": [
+          "lnk_holds"
+        ],
+        "status": "proposed",
+        "provenance": {
+          "source": "generated",
+          "env": "dev",
+          "createdAt": "2026-12-17T09:00:00Z"
+        }
+      }
+    },
+    {
+      "ref": "product:jpt_holds",
+      "kind": "joinPath",
+      "score": 0,
+      "entity": {
+        "id": "jpt_holds",
+        "name": "holds",
+        "from": "customer:obj_customer",
+        "to": "product:obj_account",
+        "via": [
+          "lnk_holds"
+        ],
+        "status": "proposed",
+        "provenance": {
+          "source": "generated",
+          "env": "dev",
+          "createdAt": "2026-12-17T09:00:00Z"
+        }
+      }
+    }
+  ]
+}

@@ -1,0 +1,28 @@
+{
+  "formatVersion": "1.0",
+  "questions": [
+    {
+      "canonicalQuestion": "How many loans have a positive principal?",
+      "expectedAnswer": { "columns": ["n"], "rows": [[250]] },
+      "id": "qst_positive_principal",
+      "referenceQuery": "SELECT count(*) AS n FROM loan WHERE principal > 0"
+    },
+    {
+      "canonicalQuestion": "What is the total principal of loans of 1000 or more?",
+      "expectedAnswer": { "columns": ["total"], "rows": [["1284000.00"]] },
+      "id": "qst_large_principal",
+      "referenceQuery": "SELECT sum(principal) AS total FROM loan WHERE principal >= 1000"
+    },
+    {
+      "canonicalQuestion": "How many loans are there?",
+      "expectedAnswer": { "columns": ["n"], "rows": [[3]] },
+      "id": "qst_loan_count",
+      "referenceQuery": "SELECT count(*) AS n FROM loan"
+    },
+    {
+      "canonicalQuestion": "What is the average interest rate?",
+      "id": "qst_average_rate",
+      "referenceQuery": "SELECT avg(interest_rate) FROM loan"
+    }
+  ]
+}

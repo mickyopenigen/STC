@@ -5,10 +5,12 @@ import type { DiagramNode, ModelOp } from '@stc/schema';
 import { addDiagram, addObject, connect, removeAttribute, removeObject, renameDiagram } from '../edit/ops.js';
 import type { HostPort, StateMessage } from '../protocol.js';
 import { buildGraph, GRID, neighbourhood, pickDiagram, VIEW_LAYERS, type ViewLayer } from '../view/graph.js';
+import { problemCounts, type ProblemCounts, type ProblemTarget } from '../view/problems.js';
 import { autoLayoutNodes, movedNodes, shownNodes } from '../view/layout.js';
 import { CanvasEnvContext, SelectContext, type CanvasEnv, type Selection } from './context.js';
 import { PropertiesPanel } from './PropertiesPanel.js';
 import { PropertiesPopover } from './Popover.js';
+import { ProblemsDrawer } from './Problems.js';
 import { CrowsFootEdge, CrowsFootMarkers } from './CrowsFootEdge.js';
 import { GhostNode } from './GhostNode.js';
 import { Landscape } from './Landscape.js';
@@ -157,6 +159,8 @@ export function Canvas({ state, layer, onLayerChange, host, rejected, landscapeR
   const [notice, setNotice] = useState('');
   const [flow, setFlow] = useState<ReactFlowInstance | null>(null);
   const searchRef = useRef<HTMLInputElement>(null);
+  // The Problems drawer starts open while the model has errors, until the user toggles it.
+  const [drawerOpen, setDrawerOpen] = useState<boolean>();
 
   useEffect(() => {
     if (landscapeRequest) setMode('landscape');
@@ -198,35 +202,42 @@ export function Canvas({ state, layer, onLayerChange, host, rejected, landscapeR
     [doc, selection, selectedAttr],
   );
   const focus = useMemo(() => (graph && selected ? neighbourhood(graph.edges, selected, depth) : null), [graph, selected, depth]);
+  // Badge counts ride in node/edge data only where non-zero, so nodes without problems keep their data and skip re-rendering.
+  const counts = useMemo(() => (doc && state ? problemCounts(doc, state.diagnostics) : new Map<string, ProblemCounts>()), [doc, state]);
   const focusClass = (set: Set<string> | undefined, id: string) => (set ? (set.has(id) ? 'stc-focus' : 'stc-dim') : '');
   const nodes = useMemo<Node[]>(
     () =>
-      (graph?.nodes ?? []).map((n) => ({
-        ...n,
-        // nopan: a double-click on an object opens its properties instead of zooming.
-        className: `${focusClass(focus?.nodes, n.id)}${editable && n.type === 'object' ? ' nopan' : ''}`,
-        ...(drag?.id === n.id ? { position: drag.position } : {}),
-        ...(selectedAttr && n.id === selected ? { data: { ...n.data, selectedAttr } } : {}),
-        // Moving a ghost only changes this model's diagram, so ghosts drag like local objects.
-        draggable: layoutable,
-        connectable: editable && n.type === 'object',
-        deletable: false,
-        selectable: true,
-        selected: n.id === selected,
-      })),
-    [graph, drag, editable, layoutable, selected, selectedAttr, focus],
+      (graph?.nodes ?? []).map((n) => {
+        const sel = selectedAttr && n.id === selected;
+        const problems = counts.get(n.id);
+        return {
+          ...n,
+          // nopan: a double-click on an object opens its properties instead of zooming.
+          className: `${focusClass(focus?.nodes, n.id)}${editable && n.type === 'object' ? ' nopan' : ''}`,
+          ...(drag?.id === n.id ? { position: drag.position } : {}),
+          ...(sel || problems ? { data: { ...n.data, ...(sel ? { selectedAttr } : {}), ...(problems ? { problems } : {}) } } : {}),
+          // Moving a ghost only changes this model's diagram, so ghosts drag like local objects.
+          draggable: layoutable,
+          connectable: editable && n.type === 'object',
+          deletable: false,
+          selectable: true,
+          selected: n.id === selected,
+        };
+      }),
+    [graph, drag, editable, layoutable, selected, selectedAttr, focus, counts],
   );
   const edges = useMemo<Edge[]>(
     () =>
       (graph?.edges ?? []).map((e) => ({
         ...e,
+        ...(counts.has(e.id) ? { data: { ...e.data, problems: counts.get(e.id) } } : {}),
         className: focusClass(focus?.edges, e.id),
         deletable: false,
         reconnectable: false,
         selectable: true,
         selected: selection?.kind === 'relationship' && selection.id === e.id,
       })),
-    [graph, selection, focus],
+    [graph, selection, focus, counts],
   );
   const env = useMemo<CanvasEnv | null>(() => (doc ? { doc, host, ...(registry ? { registry } : {}) } : null), [doc, host, registry]);
 
@@ -253,6 +264,15 @@ export function Canvas({ state, layer, onLayerChange, host, rejected, landscapeR
   const openFor = (target: EventTarget, id: string) => {
     const attr = (target as HTMLElement).closest<HTMLElement>('[data-attr]')?.dataset.attr;
     if (localObject(id)) choose(attr ? { kind: 'attribute', id: attr } : { kind: 'object', id }, true);
+  };
+
+  /** From the Problems drawer: shows the diagram, selects the element (focus mode), opens its properties and centres it. */
+  const reveal = (t: ProblemTarget) => {
+    setMode('diagram');
+    if (t.selection) choose(t.selection, editable);
+    const edge = graph?.edges.find((e) => e.id === t.element);
+    const ids = edge ? [edge.source, edge.target] : t.element ? [t.element] : [];
+    if (ids.length) void flow?.fitView({ nodes: ids.map((id) => ({ id })), maxZoom: 1, duration: 200 });
   };
 
   const onNodesChange = (changes: Iterable<NodeChange>) => {
@@ -404,7 +424,16 @@ export function Canvas({ state, layer, onLayerChange, host, rejected, landscapeR
         </NameForm>
       )}
       {!doc && <DiagnosticsBanner title="The model cannot be shown until these problems are fixed." diagnostics={state.diagnostics} />}
-      {doc && errors.length > 0 && <DiagnosticsBanner title="The model has validation errors." diagnostics={errors} />}
+      {doc && (
+        <ProblemsDrawer
+          doc={doc}
+          diagnostics={state.diagnostics}
+          open={drawerOpen ?? errors.length > 0}
+          onToggle={setDrawerOpen}
+          reveal={reveal}
+          applyFix={(f) => host.post({ type: 'ops', baseVersion: state.version, ops: f.ops as ModelOp[], ...(f.physicalize ? { physicalize: true } : {}) })}
+        />
+      )}
       {rejected && rejected.length > 0 && <DiagnosticsBanner title="The last change was rejected." diagnostics={rejected} />}
       {doc && mode === 'diagram' && layer === 'physical' && state.physicalStale && (
         <div className="stc-banner stc-banner-warn" role="status">

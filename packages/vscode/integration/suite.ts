@@ -148,6 +148,33 @@ const tests: [string, () => Promise<void>][] = [
       await until(() => !vscode.languages.getDiagnostics(customer()).some((d) => d.severity === vscode.DiagnosticSeverity.Error), 'errors to clear');
     },
   ],
+  [
+    '#89: Problems shows the hint, hovers explain, and a quick fix clears its diagnostic in one undo step',
+    async () => {
+      const text = doc().getText();
+      const model = JSON.parse(text) as ModelDoc;
+      model.objects[0]!.attributes[1]!.name = 'Renamed Thing';
+      const drifted = serialize(model, modelKind);
+      const e = new vscode.WorkspaceEdit();
+      e.replace(customer(), new vscode.Range(doc().positionAt(0), doc().positionAt(text.length)), drifted);
+      await vscode.workspace.applyEdit(e);
+      let found: vscode.Diagnostic | undefined;
+      await until(() => !!(found = vscode.languages.getDiagnostics(customer()).find((d) => d.code === 'PHYSICAL_DRIFT')), 'PHYSICAL_DRIFT in Problems');
+      assert.match(found!.message, / Fix: Run stc physicalize/);
+      const hovers = await vscode.commands.executeCommand<vscode.Hover[]>('vscode.executeHoverProvider', customer(), found!.range.start);
+      assert.ok(hovers.some((h) => h.contents.some((c) => (c as vscode.MarkdownString).value?.startsWith('**PHYSICAL_DRIFT**: '))), 'explain hover');
+      const actions = await vscode.commands.executeCommand<vscode.CodeAction[]>('vscode.executeCodeActionProvider', customer(), found!.range);
+      const fix = actions.find((a) => a.title === 'Run stc physicalize');
+      assert.ok(fix?.command, `quick fix offered among ${actions.map((a) => a.title).join(', ')}`);
+      await vscode.commands.executeCommand(fix.command.command, ...(fix.command.arguments ?? []));
+      await until(() => !vscode.languages.getDiagnostics(customer()).some((d) => d.code === 'PHYSICAL_DRIFT'), 'the drift to clear');
+      await vscode.commands.executeCommand('undo');
+      await until(() => doc().getText() === drifted, 'one undo to restore the drifted text');
+      await vscode.commands.executeCommand('undo');
+      await until(() => doc().getText() === text, 'undo of the rename');
+      await doc().save();
+    },
+  ],
 ];
 
 export async function run(): Promise<void> {

@@ -7,24 +7,28 @@ import * as vscode from 'vscode';
 import {
   applyText,
   attachRanges,
+  CODES,
   parseJson,
   physicalizeText,
   pointerSpan,
   slugify,
   validateText,
   type Diagnostic,
+  type Fix,
 } from '@stc/core';
 import type { SourceLocation } from '@stc/core/query';
 import type { CanvasToHost, HostToCanvas } from '@stc/canvas';
 import type { ModelDoc } from '@stc/schema';
 import { workspaceRegistry, type ReadText } from './registry.js';
-import { minimalEdit, Session } from './session.js';
+import { batchEdit, minimalEdit, Session, withHints } from './session.js';
 
 const VIEW_TYPE = 'stc.modelEditor';
 /** Re-parse delay after a text change; well inside the 500 ms sync budget. */
 const DEBOUNCE_MS = 100;
 
 let problems: vscode.DiagnosticCollection;
+/** What Problems shows per document URI, with the core diagnostic behind each entry (for quick fixes and hovers). */
+const reported = new Map<string, [vscode.Diagnostic, Diagnostic][]>();
 
 /**
  * Returned by `activate` only when STC_EXTENSION_TEST=1 (the @vscode/test-electron suite in integration/): it sees
@@ -57,10 +61,75 @@ function toVscode(d: Diagnostic): vscode.Diagnostic {
   const range = r ? new vscode.Range(r.start.line, r.start.character, r.end.line, r.end.character) : new vscode.Range(0, 0, 0, 0);
   const severity =
     d.severity === 'error' ? vscode.DiagnosticSeverity.Error : d.severity === 'warning' ? vscode.DiagnosticSeverity.Warning : vscode.DiagnosticSeverity.Information;
-  const out = new vscode.Diagnostic(range, d.message, severity);
+  // Message plus the hint inline, on one line like the CLI's `fix:` line.
+  const out = new vscode.Diagnostic(range, d.hint ? `${d.message} Fix: ${d.hint}` : d.message, severity);
   out.code = d.code;
   out.source = 'stc';
   return out;
+}
+
+/** Puts core diagnostics (hints already filled) in the Problems panel with line ranges from the pointer map. */
+function setProblems(uri: vscode.Uri, text: string, diags: Diagnostic[]): vscode.Diagnostic[] {
+  const pairs = attachRanges(text, diags).map((d): [vscode.Diagnostic, Diagnostic] => [toVscode(d), d]);
+  reported.set(uri.toString(), pairs);
+  const out = pairs.map(([v]) => v);
+  problems.set(uri, out);
+  return out;
+}
+
+/** The core diagnostic behind a Problems entry, matched by code, message and range (VS Code hands back copies). */
+const coreDiagnostic = (uri: vscode.Uri, v: vscode.Diagnostic): Diagnostic | undefined =>
+  reported.get(uri.toString())?.find(([r]) => r.code === v.code && r.message === v.message && r.range.isEqual(v.range))?.[1];
+
+const isPhysicalizeOnly = (f: Fix): boolean => !!f.physicalize && f.ops.length === 0;
+
+/** Quick fixes: each diagnostic's machine-applicable `fixes`, plus the generic Physicalize. */
+const quickFixes: vscode.CodeActionProvider = {
+  provideCodeActions(document, _range, context) {
+    const stc = context.diagnostics.filter((v) => v.source === 'stc');
+    const actions = new Map<string, vscode.CodeAction>();
+    for (const v of stc) {
+      for (const fix of coreDiagnostic(document.uri, v)?.fixes ?? []) {
+        const a = actions.get(fix.title) ?? new vscode.CodeAction(fix.title, vscode.CodeActionKind.QuickFix);
+        a.diagnostics = [...(a.diagnostics ?? []), v];
+        a.command = { command: 'stc.applyFix', title: fix.title, arguments: [document.uri, document.version, fix] };
+        actions.set(fix.title, a);
+      }
+    }
+    const offered = stc.some((v) => coreDiagnostic(document.uri, v)?.fixes?.some(isPhysicalizeOnly));
+    if (stc.length && !offered) {
+      const a = new vscode.CodeAction('Run STC: Physicalize', vscode.CodeActionKind.QuickFix);
+      a.command = { command: 'stc.physicalize', title: a.title, arguments: [document.uri] };
+      actions.set(a.title, a);
+    }
+    return [...actions.values()];
+  },
+};
+
+/** Hovering a diagnostic's range shows its code's `explain` text from core. */
+const explainHover: vscode.HoverProvider = {
+  provideHover(document, position) {
+    const codes = [...new Set((reported.get(document.uri.toString()) ?? []).filter(([v]) => v.range.contains(position)).map(([, d]) => d.code))];
+    if (!codes.length) return undefined;
+    return new vscode.Hover(codes.map((c) => new vscode.MarkdownString(`**${c}**: ${CODES[c].explain}`)));
+  },
+};
+
+/** Applies one quick fix as one WorkspaceEdit (one undo step), unless the document moved on since it was offered. */
+async function applyFix(uri: vscode.Uri, version: number, fix: Fix): Promise<void> {
+  const doc = await vscode.workspace.openTextDocument(uri);
+  const registry = (await registryFor(uri))?.view;
+  if (doc.version !== version) return void vscode.window.showWarningMessage('The model changed since this fix was offered; try again.');
+  const text = doc.getText();
+  const r = batchEdit(text, fix.ops, registry, fix.physicalize);
+  if (!r.ok) return void vscode.window.showErrorMessage(`${fix.title}: ${r.errors[0]!.message}`);
+  if (r.edit) await replace(doc, r.edit.start, r.edit.end, r.edit.text);
+  await refreshProblems(doc);
+}
+
+/** Without an open canvas nothing re-validates on change, so an edit made from Problems refreshes it here. */
+async function refreshProblems(doc: vscode.TextDocument): Promise<void> {
+  if (!sessions.has(doc.uri.toString())) await diagnose(doc);
 }
 
 /** One WorkspaceEdit (one undo step), then save so CLI and MCP writes rarely meet unsaved canvas edits (D52). */
@@ -109,7 +178,7 @@ function canvasProvider(context: vscode.ExtensionContext): vscode.CustomTextEdit
           testPosts.forEach((l) => l(document.uri.toString(), m));
           // Ranges for the Problems panel only after the canvas has its state (sync budget).
           void panel.webview.postMessage(m).then(() => {
-            if (m.type === 'state' && document.version === m.version) problems.set(document.uri, attachRanges(text, m.diagnostics).map(toVscode));
+            if (m.type === 'state' && document.version === m.version) setProblems(document.uri, text, m.diagnostics);
           });
         },
         async () => (await registryFor(document.uri))?.view,
@@ -130,6 +199,7 @@ function canvasProvider(context: vscode.ExtensionContext): vscode.CustomTextEdit
         sessions.delete(document.uri.toString());
         subs.forEach((s) => s.dispose());
         problems.delete(document.uri);
+        reported.delete(document.uri.toString());
       });
     },
   };
@@ -148,24 +218,30 @@ async function withActiveModel(run: (doc: vscode.TextDocument) => Promise<unknow
   await run(await vscode.workspace.openTextDocument(uri));
 }
 
-async function validate(doc: vscode.TextDocument): Promise<void> {
+async function diagnose(doc: vscode.TextDocument): Promise<vscode.Diagnostic[]> {
+  const registry = (await registryFor(doc.uri))?.view;
   const text = doc.getText();
-  const found = attachRanges(text, validateText('model', text, { gate: 'validate', registry: (await registryFor(doc.uri))?.view }));
-  problems.set(doc.uri, found.map(toVscode));
-  const errors = found.filter((d) => d.severity === 'error').length;
+  return setProblems(doc.uri, text, withHints(validateText('model', text, { gate: 'validate', registry })));
+}
+
+async function validate(doc: vscode.TextDocument): Promise<void> {
+  const found = await diagnose(doc);
+  const errors = found.filter((d) => d.severity === vscode.DiagnosticSeverity.Error).length;
   void vscode.window.showInformationMessage(errors ? `${errors} error(s); see the Problems panel.` : 'The model is valid.');
 }
 
 async function physicalize(doc: vscode.TextDocument): Promise<void> {
+  const registry = (await registryFor(doc.uri))?.view;
   const text = doc.getText();
-  const r = physicalizeText(text, { registry: (await registryFor(doc.uri))?.view });
+  const r = physicalizeText(text, { registry });
   if (!r.ok) {
-    problems.set(doc.uri, attachRanges(text, r.errors).map(toVscode));
+    setProblems(doc.uri, text, withHints(r.errors));
     return void vscode.window.showErrorMessage(`Physicalize refused: ${r.errors[0]!.message}`);
   }
   if (!r.changed) return void vscode.window.showInformationMessage('The physical layer is up to date.');
   const e = minimalEdit(text, r.text);
   await replace(doc, e.start, e.end, e.text);
+  await refreshProblems(doc);
 }
 
 async function newModel(): Promise<void> {
@@ -217,7 +293,11 @@ export function activate(context: vscode.ExtensionContext): TestApi | undefined 
     vscode.window.registerCustomEditorProvider(VIEW_TYPE, canvasProvider(context), { webviewOptions: { retainContextWhenHidden: true } }),
     vscode.commands.registerCommand('stc.newModel', newModel),
     vscode.commands.registerCommand('stc.validate', () => withActiveModel(validate)),
-    vscode.commands.registerCommand('stc.physicalize', () => withActiveModel(physicalize)),
+    // Quick fixes pass the document; the palette acts on the active model.
+    vscode.commands.registerCommand('stc.physicalize', (uri?: vscode.Uri) => (uri ? vscode.workspace.openTextDocument(uri).then(physicalize) : withActiveModel(physicalize))),
+    vscode.commands.registerCommand('stc.applyFix', applyFix),
+    vscode.languages.registerCodeActionsProvider({ pattern: '**/*.model.json' }, quickFixes, { providedCodeActionKinds: [vscode.CodeActionKind.QuickFix] }),
+    vscode.languages.registerHoverProvider({ pattern: '**/*.model.json' }, explainHover),
     vscode.commands.registerCommand('stc.openRegistryLandscape', openRegistryLandscape),
     vscode.commands.registerCommand('stc.reopenAsText', () => vscode.commands.executeCommand('workbench.action.reopenTextEditor')),
   );

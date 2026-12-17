@@ -1,0 +1,90 @@
+{
+  "$schema": "https://schemas.stc.invalid/ontology.schema.v1.json",
+  "formatVersion": "1.0",
+  "concepts": [
+    {
+      "id": "cpt_loan",
+      "name": "Loan",
+      "object": "obj_loan",
+      "provenance": { "createdAt": "2026-12-01T00:00:00Z", "env": "dev", "source": "generated" },
+      "status": "rejected"
+    }
+  ],
+  "terms": [
+    {
+      "id": "trm_loan",
+      "name": "Loan",
+      "provenance": { "createdAt": "2026-12-01T00:00:00Z", "env": "dev", "source": "generated" },
+      "refersTo": ["obj_loan"],
+      "status": "proposed"
+    }
+  ],
+  "metrics": [
+    {
+      "aggregation": "avg",
+      "id": "mtr_average_rate",
+      "measure": "att_interest_rate",
+      "name": "Average rate",
+      "object": "obj_loan",
+      "provenance": {
+        "createdAt": "2026-12-01T00:00:00Z",
+        "env": "dev",
+        "evidence": [{ "query": "SELECT avg(interest_rate) FROM loan", "question": "What is the average interest rate?", "resultHash": "59f56d1f2a57432051e7a1060d310e8881cf637884f8c125c2c4d871e7315026" }],
+        "source": "agent"
+      },
+      "status": "validated"
+    },
+    {
+      "aggregation": "count",
+      "id": "mtr_loan_count",
+      "name": "Loan count",
+      "object": "obj_loan",
+      "provenance": {
+        "createdAt": "2026-12-01T00:00:00Z",
+        "env": "dev",
+        "evidence": [{ "query": "SELECT count(*) FROM loan", "question": "qst_loan_count", "resultHash": "59f56d1f2a57432051e7a1060d310e8881cf637884f8c125c2c4d871e7315026" }],
+        "source": "agent"
+      },
+      "status": "contested"
+    }
+  ],
+  "rules": [
+    {
+      "expr": { "op": "lt", "left": { "attr": "att_principal" }, "right": { "value": 1000 } },
+      "id": "rul_principal_below_1000",
+      "name": "Principal below 1000",
+      "object": "obj_loan",
+      "provenance": {
+        "createdAt": "2026-12-01T00:00:00Z",
+        "env": "dev",
+        "evidence": [{ "query": "SELECT 0 AS total", "question": "What is the total principal of loans of 1000 or more?", "resultHash": "a01f775a8d190c2846bfd7e53ed60575d8294329d7e52f2db7108f2a54f5922b" }],
+        "source": "agent"
+      },
+      "status": "proposed"
+    },
+    {
+      "expr": { "op": "gt", "left": { "attr": "att_principal" }, "right": { "value": 0 } },
+      "id": "rul_principal_positive",
+      "name": "Principal positive",
+      "object": "obj_loan",
+      "provenance": {
+        "createdAt": "2026-12-01T00:00:00Z",
+        "env": "dev",
+        "evidence": [{ "query": "SELECT count(*) FROM loan WHERE principal > 0", "question": "How many loans have a positive principal?", "resultHash": "d88be4fe3c2df1c44fac615208b694cee35356a4764ce22e0154738598bc05c6" }],
+        "source": "agent"
+      },
+      "status": "proposed"
+    }
+  ],
+  "joinPaths": [
+    {
+      "from": "obj_loan",
+      "id": "jpt_loan_account",
+      "name": "Loan account",
+      "provenance": { "createdAt": "2026-12-01T00:00:00Z", "env": "dev", "source": "agent" },
+      "status": "proposed",
+      "to": "obj_account",
+      "via": ["rel_missing"]
+    }
+  ]
+}

@@ -1,6 +1,8 @@
 import { memo } from 'react';
 import { BaseEdge, EdgeLabelRenderer, getSmoothStepPath, type Edge, type EdgeProps } from '@xyflow/react';
 import type { EdgeData, End, Mark } from '../view/graph.js';
+import type { ProblemCounts } from '../view/problems.js';
+import { ProblemBadge } from './Problems.js';
 
 // Marker paths in a 30x20 box whose tip (x=30) sits on the node border: the cardinality symbol next to
 // the node, the optionality symbol (D58) further out.
@@ -53,6 +55,7 @@ export const CrowsFootEdge = memo(function CrowsFootEdge(props: EdgeProps<Edge<E
       <EdgeLabelRenderer>
         <div className="stc-edge-label nodrag nopan" style={{ transform: `translate(-50%, -50%) translate(${labelX}px, ${labelY}px)` }}>
           {data.label}
+          <ProblemBadge counts={data.problems as ProblemCounts | undefined} />
         </div>
       </EdgeLabelRenderer>
     </>

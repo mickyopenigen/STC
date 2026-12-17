@@ -1,11 +1,11 @@
-import { applyText, attachRanges, physicalizeText } from '@stc/core';
+import { applyText, attachRanges, CODES, modelKind, physicalizeText, serialize } from '@stc/core';
 import type { RejectedMessage, StateMessage } from '@stc/canvas';
 import { describe, expect, it } from 'vitest';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { ModelDoc } from '@stc/schema';
 import { workspaceRegistry } from '../src/registry.js';
-import { buildState, ghostsFor, minimalEdit, Session } from '../src/session.js';
+import { batchEdit, buildState, ghostsFor, minimalEdit, Session } from '../src/session.js';
 import { exampleText, FakeDoc, MODELS, session } from './fake.js';
 
 const REFERENCE = 'reference/reference.model.json';
@@ -123,6 +123,57 @@ describe('auto-physicalize (D63)', () => {
     const physical = (t: string) => (JSON.parse(t) as ModelDoc).physical;
     expect(physical(doc.text)).toEqual(physical(stale.text));
     expect(drift(posted[0] as StateMessage)).toBe(true);
+  });
+});
+
+describe('quick fixes and hints (#89)', () => {
+  const CUSTOMER = 'customer/customer.model.json';
+  const registry = async () => (await workspaceRegistry(join(MODELS, 'customer'), (p) => readFile(p, 'utf8').catch(() => undefined)))!.view;
+  /** The customer example with an attribute renamed but physical not regenerated, so physical drifts. */
+  function drifted(): string {
+    const doc = JSON.parse(exampleText(CUSTOMER)) as ModelDoc;
+    doc.objects[0]!.attributes[1]!.name = 'Renamed Thing';
+    return serialize(doc, modelKind);
+  }
+
+  it('every diagnostic in state has a hint, the code\'s generic fix when core has no specific one', async () => {
+    const reg = await registry();
+    const state = buildState(drifted(), 1, reg);
+    expect(state.diagnostics.length).toBeGreaterThan(0);
+    for (const d of state.diagnostics) expect(d.hint).toBeTruthy();
+    const plain = buildState(exampleText(CUSTOMER), 1).diagnostics.find((d) => d.code === 'REF_CROSS_UNCHECKED');
+    expect(plain?.hint).toBeTruthy();
+  });
+
+  it('a diagnostic\'s fix, posted as one batch, clears it in one edit and one undo step', async () => {
+    const text = drifted();
+    const reg = await registry();
+    const d = buildState(text, 1, reg).diagnostics.find((x) => x.code === 'PHYSICAL_DRIFT');
+    const fix = d!.fixes![0]!;
+    expect(fix).toMatchObject({ ops: [], physicalize: true });
+    const doc = new FakeDoc(text);
+    const posted: StateMessage[] = [];
+    const s = new Session(doc, (m) => posted.push(m as StateMessage), async () => reg);
+    await s.receive({ type: 'ops', baseVersion: 1, ops: fix.ops as never, physicalize: true });
+    expect([doc.edits, doc.saves, doc.undoStack.length]).toEqual([1, 1, 1]);
+    expect(posted.at(-1)!.diagnostics.filter((x) => x.code === 'PHYSICAL_DRIFT')).toEqual([]);
+    doc.undo();
+    expect(doc.text).toBe(text);
+  });
+
+  it('batchEdit: no edit when nothing changes; core errors come back unapplied', async () => {
+    const text = exampleText(CUSTOMER);
+    expect(batchEdit(text, [], await registry(), true)).toEqual({ ok: true, edit: null });
+    const bad = batchEdit(text, [{ op: 'removeObject', id: 'obj_nope' }]);
+    expect(bad.ok).toBe(false);
+  });
+
+  it('settings.diagnostics off silences a warning in state (canvas and Problems)', () => {
+    const doc = JSON.parse(exampleText(CUSTOMER)) as ModelDoc;
+    expect(buildState(serialize(doc, modelKind), 1).diagnostics.some((d) => d.code === 'REF_CROSS_UNCHECKED')).toBe(true);
+    doc.settings.diagnostics = { REF_CROSS_UNCHECKED: 'off' };
+    expect(buildState(serialize(doc, modelKind), 1).diagnostics.some((d) => d.code === 'REF_CROSS_UNCHECKED')).toBe(false);
+    expect(CODES.REF_CROSS_UNCHECKED.severity).toBe('warning');
   });
 });
 

@@ -2,13 +2,13 @@ import { readFileSync } from 'node:fs';
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import { expectGolden } from '../../../tools/golden.js';
-import { load, modelKind, ontologyStubKind, registryKind, serialize, toPointer, type DocumentKind } from '../src/index.js';
+import { load, modelKind, ontologyBaseKind, registryKind, serialize, toPointer, type DocumentKind } from '../src/index.js';
 
 const read = (rel: string): string => readFileSync(new URL(rel, import.meta.url), 'utf8');
 const kinds: [string, DocumentKind<never, never>][] = [
   ['model', modelKind as DocumentKind<never, never>],
   ['registry', registryKind as DocumentKind<never, never>],
-  ['ontology', ontologyStubKind as DocumentKind<never, never>],
+  ['ontology', ontologyBaseKind as DocumentKind<never, never>],
 ];
 
 function mustLoad(text: string, kind: DocumentKind<never, never>): never {
@@ -71,7 +71,7 @@ describe.each(kinds)('%s serializer', (name, kind) => {
 });
 
 describe('serializer format details', () => {
-  const kind = ontologyStubKind as DocumentKind<never, never>;
+  const kind = ontologyBaseKind as DocumentKind<never, never>;
   const s = (v: unknown): string => serialize(v as never, kind);
 
   it('sorts keys by code unit, including integer-like keys', () => {
@@ -81,7 +81,7 @@ describe('serializer format details', () => {
   });
 
   it('puts sections first in descriptor order', () => {
-    expect(s({ terms: [], formatVersion: '1.0', $schema: 'x' })).toBe('{\n  "$schema": "x",\n  "formatVersion": "1.0",\n  "terms": []\n}\n');
+    expect(s({ terms: 1, formatVersion: '1.0', $schema: 'x' })).toBe('{\n  "$schema": "x",\n  "formatVersion": "1.0",\n  "terms": 1\n}\n');
   });
 
   it('normalizes -0, keeps shortest numbers, escapes strings like JSON', () => {
