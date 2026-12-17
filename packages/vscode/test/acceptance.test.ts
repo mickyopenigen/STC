@@ -5,7 +5,7 @@
 //
 // Where each criterion is covered:
 //   AC1 render + layer toggle ...... here; also packages/canvas/test/render.test.tsx and graph.test.ts
-//   AC2 one batch == stc apply ..... here (every UI action); per-action batch shapes in packages/canvas/test/edit*.test.tsx
+//   AC2 one batch == stc apply (+ physicalize, D63) here (every UI action); per-action batch shapes in packages/canvas/test/edit*.test.tsx
 //   AC3 text edit -> canvas, checkout  here (host path, timed incl. the 100 ms debounce); real VS Code: test/integration
 //   AC4 physical is read-only ...... here; also packages/canvas/test/render.test.tsx, edit.test.tsx (no tbl_/col_ op)
 //   AC5 sub-grid drag, no change ... here (a real React Flow drag); also packages/canvas/test/layout.test.ts (moveOps)
