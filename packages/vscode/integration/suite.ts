@@ -4,11 +4,15 @@
 import { strict as assert } from 'node:assert';
 import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
+import { readFile } from 'node:fs/promises';
+import { dirname } from 'node:path';
 import * as vscode from 'vscode';
 import { applyText, modelKind, serialize } from '@stc/core';
 import type { StateMessage } from '@stc/canvas';
 import type { ModelDoc } from '@stc/schema';
 import type { TestApi } from '../src/extension.js';
+import { workspaceRegistry } from '../src/registry.js';
+import { withPhysical } from '../src/session.js';
 
 const CI_SLACK = process.env.CI ? 2 : 1;
 let api: TestApi;
@@ -63,8 +67,10 @@ const tests: [string, () => Promise<void>][] = [
     async () => {
       const before = doc().getText();
       const ops = [{ op: 'addObject', name: 'Branch', layers: ['logical'] }];
-      const expected = applyText('model', before, ops);
-      assert.ok(expected.ok);
+      const applied = applyText('model', before, ops);
+      assert.ok(applied.ok);
+      const registry = await workspaceRegistry(dirname(customer().fsPath), (p) => readFile(p, 'utf8').catch(() => undefined));
+      const expected = { text: withPhysical(applied.text, ops, registry?.view) }; // the editor re-physicalizes (D63)
       const after = await stateAfter(customer(), (s) => names(s).includes('Branch'), () => api.send(customer().toString(), { type: 'ops', baseVersion: opened.version, ops: ops as never }));
       assert.equal(doc().getText(), expected.text);
       assert.equal(readFileSync(customer().fsPath, 'utf8'), expected.text, 'saved to disk (D52)');
