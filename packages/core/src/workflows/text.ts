@@ -4,7 +4,7 @@ import type { DocumentKind, OpContext } from '../doc/kind.js';
 import { serialize } from '../json/serialize.js';
 import { modelKind } from '../model/kind.js';
 import { mergeDocs, type MergeConflict, type MergeOptions } from '../diff/merge.js';
-import { ontologyStubKind } from '../ontology/kind.js';
+import { ontologyBaseKind } from '../ontology/kind.js';
 import { checkPhysical, hasLinkContent, physicalize, unchecked } from '../physicalize/engine.js';
 import { registryKind } from '../registry/kind.js';
 import { createRegistryView, type RegistryView } from '../registry/view.js';
@@ -81,7 +81,7 @@ export function mergeText(
   theirs: string,
   opts: MergeOptions & OpContext = {},
 ): MergeTextResult {
-  const docKind = (kind === 'model' ? modelKind : ontologyStubKind) as DocumentKind<unknown, never>;
+  const docKind = (kind === 'model' ? modelKind : ontologyBaseKind) as DocumentKind<unknown, never>;
   const [b, o, t] = [base, ours, theirs].map((text, i) => (i === 0 && text.trim() === '' ? undefined : load(text, docKind)));
   if (!o?.ok || !t?.ok || (b && !b.ok)) return { ok: false, errors: [b, o, t].flatMap((r) => (r && !r.ok ? r.errors : [])) };
   if (kind === 'ontology') {

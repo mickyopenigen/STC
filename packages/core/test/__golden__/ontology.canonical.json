@@ -1,5 +1,75 @@
 {
   "$schema": "https://schemas.stc.invalid/ontology.schema.v1.json",
   "formatVersion": "1.0",
-  "terms": []
+  "concepts": [
+    {
+      "id": "cpt_loan",
+      "name": "Loan",
+      "object": "obj_loan",
+      "provenance": {
+        "createdAt": "2026-12-17T09:00:00Z",
+        "env": "dev",
+        "source": "generated"
+      },
+      "status": "proposed"
+    }
+  ],
+  "terms": [
+    {
+      "id": "trm_account",
+      "name": "Account",
+      "provenance": {
+        "createdAt": "2026-12-17T09:00:00Z",
+        "env": "dev",
+        "source": "generated"
+      },
+      "refersTo": [
+        "obj_account"
+      ],
+      "status": "validated"
+    },
+    {
+      "id": "trm_loan",
+      "name": "Loan",
+      "provenance": {
+        "createdAt": "2026-12-17T09:00:00Z",
+        "env": "dev",
+        "source": "generated"
+      },
+      "refersTo": [
+        "obj_loan"
+      ],
+      "status": "proposed"
+    }
+  ],
+  "synonyms": [
+    {
+      "id": "syn_credit",
+      "provenance": {
+        "createdAt": "2026-12-17T09:00:00Z",
+        "env": "dev",
+        "source": "agent"
+      },
+      "status": "proposed",
+      "term": "trm_loan",
+      "text": "Credit"
+    }
+  ],
+  "joinPaths": [
+    {
+      "from": "obj_account",
+      "id": "jpt_account_loans",
+      "name": "Account loans",
+      "provenance": {
+        "createdAt": "2026-12-17T09:00:00Z",
+        "env": "dev",
+        "source": "generated"
+      },
+      "status": "proposed",
+      "to": "obj_loan",
+      "via": [
+        "rel_account_loans"
+      ]
+    }
+  ]
 }

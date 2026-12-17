@@ -1,0 +1,20 @@
+{
+  "formatVersion": "1.0",
+  "model": "product",
+  "expectations": [
+    { "check": { "attr": "att_currency", "kind": "inVvl" }, "id": "exp_account_currency_in_vvl", "name": "Account currency in VVL", "severity": "error", "source": "generated" },
+    { "check": { "attr": "att_principal", "kind": "notNull" }, "id": "exp_loan_principal_not_null", "name": "Loan principal not null", "severity": "error", "source": "generated" },
+    { "check": { "attr": "att_opened_on", "kind": "notNull" }, "id": "exp_account_opened_on_not_null", "name": "Account opened on not null", "severity": "error", "source": "generated" }
+  ],
+  "scenarios": [
+    {
+      "coverage": { "minRows": 5 },
+      "id": "scn_large_loan",
+      "kind": "valid",
+      "name": "Large loan",
+      "object": "obj_loan",
+      "predicate": { "op": "ge", "left": { "attr": "att_principal" }, "right": { "value": 1000 } },
+      "source": "human"
+    }
+  ]
+}
