@@ -8,7 +8,7 @@ import {
   load,
   mergeText,
   modelKind,
-  ontologyStubKind,
+  ontologyBaseKind,
   parseJson,
   physicalizeText,
   registryKind,
@@ -167,8 +167,8 @@ export const validate: CommandSpec<ValidateInput, { files: string[] }> = {
 
 // shortcut: the P0 ontology kind is a stub with no rules, so validation is load + canonical check; P2's noosphere kind replaces this.
 function ontologyDiagnostics(text: string): CliDiagnostic[] {
-  const r = load(text, ontologyStubKind);
-  return r.ok ? checkCanonical(text, r.doc, ontologyStubKind) : r.errors;
+  const r = load(text, ontologyBaseKind);
+  return r.ok ? checkCanonical(text, r.doc, ontologyBaseKind) : r.errors;
 }
 
 // ── show ─────────────────────────────────────────────────────────────────────

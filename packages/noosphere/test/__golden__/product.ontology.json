@@ -1,0 +1,309 @@
+{
+  "$schema": "https://schemas.stc.invalid/ontology.schema.v1.json",
+  "formatVersion": "1.0",
+  "concepts": [
+    {
+      "description": "A customer account.",
+      "id": "cpt_account",
+      "name": "Account",
+      "object": "obj_account",
+      "provenance": {
+        "createdAt": "2026-12-17T09:00:00Z",
+        "env": "dev",
+        "source": "generated"
+      },
+      "status": "proposed"
+    },
+    {
+      "description": "A loan drawn against an account.",
+      "id": "cpt_loan",
+      "name": "Loan",
+      "object": "obj_loan",
+      "provenance": {
+        "createdAt": "2026-12-17T09:00:00Z",
+        "env": "dev",
+        "source": "generated"
+      },
+      "status": "proposed"
+    }
+  ],
+  "properties": [
+    {
+      "attribute": "att_account_number",
+      "concept": "cpt_account",
+      "id": "prp_account_account_number",
+      "name": "Account number",
+      "provenance": {
+        "createdAt": "2026-12-17T09:00:00Z",
+        "env": "dev",
+        "source": "generated"
+      },
+      "status": "proposed"
+    },
+    {
+      "attribute": "att_currency",
+      "concept": "cpt_account",
+      "id": "prp_account_currency",
+      "name": "Currency",
+      "provenance": {
+        "createdAt": "2026-12-17T09:00:00Z",
+        "env": "dev",
+        "source": "generated"
+      },
+      "status": "proposed"
+    },
+    {
+      "attribute": "att_opened_on",
+      "concept": "cpt_account",
+      "id": "prp_account_opened_on",
+      "name": "Opened on",
+      "provenance": {
+        "createdAt": "2026-12-17T09:00:00Z",
+        "env": "dev",
+        "source": "generated"
+      },
+      "status": "proposed"
+    },
+    {
+      "attribute": "att_interest_rate",
+      "concept": "cpt_loan",
+      "id": "prp_loan_interest_rate",
+      "name": "Interest rate",
+      "provenance": {
+        "createdAt": "2026-12-17T09:00:00Z",
+        "env": "dev",
+        "source": "generated"
+      },
+      "status": "proposed"
+    },
+    {
+      "attribute": "att_loan_id",
+      "concept": "cpt_loan",
+      "id": "prp_loan_loan_id",
+      "name": "Loan id",
+      "provenance": {
+        "createdAt": "2026-12-17T09:00:00Z",
+        "env": "dev",
+        "source": "generated"
+      },
+      "status": "proposed"
+    },
+    {
+      "attribute": "att_maturity_date",
+      "concept": "cpt_loan",
+      "id": "prp_loan_maturity_date",
+      "name": "Maturity date",
+      "provenance": {
+        "createdAt": "2026-12-17T09:00:00Z",
+        "env": "dev",
+        "source": "generated"
+      },
+      "status": "proposed"
+    },
+    {
+      "attribute": "att_principal",
+      "concept": "cpt_loan",
+      "id": "prp_loan_principal",
+      "name": "Principal",
+      "provenance": {
+        "createdAt": "2026-12-17T09:00:00Z",
+        "env": "dev",
+        "source": "generated"
+      },
+      "status": "proposed"
+    },
+    {
+      "attribute": "att_product_type",
+      "concept": "cpt_loan",
+      "id": "prp_loan_product_type",
+      "name": "Product type",
+      "provenance": {
+        "createdAt": "2026-12-17T09:00:00Z",
+        "env": "dev",
+        "source": "generated"
+      },
+      "status": "proposed"
+    }
+  ],
+  "relations": [
+    {
+      "from": "cpt_account",
+      "id": "nrl_account_loans",
+      "name": "Account loans",
+      "provenance": {
+        "createdAt": "2026-12-17T09:00:00Z",
+        "env": "dev",
+        "source": "generated"
+      },
+      "relationship": "rel_account_loans",
+      "status": "proposed",
+      "to": "cpt_loan"
+    }
+  ],
+  "terms": [
+    {
+      "definition": "A customer account.",
+      "id": "trm_account",
+      "name": "Account",
+      "provenance": {
+        "createdAt": "2026-12-17T09:00:00Z",
+        "env": "dev",
+        "source": "generated"
+      },
+      "refersTo": [
+        "obj_account"
+      ],
+      "status": "proposed"
+    },
+    {
+      "id": "trm_account_number",
+      "name": "Account number",
+      "provenance": {
+        "createdAt": "2026-12-17T09:00:00Z",
+        "env": "dev",
+        "source": "generated"
+      },
+      "refersTo": [
+        "att_account_number"
+      ],
+      "status": "proposed"
+    },
+    {
+      "id": "trm_currency",
+      "name": "Currency",
+      "provenance": {
+        "createdAt": "2026-12-17T09:00:00Z",
+        "env": "dev",
+        "source": "generated"
+      },
+      "refersTo": [
+        "att_currency"
+      ],
+      "status": "proposed"
+    },
+    {
+      "id": "trm_interest_rate",
+      "name": "Interest rate",
+      "provenance": {
+        "createdAt": "2026-12-17T09:00:00Z",
+        "env": "dev",
+        "source": "generated"
+      },
+      "refersTo": [
+        "att_interest_rate"
+      ],
+      "status": "proposed"
+    },
+    {
+      "definition": "A loan drawn against an account.",
+      "id": "trm_loan",
+      "name": "Loan",
+      "provenance": {
+        "createdAt": "2026-12-17T09:00:00Z",
+        "env": "dev",
+        "source": "generated"
+      },
+      "refersTo": [
+        "obj_loan"
+      ],
+      "status": "proposed"
+    },
+    {
+      "id": "trm_loan_id",
+      "name": "Loan id",
+      "provenance": {
+        "createdAt": "2026-12-17T09:00:00Z",
+        "env": "dev",
+        "source": "generated"
+      },
+      "refersTo": [
+        "att_loan_id"
+      ],
+      "status": "proposed"
+    },
+    {
+      "id": "trm_maturity_date",
+      "name": "Maturity date",
+      "provenance": {
+        "createdAt": "2026-12-17T09:00:00Z",
+        "env": "dev",
+        "source": "generated"
+      },
+      "refersTo": [
+        "att_maturity_date"
+      ],
+      "status": "proposed"
+    },
+    {
+      "id": "trm_opened_on",
+      "name": "Opened on",
+      "provenance": {
+        "createdAt": "2026-12-17T09:00:00Z",
+        "env": "dev",
+        "source": "generated"
+      },
+      "refersTo": [
+        "att_opened_on"
+      ],
+      "status": "proposed"
+    },
+    {
+      "id": "trm_principal",
+      "name": "Principal",
+      "provenance": {
+        "createdAt": "2026-12-17T09:00:00Z",
+        "env": "dev",
+        "source": "generated"
+      },
+      "refersTo": [
+        "att_principal"
+      ],
+      "status": "proposed"
+    },
+    {
+      "id": "trm_product_type",
+      "name": "Product type",
+      "provenance": {
+        "createdAt": "2026-12-17T09:00:00Z",
+        "env": "dev",
+        "source": "generated"
+      },
+      "refersTo": [
+        "att_product_type"
+      ],
+      "status": "proposed"
+    }
+  ],
+  "joinPaths": [
+    {
+      "from": "obj_account",
+      "id": "jpt_account_loans",
+      "name": "Account loans",
+      "provenance": {
+        "createdAt": "2026-12-17T09:00:00Z",
+        "env": "dev",
+        "source": "generated"
+      },
+      "status": "proposed",
+      "to": "obj_loan",
+      "via": [
+        "rel_account_loans"
+      ]
+    },
+    {
+      "from": "customer:obj_customer",
+      "id": "jpt_holds",
+      "name": "holds",
+      "provenance": {
+        "createdAt": "2026-12-17T09:00:00Z",
+        "env": "dev",
+        "source": "generated"
+      },
+      "status": "proposed",
+      "to": "product:obj_account",
+      "via": [
+        "lnk_holds"
+      ]
+    }
+  ]
+}

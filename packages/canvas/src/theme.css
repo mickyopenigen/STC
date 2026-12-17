@@ -17,6 +17,8 @@
   --stc-error-border: var(--vscode-inputValidation-errorBorder, #cf222e);
   --stc-warn-bg: var(--vscode-inputValidation-warningBackground, #fff8c5);
   --stc-warn-border: var(--vscode-inputValidation-warningBorder, #9a6700);
+  --stc-error: var(--vscode-editorError-foreground, #cf222e);
+  --stc-warn: var(--vscode-editorWarning-foreground, #9a6700);
   --stc-font: var(--vscode-font-family, system-ui, sans-serif);
   --stc-mono: var(--vscode-editor-font-family, ui-monospace, monospace);
   --stc-key-highlight: var(--vscode-editor-wordHighlightStrongBackground, rgba(212, 167, 44, 0.3));
@@ -158,3 +160,16 @@ body { background: var(--stc-bg); color: var(--stc-fg); font-family: var(--stc-f
 .stc-cluster-current { border-color: var(--stc-accent); }
 .stc-cluster-label { padding: 6px 8px; font-weight: 600; }
 .stc-member { min-width: 0; }
+
+/* Problems: badges on nodes and edges, and the drawer (#89). */
+.stc-problem-badge { display: inline-block; margin-left: 4px; padding: 0 5px; border-radius: 8px; font-size: 11px; font-weight: 600; color: var(--stc-bg); }
+.stc-problem-error { background: var(--stc-error); }
+.stc-problem-warning { background: var(--stc-warn); }
+.stc-problems { margin: 6px 10px; padding: 4px 10px; border: 1px solid var(--stc-border); border-radius: 4px; max-height: 40%; overflow: auto; }
+.stc-problems:has(.stc-problem-error) { border-color: var(--stc-error-border); }
+.stc-problems summary { cursor: pointer; }
+.stc-problems h3 { margin: 6px 0 2px; font-size: 12px; }
+.stc-problems ul { margin: 0; padding-left: 14px; }
+.stc-problems li { margin: 2px 0; }
+.stc-problem-hint { color: var(--stc-muted); }
+.stc-problem-fixes { display: inline-flex; gap: 6px; margin-left: 6px; }

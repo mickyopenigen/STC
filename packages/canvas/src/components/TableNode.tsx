@@ -7,6 +7,8 @@ import { drivenBy, type SourceLocation } from '@stc/core/query';
 import type { ModelDoc, RegistryDoc } from '@stc/schema';
 import type { TableNodeData } from '../view/graph.js';
 import { useCanvasEnv } from './context.js';
+import type { ProblemCounts } from '../view/problems.js';
+import { ProblemBadge } from './Problems.js';
 import { Anchors, KeyIcon, RowHandles } from './ObjectNode.js';
 
 /** Human label for a source location: the element's name and id. */
@@ -83,6 +85,7 @@ export const TableNode = memo(function TableNode({ data, isConnectable }: NodePr
       <Anchors connectable={connectable} />
       <div className="stc-node-header" {...focusable(data.id)}>
         {data.name} <span className="stc-chip">{data.pattern}</span>
+        <ProblemBadge counts={data.problems as ProblemCounts | undefined} />
       </div>
       <ul className="stc-rows">
         {data.columns.map((c) => (

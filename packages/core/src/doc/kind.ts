@@ -1,3 +1,4 @@
+import type { Clock } from '../util/rng.js';
 import type { RegistryView } from '../registry/view.js';
 import type { Diagnostic, Gate } from '../validate/codes.js';
 
@@ -11,10 +12,12 @@ export interface CollectionSpec {
   readonly order: 'byId' | 'preserve';
 }
 
-/** Extended in later phases (P2 adds clock); an object so additions are not breaking. */
+/** Extended in later phases; an object so additions are not breaking. */
 export interface OpContext {
   /** Without it, cross-model refs are REF_CROSS_UNCHECKED warnings; with it they must resolve. */
   registry?: RegistryView;
+  /** Stamps provenance `createdAt` on ontology ops that omit it (P2). */
+  clock?: Clock;
 }
 
 /** O: the op this def handles; All: the family's op union (an inverse may use any op in it). */

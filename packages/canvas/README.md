@@ -10,7 +10,7 @@ The diagram webview for `*.model.json` (P1). It renders host state and emits mes
 | host → canvas | `{ type: 'rejected', baseVersion, diagnostics }` | An op batch was refused. Fresh `state` follows. |
 | host → canvas | `{ type: 'show', view: 'landscape' }` | Switch to the landscape view (`STC: Open Registry Landscape`). View state only. |
 | canvas → host | `{ type: 'ready' }` | The webview is listening. Reply with `state`. |
-| canvas → host | `{ type: 'ops', baseVersion, ops }` | One user action: one batch, one `WorkspaceEdit`, one undo step. Never targets physical elements (D23). |
+| canvas → host | `{ type: 'ops', baseVersion, ops, physicalize? }` | One user action: one batch, one `WorkspaceEdit`, one undo step. Never targets physical elements (D23). `physicalize: true` (a diagnostic fix's flag) regenerates physical even for an empty or layout-only batch. |
 | canvas → host | `{ type: 'goToSource', location }` | Reveal a model or registry location (`SourceLocation` from `@stc/core/query`). |
 
 ## Layers
@@ -48,6 +48,8 @@ Every action posts one `ops` batch at the state's `version`; the host applies it
 | **Valid value lists** panel | `addVvl`, `updateVvl` (name), `addVvlValue`, `updateVvlValue` (label), `deprecateVvlValue`; each VVL lists the attributes using it, with "Go to source" |
 
 Panel text fields commit on blur or Enter and only when the value changed; invalid numbers or JSON show an inline error and post nothing. Expressions, rules and distribution hints are edited as JSON. Op builders live in `src/edit/ops.ts` (layout ops in `src/view/layout.ts`).
+
+**Problems.** Nodes and relationship edges carry error/warning count badges (`--stc-error`, `--stc-warn`). A collapsible Problems drawer (open while there are errors) lists every diagnostic grouped by object, with its hint and quick-fix buttons; a fix posts its `ops` as one batch (with `physicalize` when the fix asks). Clicking a row selects the element, centres it and opens its properties at the attribute when the diagnostic points into one. The drawer replaces the error banner, which remains only when the model cannot be shown (`doc: null`) and for rejected batches. Mapping lives in `src/view/problems.ts`.
 
 - **Diagrams:** the **Diagram** picker switches between the model's named diagrams. Each shows every object of the layer; the diagram stores positions. With no diagram, positions are computed; the first drag or auto-layout asks for a name and creates the diagram (Cancel discards the move). There is no Remove diagram action yet.
 - **Ghost nodes:** a diagram node ref `<modelId>:<objectId>` from another model renders read-only, dotted, with **Open source model** (`goToSource`). They can be moved on this model's diagram.

@@ -2,7 +2,7 @@ import js from '@eslint/js';
 import tseslint from 'typescript-eslint';
 
 // Pure packages (CLAUDE.md golden rule 2): inject clock/RNG, no host globals, no locale-sensitive APIs.
-const PURE_SRC = ['packages/schema/src/**/*.ts', 'packages/core/src/**/*.ts', 'packages/generators/src/**/*.ts'];
+const PURE_SRC = ['packages/schema/src/**/*.ts', 'packages/core/src/**/*.ts', 'packages/noosphere/src/**/*.ts', 'packages/generators/src/**/*.ts'];
 
 const msg = (what) => `${what} is banned in pure packages (determinism/purity, see docs/ARCHITECTURE.md §3).`;
 

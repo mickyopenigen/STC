@@ -9,7 +9,7 @@ import {
   mergeDocs,
   mergeText,
   modelKind,
-  ontologyStubKind,
+  ontologyBaseKind,
   physicalizeText,
   registryKind,
   serialize,
@@ -237,7 +237,7 @@ describe('mergeDocs / mergeText matrix', () => {
   });
 
   it('28. ontology files merge by the same engine', () => {
-    const text = serialize({ $schema: 'https://schemas.stc.invalid/ontology.schema.v1.json', formatVersion: '1.0' }, ontologyStubKind);
+    const text = serialize({ $schema: 'https://schemas.stc.invalid/ontology.schema.v1.json', formatVersion: '1.0' }, ontologyBaseKind);
     expect(mergeText('ontology', text, text, text)).toEqual({ ok: true, text, conflicts: [], stale: [] });
   });
 
@@ -253,7 +253,7 @@ describe('mergeDocs / mergeText matrix', () => {
   });
 
   it('mergeDocs keeps "__proto__" as data', () => {
-    const kind = { ...ontologyStubKind, collections: [] } as typeof ontologyStubKind;
+    const kind = { ...ontologyBaseKind, collections: [] } as typeof ontologyBaseKind;
     const m = mergeDocs(kind, {} as never, JSON.parse('{"__proto__": {"a": 1}}') as never, {} as never);
     expect(Object.getPrototypeOf(m.doc)).toBe(Object.prototype);
     expect(Object.hasOwn(m.doc as object, '__proto__')).toBe(true);
