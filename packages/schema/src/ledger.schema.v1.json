@@ -1,0 +1,49 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.stc.invalid/ledger.schema.v1.json",
+  "title": "Ledger",
+  "description": "Row shape of ledger.parquet, the answer key (Q30): one entry per generated row.",
+  "type": "array",
+  "items": {
+    "$ref": "#/$defs/ledgerRow"
+  },
+  "$defs": {
+    "ledgerRow": {
+      "title": "LedgerRow",
+      "type": "object",
+      "properties": {
+        "object": {
+          "$ref": "model.schema.v1.json#/$defs/qualifiedObjectRef"
+        },
+        "row": {
+          "description": "0-based row index within the object's data file.",
+          "type": "integer",
+          "minimum": 0
+        },
+        "scenarios": {
+          "description": "valid and edge scenarios the row belongs to.",
+          "type": "array",
+          "items": {
+            "$ref": "dq.schema.v1.json#/$defs/qualifiedScenarioRef"
+          },
+          "uniqueItems": true
+        },
+        "violations": {
+          "description": "violation scenarios the row carries.",
+          "type": "array",
+          "items": {
+            "$ref": "dq.schema.v1.json#/$defs/qualifiedScenarioRef"
+          },
+          "uniqueItems": true
+        }
+      },
+      "required": [
+        "object",
+        "row",
+        "scenarios",
+        "violations"
+      ],
+      "additionalProperties": false
+    }
+  }
+}

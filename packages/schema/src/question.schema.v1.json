@@ -1,0 +1,145 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.stc.invalid/question.schema.v1.json",
+  "title": "QuestionSet",
+  "description": "questions.json for stc cogitator answer: baseline (templated) or Forge questions. Expected answers come from the data and ledger, never an LLM (§9).",
+  "type": "object",
+  "properties": {
+    "$schema": {
+      "type": "string",
+      "pattern": "/question\\.schema\\.v1\\.json$"
+    },
+    "formatVersion": {
+      "$ref": "model.schema.v1.json#/$defs/formatVersion"
+    },
+    "questions": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/question"
+      }
+    }
+  },
+  "required": [
+    "formatVersion",
+    "questions"
+  ],
+  "additionalProperties": false,
+  "$defs": {
+    "questionId": {
+      "title": "QuestionId",
+      "type": "string",
+      "pattern": "^qst_[a-z0-9]+(_[a-z0-9]+)*$"
+    },
+    "scenarioSpec": {
+      "title": "ScenarioSpec",
+      "description": "How Forge maps a question to ground truth without writing SQL (Q30).",
+      "type": "object",
+      "properties": {
+        "scenario": {
+          "$ref": "dq.schema.v1.json#/$defs/qualifiedScenarioRef"
+        },
+        "aggregation": {
+          "$ref": "dq.schema.v1.json#/$defs/aggregation"
+        },
+        "measure": {
+          "description": "Omitted for count.",
+          "$ref": "model.schema.v1.json#/$defs/attributeRef"
+        },
+        "filters": {
+          "description": "ANDed with the scenario predicate.",
+          "type": "array",
+          "items": {
+            "$ref": "model.schema.v1.json#/$defs/expr"
+          }
+        }
+      },
+      "required": [
+        "scenario",
+        "aggregation"
+      ],
+      "additionalProperties": false
+    },
+    "answer": {
+      "title": "Answer",
+      "type": "object",
+      "properties": {
+        "columns": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "rows": {
+          "type": "array",
+          "items": {
+            "type": "array",
+            "items": {
+              "description": "Decimals as strings keep exact values.",
+              "type": [
+                "string",
+                "number",
+                "boolean",
+                "null"
+              ]
+            }
+          }
+        }
+      },
+      "required": [
+        "columns",
+        "rows"
+      ],
+      "additionalProperties": false
+    },
+    "question": {
+      "title": "Question",
+      "type": "object",
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/questionId"
+        },
+        "templateId": {
+          "description": "Baseline template that produced it.",
+          "type": "string",
+          "minLength": 1
+        },
+        "params": {
+          "type": "object"
+        },
+        "canonicalQuestion": {
+          "type": "string",
+          "minLength": 1
+        },
+        "referenceQuery": {
+          "description": "SQL over the generated data views and the ledger view.",
+          "type": "string",
+          "minLength": 1
+        },
+        "scenarioSpec": {
+          "$ref": "#/$defs/scenarioSpec"
+        },
+        "expectedAnswer": {
+          "description": "Filled by stc cogitator answer.",
+          "$ref": "#/$defs/answer"
+        }
+      },
+      "required": [
+        "id",
+        "canonicalQuestion"
+      ],
+      "additionalProperties": false,
+      "oneOf": [
+        {
+          "required": [
+            "referenceQuery"
+          ]
+        },
+        {
+          "required": [
+            "scenarioSpec"
+          ]
+        }
+      ]
+    }
+  }
+}

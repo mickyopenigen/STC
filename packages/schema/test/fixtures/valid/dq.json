@@ -1,0 +1,23 @@
+{
+  "$schema": "https://schemas.stc.invalid/dq.schema.v1.json",
+  "formatVersion": "1.0",
+  "model": "product",
+  "expectations": [
+    { "id": "exp_loan_id_not_null", "name": "Loan id not null", "severity": "error", "source": "generated", "check": { "kind": "notNull", "attr": "att_loan_id" } },
+    { "id": "exp_product_type_in_vvl", "name": "Product type in VVL", "severity": "error", "source": "generated", "check": { "kind": "inVvl", "attr": "att_product_type" } },
+    { "id": "exp_interest_rate_range", "name": "Interest rate range", "severity": "error", "source": "human", "owner": "lending-dq", "check": { "kind": "range", "attr": "att_interest_rate", "min": 0, "max": 25 } },
+    { "id": "exp_account_number_format", "name": "Account number format", "severity": "warning", "source": "agent", "description": "Ten digits.", "check": { "kind": "format", "attr": "att_account_number", "pattern": "^[0-9]{10}$" } },
+    { "id": "exp_loan_id_unique", "name": "Loan id unique", "severity": "error", "source": "generated", "check": { "kind": "unique", "attrs": ["att_loan_id"] } },
+    { "id": "exp_mortgage_principal_positive", "name": "Mortgage principal positive", "severity": "error", "source": "human", "applicableWhen": { "op": "eq", "left": { "attr": "att_product_type" }, "right": { "value": "MORTGAGE" } }, "check": { "kind": "rowRule", "object": "obj_loan", "expr": { "op": "gt", "left": { "attr": "att_principal" }, "right": { "value": 0 } } } },
+    { "id": "exp_loan_has_account", "name": "Loan has account", "severity": "error", "source": "generated", "check": { "kind": "referential", "relationship": "rel_account_loans" } },
+    { "id": "exp_loan_row_count", "name": "Loan row count", "severity": "warning", "source": "human", "check": { "kind": "rowCount", "object": "obj_loan", "min": 1 } },
+    { "id": "exp_principal_total", "name": "Principal total positive", "severity": "warning", "source": "agent", "check": { "kind": "aggregate", "object": "obj_loan", "aggregation": "sum", "measure": "att_principal", "groupBy": ["att_product_type"], "cmp": "gt", "value": 0 } },
+    { "id": "exp_account_no_overlap", "name": "Account history has no overlap", "severity": "error", "source": "generated", "check": { "kind": "noOverlap", "object": "obj_account" } },
+    { "id": "exp_account_no_gaps", "name": "Account history has no gaps", "severity": "warning", "source": "generated", "check": { "kind": "noGaps", "object": "obj_account" } }
+  ],
+  "scenarios": [
+    { "id": "scn_matured_loan_with_balance", "name": "Matured loan with balance", "kind": "edge", "object": "obj_loan", "source": "human", "coverage": { "minRows": 5 }, "expectedBehaviour": "Accrual is zero after maturity.", "predicate": { "op": "and", "args": [{ "op": "lt", "left": { "attr": "att_maturity_date" }, "right": { "value": "2026-01-01" } }, { "op": "gt", "left": { "attr": "att_principal" }, "right": { "value": 0 } }] } },
+    { "id": "scn_mortgage", "name": "Mortgage", "kind": "valid", "object": "obj_loan", "source": "generated", "coverage": { "minShare": 0.2 }, "predicate": { "op": "eq", "left": { "attr": "att_product_type" }, "right": { "value": "MORTGAGE" } } },
+    { "id": "scn_mortgage_without_principal", "name": "Mortgage without principal", "kind": "violation", "object": "obj_loan", "source": "agent", "coverage": { "minRows": 1 }, "dependsOn": ["scn_mortgage"], "predicate": { "op": "isNull", "arg": { "attr": "att_principal" } } }
+  ]
+}
