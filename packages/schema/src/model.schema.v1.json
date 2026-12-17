@@ -264,67 +264,13 @@
           "$ref": "#/$defs/fkReferences"
         },
         "surrogateKey": {
-          "title": "SurrogateKeySettings",
-          "type": "object",
-          "properties": {
-            "strategy": {
-              "enum": [
-                "identity",
-                "uuid",
-                "none"
-              ]
-            },
-            "name": {
-              "description": "Physical column name; default derived by the engine.",
-              "type": "string",
-              "minLength": 1
-            }
-          },
-          "required": [
-            "strategy"
-          ],
-          "additionalProperties": false
+          "$ref": "#/$defs/surrogateKeySettings"
         },
         "auditColumns": {
-          "type": "array",
-          "items": {
-            "title": "AuditColumn",
-            "type": "object",
-            "properties": {
-              "name": {
-                "type": "string",
-                "minLength": 1
-              },
-              "logicalType": {
-                "$ref": "#/$defs/logicalType"
-              }
-            },
-            "required": [
-              "name",
-              "logicalType"
-            ],
-            "additionalProperties": false
-          }
+          "$ref": "#/$defs/auditColumns"
         },
         "scd2": {
-          "title": "Scd2Settings",
-          "description": "Physical column names the scd2 pattern adds.",
-          "type": "object",
-          "properties": {
-            "validFrom": {
-              "type": "string",
-              "minLength": 1
-            },
-            "validTo": {
-              "type": "string",
-              "minLength": 1
-            },
-            "isCurrent": {
-              "type": "string",
-              "minLength": 1
-            }
-          },
-          "additionalProperties": false
+          "$ref": "#/$defs/scd2Settings"
         },
         "typeMapping": {
           "title": "TypeMapping",
@@ -1073,6 +1019,15 @@
                 ],
                 "additionalProperties": false
               }
+            },
+            "surrogateKey": {
+              "$ref": "#/$defs/surrogateKeySettings"
+            },
+            "auditColumns": {
+              "$ref": "#/$defs/auditColumns"
+            },
+            "scd2": {
+              "$ref": "#/$defs/scd2Settings"
             }
           },
           "additionalProperties": false
@@ -1125,6 +1080,9 @@
           "description": "Pins the bridge table's physical name (pattern bridge only); the tbl_ ID is unchanged.",
           "type": "string",
           "minLength": 1
+        },
+        "auditColumns": {
+          "$ref": "#/$defs/auditColumns"
         }
       },
       "additionalProperties": false
@@ -1409,6 +1367,69 @@
     "toOptional": {
       "description": "D58: true = an instance of `to` need not relate to any `from` (drawn as a circle on the `from` end); false makes the derived FK columns NOT NULL. Absent = unspecified, not mandatory.",
       "type": "boolean"
+    },
+    "surrogateKeySettings": {
+      "title": "SurrogateKeySettings",
+      "type": "object",
+      "properties": {
+        "strategy": {
+          "enum": [
+            "identity",
+            "uuid",
+            "none"
+          ]
+        },
+        "name": {
+          "description": "Physical column name; default derived by the engine.",
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "required": [
+        "strategy"
+      ],
+      "additionalProperties": false
+    },
+    "auditColumns": {
+      "type": "array",
+      "items": {
+        "title": "AuditColumn",
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1
+          },
+          "logicalType": {
+            "$ref": "#/$defs/logicalType"
+          }
+        },
+        "required": [
+          "name",
+          "logicalType"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "scd2Settings": {
+      "title": "Scd2Settings",
+      "description": "Physical column names the scd2 pattern adds.",
+      "type": "object",
+      "properties": {
+        "validFrom": {
+          "type": "string",
+          "minLength": 1
+        },
+        "validTo": {
+          "type": "string",
+          "minLength": 1
+        },
+        "isCurrent": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "additionalProperties": false
     }
   }
 }

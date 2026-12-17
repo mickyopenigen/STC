@@ -1,4 +1,4 @@
-import type { FkColumnPin, PhysicalColumn, PhysicalObject } from '@stc/schema';
+import type { FkColumnPin, PhysicalColumn, PhysicalObject, RelationshipPhysicalizationParams } from '@stc/schema';
 import { parseRef } from '../../ids/refs.js';
 import type { PatternDef, PhysCtx } from '../engine.js';
 import { tableName } from '../naming.js';
@@ -23,6 +23,9 @@ export interface Connection {
   path: string;
   pins: readonly FkColumnPin[];
   pinsPath: string;
+  /** Overrides of settings (#85); paramsPath is '' for a registry link. */
+  params?: RelationshipPhysicalizationParams;
+  paramsPath: string;
   /** Pinned bridge table name and its path. */
   tableName?: string;
   tableNamePath: string;
@@ -46,7 +49,7 @@ export const bridge: PatternDef = {
         : ctx.name(tableName(input.name, ctx.model.settings.namingStandard), input.namePath, input.source),
       realizes: [input.source],
       generatedBy: { pattern: 'bridge', engineVersion: ctx.engineVersion },
-      columns: auditColumns(id, new Set(), ctx, input.source),
+      columns: auditColumns(id, new Set(), ctx, input.source, input.params, input.paramsPath),
     };
     const out = withForeignKey(withForeignKey(t, input.from, input, ctx, false), input.to, input, ctx, false);
     return [{ ...out, primaryKey: out.columns.filter((c) => c.role === 'foreignKey').map((c) => c.id) }];

@@ -1,0 +1,336 @@
+{
+  "$schema": "https://schemas.stc.invalid/model.schema.v1.json",
+  "formatVersion": "1.3",
+  "model": {
+    "description": "Fictional retail-lending model whose objects and relationships override the physical settings.",
+    "id": "overrides",
+    "name": "Overrides"
+  },
+  "settings": {
+    "auditColumns": [
+      {
+        "logicalType": "timestamp_tz",
+        "name": "load_ts"
+      }
+    ],
+    "surrogateKey": {
+      "strategy": "identity"
+    }
+  },
+  "imports": [],
+  "vvls": [],
+  "objects": [
+    {
+      "attributes": [
+        {
+          "id": "att_address_id",
+          "keyRole": "primary",
+          "logicalType": "uuid",
+          "name": "Address id",
+          "nullable": false
+        }
+      ],
+      "id": "obj_address",
+      "layers": [
+        "logical"
+      ],
+      "name": "Address"
+    },
+    {
+      "attributes": [
+        {
+          "id": "att_country_code",
+          "keyRole": "primary",
+          "length": 2,
+          "logicalType": "string",
+          "name": "Country code",
+          "nullable": false
+        }
+      ],
+      "id": "obj_country",
+      "layers": [
+        "logical"
+      ],
+      "name": "Country",
+      "physicalization": {
+        "params": {
+          "auditColumns": [],
+          "surrogateKey": {
+            "strategy": "none"
+          }
+        },
+        "pattern": "1:1"
+      }
+    },
+    {
+      "attributes": [
+        {
+          "id": "att_customer_number",
+          "keyRole": "primary",
+          "length": 12,
+          "logicalType": "string",
+          "name": "Customer number",
+          "nullable": false
+        }
+      ],
+      "id": "obj_customer",
+      "layers": [
+        "logical"
+      ],
+      "name": "Customer",
+      "physicalization": {
+        "params": {
+          "auditColumns": [
+            {
+              "logicalType": "timestamp_tz",
+              "name": "load_ts"
+            },
+            {
+              "logicalType": "string",
+              "name": "source_system"
+            }
+          ],
+          "scd2": {
+            "isCurrent": "current_flag",
+            "validFrom": "effective_from",
+            "validTo": "effective_to"
+          },
+          "surrogateKey": {
+            "name": "customer_key",
+            "strategy": "uuid"
+          }
+        },
+        "pattern": "scd2"
+      }
+    }
+  ],
+  "relationships": [
+    {
+      "cardinality": "1:N",
+      "from": "obj_country",
+      "id": "rel_country_customer",
+      "name": "Country customer",
+      "to": "obj_customer"
+    },
+    {
+      "cardinality": "M:N",
+      "from": "obj_customer",
+      "id": "rel_customer_address",
+      "name": "Customer address",
+      "physicalization": {
+        "params": {
+          "auditColumns": [],
+          "fkReferences": "businessKey"
+        },
+        "pattern": "bridge"
+      },
+      "to": "obj_address"
+    }
+  ],
+  "physical": [
+    {
+      "columns": [
+        {
+          "id": "col_address__surrogate_key",
+          "name": "address_sk",
+          "nullable": false,
+          "physicalType": "BIGINT",
+          "role": "surrogateKey"
+        },
+        {
+          "id": "col_address__address_id",
+          "name": "address_id",
+          "nullable": false,
+          "physicalType": "STRING",
+          "realizes": "att_address_id"
+        },
+        {
+          "id": "col_address__audit_load_ts",
+          "name": "load_ts",
+          "nullable": false,
+          "physicalType": "TIMESTAMP",
+          "role": "audit"
+        }
+      ],
+      "generatedBy": {
+        "engineVersion": "0.0.0",
+        "pattern": "1:1"
+      },
+      "id": "tbl_address",
+      "name": "address",
+      "primaryKey": [
+        "col_address__surrogate_key"
+      ],
+      "realizes": [
+        "obj_address"
+      ]
+    },
+    {
+      "columns": [
+        {
+          "id": "col_country__country_code",
+          "name": "country_code",
+          "nullable": false,
+          "physicalType": "STRING",
+          "realizes": "att_country_code"
+        }
+      ],
+      "generatedBy": {
+        "engineVersion": "0.0.0",
+        "pattern": "1:1"
+      },
+      "id": "tbl_country",
+      "name": "country",
+      "primaryKey": [
+        "col_country__country_code"
+      ],
+      "realizes": [
+        "obj_country"
+      ]
+    },
+    {
+      "columns": [
+        {
+          "id": "col_customer__surrogate_key",
+          "name": "customer_key",
+          "nullable": false,
+          "physicalType": "STRING",
+          "role": "surrogateKey"
+        },
+        {
+          "id": "col_customer__customer_number",
+          "name": "customer_number",
+          "nullable": false,
+          "physicalType": "STRING",
+          "realizes": "att_customer_number"
+        },
+        {
+          "id": "col_customer__country_code",
+          "name": "country_code",
+          "nullable": true,
+          "physicalType": "STRING",
+          "role": "foreignKey"
+        },
+        {
+          "id": "col_customer__valid_from",
+          "name": "effective_from",
+          "nullable": false,
+          "physicalType": "TIMESTAMP",
+          "role": "validFrom"
+        },
+        {
+          "id": "col_customer__valid_to",
+          "name": "effective_to",
+          "nullable": true,
+          "physicalType": "TIMESTAMP",
+          "role": "validTo"
+        },
+        {
+          "id": "col_customer__is_current",
+          "name": "current_flag",
+          "nullable": false,
+          "physicalType": "BOOLEAN",
+          "role": "isCurrent"
+        },
+        {
+          "id": "col_customer__audit_load_ts",
+          "name": "load_ts",
+          "nullable": false,
+          "physicalType": "TIMESTAMP",
+          "role": "audit"
+        },
+        {
+          "id": "col_customer__audit_source_system",
+          "name": "source_system",
+          "nullable": false,
+          "physicalType": "STRING",
+          "role": "audit"
+        }
+      ],
+      "foreignKeys": [
+        {
+          "columns": [
+            "col_customer__country_code"
+          ],
+          "realizes": "rel_country_customer",
+          "references": {
+            "columns": [
+              "col_country__country_code"
+            ],
+            "table": "tbl_country"
+          }
+        }
+      ],
+      "generatedBy": {
+        "engineVersion": "0.0.0",
+        "pattern": "scd2"
+      },
+      "id": "tbl_customer",
+      "name": "customer",
+      "primaryKey": [
+        "col_customer__surrogate_key"
+      ],
+      "realizes": [
+        "obj_customer"
+      ]
+    },
+    {
+      "columns": [
+        {
+          "id": "col_customer_address__customer_number",
+          "name": "customer_number",
+          "nullable": false,
+          "physicalType": "STRING",
+          "role": "foreignKey"
+        },
+        {
+          "id": "col_customer_address__address_id",
+          "name": "address_id",
+          "nullable": false,
+          "physicalType": "STRING",
+          "role": "foreignKey"
+        }
+      ],
+      "foreignKeys": [
+        {
+          "columns": [
+            "col_customer_address__customer_number"
+          ],
+          "realizes": "rel_customer_address",
+          "references": {
+            "columns": [
+              "col_customer__customer_number"
+            ],
+            "table": "tbl_customer"
+          }
+        },
+        {
+          "columns": [
+            "col_customer_address__address_id"
+          ],
+          "realizes": "rel_customer_address",
+          "references": {
+            "columns": [
+              "col_address__address_id"
+            ],
+            "table": "tbl_address"
+          }
+        }
+      ],
+      "generatedBy": {
+        "engineVersion": "0.0.0",
+        "pattern": "bridge"
+      },
+      "id": "tbl_customer_address",
+      "name": "customer_address",
+      "primaryKey": [
+        "col_customer_address__customer_number",
+        "col_customer_address__address_id"
+      ],
+      "realizes": [
+        "rel_customer_address"
+      ]
+    }
+  ],
+  "diagrams": []
+}
