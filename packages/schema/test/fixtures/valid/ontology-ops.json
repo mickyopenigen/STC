@@ -1,0 +1,13 @@
+[
+  { "op": "addConcept", "name": "Account", "object": "obj_account", "provenance": { "source": "generated", "env": "dev" } },
+  { "op": "addProperty", "name": "Currency", "concept": "cpt_account", "attribute": "att_currency", "provenance": { "source": "generated", "env": "dev" } },
+  { "op": "addRelation", "name": "Account holds loans", "from": "cpt_account", "to": "cpt_loan", "provenance": { "source": "generated", "env": "dev" } },
+  { "op": "addTerm", "name": "Exposure", "refersTo": ["att_principal"], "provenance": { "source": "agent", "env": "dev", "agent": "query-agent", "session": "s-0002" } },
+  { "op": "addSynonym", "term": "trm_exposure", "text": "amount at risk", "provenance": { "source": "agent", "env": "dev" } },
+  { "op": "addMetric", "name": "Loan count", "object": "obj_loan", "aggregation": "count", "provenance": { "source": "human", "env": "dev" } },
+  { "op": "addRule", "name": "Rate at most 25", "object": "obj_loan", "expr": { "op": "le", "left": { "attr": "att_interest_rate" }, "right": { "value": 25 } }, "provenance": { "source": "agent", "env": "dev", "evidence": [{ "question": "Highest interest rate?", "query": "select max(interest_rate) from loan", "resultHash": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff" }] } },
+  { "op": "addJoinPath", "id": "jpt_account_to_loan", "name": "Account to loan", "from": "obj_account", "to": "obj_loan", "via": ["rel_account_loans"], "provenance": { "source": "agent", "env": "dev" } },
+  { "op": "addExample", "question": "How many loans?", "query": "select count(*) from loan", "status": "validated", "provenance": { "source": "agent", "env": "dev", "createdAt": "2026-12-02T10:15:00Z" } },
+  { "op": "setStatus", "id": "rul_mortgage_principal_positive", "status": "validated" },
+  { "op": "removeAssertion", "id": "syn_loan_balance" }
+]

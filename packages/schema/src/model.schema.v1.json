@@ -265,7 +265,7 @@
         },
         "diagnostics": {
           "title": "DiagnosticLevels",
-          "description": "Per diagnostic code: off, warning or error. Honoured for warning-class codes only; structural errors cannot be changed. Additive: model formatVersion 1.3 (D56).",
+          "description": "Per diagnostic code: off, warning or error. Honoured for warning-class codes only; structural errors cannot be changed. Additive: model formatVersion 1.5 (D64).",
           "type": "object",
           "propertyNames": {
             "pattern": "^[A-Z][A-Z0-9_]*$"
@@ -279,67 +279,13 @@
           }
         },
         "surrogateKey": {
-          "title": "SurrogateKeySettings",
-          "type": "object",
-          "properties": {
-            "strategy": {
-              "enum": [
-                "identity",
-                "uuid",
-                "none"
-              ]
-            },
-            "name": {
-              "description": "Physical column name; default derived by the engine.",
-              "type": "string",
-              "minLength": 1
-            }
-          },
-          "required": [
-            "strategy"
-          ],
-          "additionalProperties": false
+          "$ref": "#/$defs/surrogateKeySettings"
         },
         "auditColumns": {
-          "type": "array",
-          "items": {
-            "title": "AuditColumn",
-            "type": "object",
-            "properties": {
-              "name": {
-                "type": "string",
-                "minLength": 1
-              },
-              "logicalType": {
-                "$ref": "#/$defs/logicalType"
-              }
-            },
-            "required": [
-              "name",
-              "logicalType"
-            ],
-            "additionalProperties": false
-          }
+          "$ref": "#/$defs/auditColumns"
         },
         "scd2": {
-          "title": "Scd2Settings",
-          "description": "Physical column names the scd2 pattern adds.",
-          "type": "object",
-          "properties": {
-            "validFrom": {
-              "type": "string",
-              "minLength": 1
-            },
-            "validTo": {
-              "type": "string",
-              "minLength": 1
-            },
-            "isCurrent": {
-              "type": "string",
-              "minLength": 1
-            }
-          },
-          "additionalProperties": false
+          "$ref": "#/$defs/scd2Settings"
         },
         "typeMapping": {
           "title": "TypeMapping",
@@ -730,6 +676,23 @@
         "vvlRef": {
           "$ref": "#/$defs/vvlRef"
         },
+        "fkOf": {
+          "title": "FkOf",
+          "description": "Declares this attribute as an FK column of a local relationship (D43): it must sit on the relationship's to object, and supplies the FK column's name and type in place of the derived one. attr names the from-end key attribute it references; omit it when that end has a single key column (surrogate or key attribute). Additive: model formatVersion 1.3 (D56).",
+          "type": "object",
+          "properties": {
+            "relationship": {
+              "$ref": "#/$defs/relationshipId"
+            },
+            "attr": {
+              "$ref": "#/$defs/attributeId"
+            }
+          },
+          "required": [
+            "relationship"
+          ],
+          "additionalProperties": false
+        },
         "min": {
           "type": [
             "number",
@@ -1088,6 +1051,15 @@
                 ],
                 "additionalProperties": false
               }
+            },
+            "surrogateKey": {
+              "$ref": "#/$defs/surrogateKeySettings"
+            },
+            "auditColumns": {
+              "$ref": "#/$defs/auditColumns"
+            },
+            "scd2": {
+              "$ref": "#/$defs/scd2Settings"
             }
           },
           "additionalProperties": false
@@ -1140,6 +1112,9 @@
           "description": "Pins the bridge table's physical name (pattern bridge only); the tbl_ ID is unchanged.",
           "type": "string",
           "minLength": 1
+        },
+        "auditColumns": {
+          "$ref": "#/$defs/auditColumns"
         }
       },
       "additionalProperties": false
@@ -1157,7 +1132,7 @@
       "type": "object",
       "properties": {
         "pattern": {
-          "description": "bridge for M:N; omitted means FK columns.",
+          "description": "Override only; omitted means bridge for M:N, FK columns otherwise (D62).",
           "const": "bridge"
         },
         "params": {
@@ -1424,6 +1399,69 @@
     "toOptional": {
       "description": "D58: true = an instance of `to` need not relate to any `from` (drawn as a circle on the `from` end); false makes the derived FK columns NOT NULL. Absent = unspecified, not mandatory.",
       "type": "boolean"
+    },
+    "surrogateKeySettings": {
+      "title": "SurrogateKeySettings",
+      "type": "object",
+      "properties": {
+        "strategy": {
+          "enum": [
+            "identity",
+            "uuid",
+            "none"
+          ]
+        },
+        "name": {
+          "description": "Physical column name; default derived by the engine.",
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "required": [
+        "strategy"
+      ],
+      "additionalProperties": false
+    },
+    "auditColumns": {
+      "type": "array",
+      "items": {
+        "title": "AuditColumn",
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1
+          },
+          "logicalType": {
+            "$ref": "#/$defs/logicalType"
+          }
+        },
+        "required": [
+          "name",
+          "logicalType"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "scd2Settings": {
+      "title": "Scd2Settings",
+      "description": "Physical column names the scd2 pattern adds.",
+      "type": "object",
+      "properties": {
+        "validFrom": {
+          "type": "string",
+          "minLength": 1
+        },
+        "validTo": {
+          "type": "string",
+          "minLength": 1
+        },
+        "isCurrent": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "additionalProperties": false
     }
   }
 }

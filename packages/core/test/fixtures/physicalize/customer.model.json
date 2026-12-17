@@ -13,6 +13,9 @@
         "name": "load_ts"
       }
     ],
+    "diagnostics": {
+      "SCD2_FK_BUSINESS_KEY": "off"
+    },
     "namingStandard": {
       "abbreviations": [
         {

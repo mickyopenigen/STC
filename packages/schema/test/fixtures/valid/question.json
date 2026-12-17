@@ -1,0 +1,8 @@
+{
+  "$schema": "https://schemas.stc.invalid/question.schema.v1.json",
+  "formatVersion": "1.0",
+  "questions": [
+    { "id": "qst_loans_by_product_type", "templateId": "count-by-vvl", "params": { "object": "product:obj_loan", "attr": "product:att_product_type" }, "canonicalQuestion": "How many loans are there per product type?", "referenceQuery": "select product_type, count(*) from loan group by 1 order by 1", "expectedAnswer": { "columns": ["product_type", "count"], "rows": [["CAR_LOAN", 12], ["MORTGAGE", 30], ["OVERDRAFT", null]] } },
+    { "id": "qst_matured_principal", "canonicalQuestion": "What principal is still owed on matured loans?", "scenarioSpec": { "scenario": "product:scn_matured_loan_with_balance", "aggregation": "sum", "measure": "product:att_principal", "filters": [{ "op": "eq", "left": { "attr": "product:att_product_type" }, "right": { "value": "MORTGAGE" } }] }, "expectedAnswer": { "columns": ["sum"], "rows": [["152000.00"]] } }
+  ]
+}

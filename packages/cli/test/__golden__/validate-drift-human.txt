@@ -1,0 +1,3 @@
+customer/customer.model.json
+  error PHYSICAL_DRIFT /physical/0/columns/1/name: col_customer__preferred_currency is changed (/name).
+    fix: Run stc physicalize; physical is generated (D23), so hand edits are overwritten.

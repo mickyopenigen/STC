@@ -156,6 +156,9 @@ export async function runCli(
     .option('--out <file>', 'new model file (default <id>.model.json)')
     .option('--id <modelId>', "new model's ID (default the schema)");
   leaf(program, 'schema <name>', 'print a published JSON Schema', c.schema, (name: string) => ({ name }));
+  leaf(program, 'explain [code]', "a diagnostic code's severity, fix and explanation; every code when none is given", c.explain, (code: string | undefined) =>
+    code === undefined ? {} : { code },
+  );
 
   try {
     await program.parseAsync(argv, { from: 'user' });

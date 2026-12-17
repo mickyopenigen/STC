@@ -2,7 +2,7 @@
 // view/layout.ts. These only read the
 // model to name targets; core validates and applies. There are deliberately no builders for physical
 // elements (D23): nothing here takes a tbl_/col_ id or writes the `physical` section.
-import type { Layer, LogicalType, ModelDoc, ModelOp, ModelOpBatch, ObjectPhysicalization, RelationshipPhysicalization } from '@stc/schema';
+import type { DiagramNode, Layer, LogicalType, ModelDoc, ModelOp, ModelOpBatch, ObjectPhysicalization, RelationshipPhysicalization } from '@stc/schema';
 
 export type ElementKind = 'object' | 'attribute' | 'relationship';
 
@@ -43,6 +43,10 @@ export function connect(doc: ModelDoc, from: string, to: string): ModelOpBatch {
 }
 
 export const removeRelationship = (id: string): ModelOpBatch => [{ op: 'removeRelationship', id }];
+
+/** A new diagram seeded with `nodes`; core assigns the `dgm_` id from the name. */
+export const addDiagram = (name: string, nodes: DiagramNode[]): ModelOpBatch => [{ op: 'addDiagram', name, nodes }];
+export const renameDiagram = (id: string, name: string): ModelOpBatch => [{ op: 'updateDiagram', id, set: { name } }];
 
 export const setPhysicalization = (target: string, physicalization: ObjectPhysicalization | RelationshipPhysicalization | null): ModelOpBatch => [
   { op: 'setPhysicalization', target, physicalization },

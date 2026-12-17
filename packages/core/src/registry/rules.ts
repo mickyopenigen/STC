@@ -14,14 +14,15 @@ function checkRegistry(doc: RegistryDoc, ctx: OpContext): Diagnostic[] {
     ...doc.links.map((l, i): [string, string] => [l.id, `/links/${i}/id`]),
   ];
   for (const [id, path] of ids) {
-    if (seen.has(id)) out.push(diag('ID_DUPLICATE', path, id, `ID ${id} is used more than once.`));
+    if (seen.has(id)) out.push(diag('ID_DUPLICATE', path, id, `ID ${id} is used more than once.`, `Give this second ${id} a new, unused ID.`));
     seen.add(id);
   }
 
   const models = new Set(doc.models.map((m) => m.id));
   const missing = (modelId: string, path: string, linkId: string): boolean => {
     if (models.has(modelId)) return false;
-    out.push(diag('REGISTRY_MODEL_MISSING', path, linkId, `Model ${modelId} is not registered.`));
+    const drop = { title: `Remove ${linkId}`, ops: [{ op: 'removeLink', id: linkId }] };
+    out.push(diag('REGISTRY_MODEL_MISSING', path, linkId, `Model ${modelId} is not registered.`, `Register ${modelId} (stc registry add ${modelId} <path>), or fix the model ID.`, [drop]));
     return true;
   };
   doc.links.forEach((l, i) => {
@@ -31,7 +32,7 @@ function checkRegistry(doc: RegistryDoc, ctx: OpContext): Diagnostic[] {
       // The schema makes link endpoints qualified, so modelId is never null here.
       if (missing(modelId ?? '', path, l.id) || !ctx.registry) continue;
       if (!ctx.registry.resolve(l[end], modelId ?? '').ok) {
-        out.push(diag('REGISTRY_LINK_UNRESOLVED', path, l.id, `${l[end]} does not resolve: model ${modelId ?? ''} has no ${id}.`));
+        out.push(diag('REGISTRY_LINK_UNRESOLVED', path, l.id, `${l[end]} does not resolve: model ${modelId ?? ''} has no ${id}.`, `Point ${end} at an object ${modelId ?? ''} has, or remove ${l.id} (removeLink).`, [{ title: `Remove ${l.id}`, ops: [{ op: 'removeLink', id: l.id }] }]));
       }
     }
     if (l.physicalization) missing(l.physicalization.owner, `/links/${i}/physicalization/owner`, l.id);

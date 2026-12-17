@@ -11,7 +11,7 @@ const fixture = (name: string): Doc =>
 /** [why it is invalid, mutation of the valid fixture, instancePath the error must point at] */
 type Invalid = [string, (d: Doc) => void, string];
 
-const suites: Record<string, { validate: Validator<unknown>; invalid: Invalid[] }> = {
+const suites: Record<string, { validate: Validator<unknown>; invalid: Invalid[]; fixture?: () => Doc }> = {
   model: {
     validate: v.validateModel,
     invalid: [
@@ -35,6 +35,7 @@ const suites: Record<string, { validate: Validator<unknown>; invalid: Invalid[] 
       ['scd2 pattern on a relationship', (d) => (d.relationships[0].physicalization.pattern = 'scd2'), '/relationships/0/physicalization/pattern'],
       ['cross-model relationship endpoint', (d) => (d.relationships[0].to = 'product:obj_account'), '/relationships/0/to'],
       ['cross-model supertype', (d) => (d.objects[1].supertype = 'product:obj_account'), '/objects/1/supertype'],
+      ['fkOf naming a registry link (D43)', (d) => (d.objects[1].attributes[0].fkOf = { relationship: 'lnk_holds' }), '/objects/1/attributes/0/fkOf/relationship'],
       ['non-boolean relationship optionality (D58)', (d) => (d.relationships[0].toOptional = 'yes'), '/relationships/0/toOptional'],
       ['VVL value without code', (d) => delete d.vvls[0].values[0].code, '/vvls/0/values/0'],
     ],
@@ -53,8 +54,89 @@ const suites: Record<string, { validate: Validator<unknown>; invalid: Invalid[] 
   ontology: {
     validate: v.validateOntology,
     invalid: [
-      ['non-empty section in the P0 stub', (d) => d.terms.push({ id: 'x' }), '/terms'],
       ['missing formatVersion', (d) => delete d.formatVersion, ''],
+      ['unknown section', (d) => (d.glossary = []), ''],
+      ['term id without trm_ prefix (D59)', (d) => (d.terms[0].id = 'term_outstanding_balance'), '/terms/0/id'],
+      ['status outside the closed set', (d) => (d.rules[0].status = 'approved'), '/rules/0/status'],
+      ['assertion without provenance', (d) => delete d.concepts[0].provenance, '/concepts/0'],
+      ['provenance without createdAt', (d) => delete d.metrics[0].provenance.createdAt, '/metrics/0/provenance'],
+      ['createdAt not UTC', (d) => (d.metrics[0].provenance.createdAt = '2026-12-02T10:15:00+01:00'), '/metrics/0/provenance/createdAt'],
+      ['evidence hash not sha256 hex', (d) => (d.metrics[0].provenance.evidence[0].resultHash = 'abc'), '/metrics/0/provenance/evidence/0/resultHash'],
+      ['SQL string as a rule (D51)', (d) => (d.rules[0].expr = 'principal > 0'), '/rules/0/expr'],
+      ['empty join path', (d) => (d.joinPaths[0].via = []), '/joinPaths/0/via'],
+      ['synonym pointing at a concept', (d) => (d.synonyms[0].term = 'cpt_loan'), '/synonyms/0/term'],
+    ],
+  },
+  'ontology (P0 stub file)': {
+    validate: v.validateOntology,
+    fixture: () => ({ formatVersion: '1.0', terms: [] }),
+    invalid: [['non-array section', (d) => (d.terms = {}), '/terms']],
+  },
+  'ontology-ops': {
+    validate: v.validateOntologyOps,
+    invalid: [
+      ['unknown op', (d) => (d[0].op = 'addGlossary'), '/0'],
+      ['add without provenance', (d) => delete d[3].provenance, '/3'],
+      ['add with an unknown field', (d) => (d[3].colour = 'red'), '/3'],
+      ['setStatus on a model id', (d) => (d[9].id = 'obj_loan'), '/9/id'],
+      ['provenance source outside the closed set', (d) => (d[4].provenance.source = 'llm'), '/4/provenance/source'],
+    ],
+  },
+  dq: {
+    validate: v.validateDq,
+    invalid: [
+      ['missing scenarios section', (d) => delete d.scenarios, ''],
+      ['expectation id without exp_ prefix (D59)', (d) => (d.expectations[0].id = 'loan_id_not_null'), '/expectations/0/id'],
+      ['unknown check kind', (d) => (d.expectations[0].check.kind = 'like'), '/expectations/0/check'],
+      ['range without bounds', (d) => (delete d.expectations[2].check.min, delete d.expectations[2].check.max), '/expectations/2/check'],
+      ['severity info', (d) => (d.expectations[0].severity = 'info'), '/expectations/0/severity'],
+      ['source outside the closed set', (d) => (d.expectations[0].source = 'llm'), '/expectations/0/source'],
+      ['SQL string as applicableWhen (D51)', (d) => (d.expectations[5].applicableWhen = "product_type = 'MORTGAGE'"), '/expectations/5/applicableWhen'],
+      ['referential on an attribute', (d) => (d.expectations[6].check.relationship = 'att_loan_id'), '/expectations/6/check/relationship'],
+      ['aggregate without cmp', (d) => delete d.expectations[8].check.cmp, '/expectations/8/check'],
+      ['scenario id without scn_ prefix (D59)', (d) => (d.scenarios[0].id = 'matured_loan'), '/scenarios/0/id'],
+      ['scenario kind outside valid|edge|violation', (d) => (d.scenarios[0].kind = 'happy'), '/scenarios/0/kind'],
+      ['coverage without a target', (d) => (d.scenarios[0].coverage = {}), '/scenarios/0/coverage'],
+      ['coverage share above 1', (d) => (d.scenarios[1].coverage.minShare = 1.5), '/scenarios/1/coverage/minShare'],
+      ['dependency on an expectation', (d) => (d.scenarios[2].dependsOn = ['exp_loan_id_unique']), '/scenarios/2/dependsOn/0'],
+    ],
+  },
+  'dq-ops': {
+    validate: v.validateDqOps,
+    invalid: [
+      ['unknown op', (d) => (d[0].op = 'updateExpectation'), '/0'],
+      ['addExpectation without check', (d) => delete d[0].check, '/0'],
+      ['addScenario without coverage', (d) => delete d[2].coverage, '/2'],
+      ['remove without id', (d) => delete d[1].id, '/1'],
+    ],
+  },
+  question: {
+    validate: v.validateQuestionSet,
+    invalid: [
+      ['question id without qst_ prefix (D59)', (d) => (d.questions[0].id = 'q1'), '/questions/0/id'],
+      ['neither referenceQuery nor scenarioSpec', (d) => delete d.questions[0].referenceQuery, '/questions/0'],
+      ['both referenceQuery and scenarioSpec', (d) => (d.questions[1].referenceQuery = 'select 1'), '/questions/1'],
+      ['unqualified scenario ref', (d) => (d.questions[1].scenarioSpec.scenario = 'scn_matured_loan_with_balance'), '/questions/1/scenarioSpec/scenario'],
+      ['unknown aggregation', (d) => (d.questions[1].scenarioSpec.aggregation = 'median'), '/questions/1/scenarioSpec/aggregation'],
+      ['answer cell is an object', (d) => (d.questions[0].expectedAnswer.rows[0][1] = {}), '/questions/0/expectedAnswer/rows/0/1'],
+    ],
+  },
+  'cogitator-manifest': {
+    validate: v.validateCogitatorManifest,
+    invalid: [
+      ['missing seed', (d) => delete d.seed, ''],
+      ['model hash not sha256 hex', (d) => (d.models[0].modelHash = 'abc'), '/models/0/modelHash'],
+      ['unknown format', (d) => (d.format = 'json'), '/format'],
+      ['achieved share above 1', (d) => (d.coverage[0].achievedShare = 2), '/coverage/0/achievedShare'],
+    ],
+  },
+  ledger: {
+    validate: v.validateLedger,
+    invalid: [
+      ['unqualified object', (d) => (d[0].object = 'obj_loan'), '/0/object'],
+      ['negative row index', (d) => (d[0].row = -1), '/0/row'],
+      ['missing violations', (d) => delete d[0].violations, '/0'],
+      ['duplicate scenario', (d) => d[0].scenarios.push('product:scn_mortgage'), '/0/scenarios'],
     ],
   },
   'model-ops': {
@@ -86,15 +168,16 @@ const suites: Record<string, { validate: Validator<unknown>; invalid: Invalid[] 
   },
 };
 
-describe.each(Object.entries(suites))('%s schema', (name, { validate, invalid }) => {
+describe.each(Object.entries(suites))('%s schema', (name, { validate, invalid, fixture: own }) => {
+  const load = own ?? (() => fixture(name));
   it('accepts the valid fixture', () => {
-    const ok = validate(fixture(name));
+    const ok = validate(load());
     expect(validate.errors ?? []).toEqual([]);
     expect(ok).toBe(true);
   });
 
   it.each(invalid)('rejects: %s', (_why, mutate, path) => {
-    const doc = fixture(name);
+    const doc = load();
     mutate(doc);
     expect(validate(doc)).toBe(false);
     expect(validate.errors?.map((e) => e.instancePath)).toContain(path);
@@ -118,11 +201,17 @@ describe('command input schemas', () => {
   it.each([
     ['validate', {}, ''],
     ['physicalize', { check: true }, ''],
-    ['schema', { name: 'dq' }, '/name'],
+    ['schema', { name: 'context' }, '/name'],
     ['add', { kind: 'table', file: 'a.model.json' }, ''],
     ['diff', { a: 'x', b: 'y', format: 'markdown' }, '/format'],
     ['registryLink', { from: 'customer:obj_customer', to: 'product:obj_account', relationship: 'holds', cardinality: 'M:N', owner: 'customer' }, ''],
     ['apply', { file: 'a.model.json', ops: 'ops.json', json: true }, ''],
+    ['cogitator', { registry: true, rows: 0, seed: 's', out: 'o' }, '/rows'],
+    ['cogitator', { rows: 10, seed: 's', out: 'o' }, ''],
+    ['dqCheck', {}, ''],
+    ['query', { data: 'o', sql: '' }, '/sql'],
+    ['dqAddExpectation', { file: 'a.dq.json', op: { op: 'addExpectation', name: 'x' } }, '/op'],
+    ['noosphereAddTerm', { file: 'a.ontology.json', op: { op: 'addTerm', name: 'x' } }, '/op'],
   ])('rejects %s %j', (cmd, input, path) => {
     const validate = validatorFor(cmd);
     expect(validate(input)).toBe(false);
@@ -146,5 +235,24 @@ describe('ops schema', () => {
     const ops = fixture('model-ops') as { op: string }[];
     const declared = (v.schemas.ops as Doc).$defs.modelOp.oneOf.length;
     expect(new Set(ops.map((o) => o.op)).size).toBe(declared);
+  });
+});
+
+describe.each([
+  ['dq', 'dqOp', 'dq-ops'],
+  ['ontology', 'ontologyOp', 'ontology-ops'],
+] as const)('%s op schema', (schema, union, fixtureName) => {
+  const defs = (v.schemas[schema] as Doc).$defs;
+  const ops: string[] = defs[union].oneOf.map((o: Doc) => o.$ref.slice('#/$defs/'.length));
+
+  it('every op has a fixture', () => {
+    expect(new Set((fixture(fixtureName) as { op: string }[]).map((o) => o.op)).size).toBe(ops.length);
+  });
+
+  // Each add op wraps an entity's *Fields def; its own keys must be the entity's keys plus `op`.
+  it.each(ops.filter((op) => op.startsWith('add')))('%s matches its entity', (op) => {
+    const entity = Object.values(defs as Record<string, Doc>).find((d) => !d.properties?.op && d.allOf?.[0].$ref === defs[op].allOf[0].$ref);
+    expect(entity, op).toBeDefined();
+    expect(Object.keys(defs[op].properties).filter((k) => k !== 'op')).toEqual(Object.keys(entity.properties));
   });
 });

@@ -1,7 +1,21 @@
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import type { ModelDoc } from '@stc/schema';
 import { describe, expect, it } from 'vitest';
-import { CODES, applyOps, createRegistryView, load, mergeText, modelKind, registryKind, validateText, type Diagnostic, type RegistryView } from '../src/index.js';
+import {
+  CODES,
+  applyOps,
+  applyText,
+  createRegistryView,
+  load,
+  mergeText,
+  modelKind,
+  physicalizeText,
+  registryKind,
+  validateText,
+  type Diagnostic,
+  type Fix,
+  type RegistryView,
+} from '../src/index.js';
 
 // One failing fixture per catalogue code: fixtures/errors/<CODE>/{input.json, expected.json} (+ base.json, theirs.json for merge). A registry-kind input
 // is detected by its $schema; a model input gets a registry when the fixture has registry.json. Registry model
@@ -58,6 +72,67 @@ describe('error-code catalogue', () => {
       JSON.parse(readFileSync(new URL('expected.json', at), 'utf8')),
     );
     for (const d of got) expect(d.severity).toBe(CODES[d.code].severity);
+  });
+});
+
+describe('fix and explain text', () => {
+  it.each(codes)('%s has a one-line fix and a longer explanation', (code) => {
+    const c = CODES[code as keyof typeof CODES];
+    expect(c.fix.trim()).not.toBe('');
+    expect(c.fix).not.toContain('\n');
+    expect(c.explain.length).toBeGreaterThan(c.fix.length);
+  });
+});
+
+describe('machine-applicable fixes', () => {
+  /** Applies a fix the way a shell would: ops through applyText, then physicalize when asked. */
+  function applyFix(kind: 'model' | 'registry', text: string, fix: Fix, registry?: RegistryView): string {
+    const r = applyText(kind, text, fix.ops, { registry });
+    if (!r.ok) throw new Error(`${fix.title}: ${JSON.stringify(r.errors)}`);
+    if (!fix.physicalize) return r.text;
+    const p = physicalizeText(r.text, { registry });
+    if (!p.ok) throw new Error(`${fix.title}: ${JSON.stringify(p.errors)}`);
+    return p.text;
+  }
+
+  // Validate-gate fixtures: every offered fix clears its diagnostic. Apply-gate (ops.json) fixes replace the failing op.
+  const fixed = codes.filter((c) => !['from.json', 'base.json'].some((f) => existsSync(new URL(`${c}/${f}`, dir))));
+  it.each(fixed)('%s: every offered fix clears its diagnostic', (code) => {
+    const at = new URL(`${code}/`, dir);
+    const input = readFileSync(new URL('input.json', at), 'utf8');
+    const opsFile = new URL('ops.json', at);
+    for (const d of diagnose(at)) {
+      for (const fix of d.fixes ?? []) {
+        if (existsSync(opsFile)) {
+          const ops = JSON.parse(readFileSync(opsFile, 'utf8')) as object[];
+          const doc = (load(input, modelKind) as { doc: ModelDoc }).doc;
+          const r = applyOps(doc, [...ops.slice(0, d.opIndex), ...fix.ops, ...ops.slice((d.opIndex ?? ops.length) + 1)] as never[], modelKind);
+          expect(r.ok, JSON.stringify(r)).toBe(true);
+          continue;
+        }
+        const kind = /registry\.schema\.v1\.json/.test(input) ? 'registry' : 'model';
+        const regFile = new URL('registry.json', at);
+        const registry = kind === 'model' && existsSync(regFile) ? viewFrom(readFileSync(regFile, 'utf8'), at) : undefined;
+        const after = validateText(kind, applyFix(kind, input, fix, registry), { gate: 'validate', registry });
+        expect(after.filter((x) => x.code === d.code && x.path === d.path)).toEqual([]);
+      }
+    }
+  });
+
+  it.each(['PHYSICAL_DRIFT', 'REF_DANGLING', 'OP_STILL_REFERENCED', 'PHYS_PARAM_INVALID'])('the %s fixture offers a fix', (code) => {
+    expect(diagnose(new URL(`${code}/`, dir)).some((d) => d.fixes?.length)).toBe(true);
+  });
+
+  it('NAMING_STYLE on a pinned name offers to pin the conforming name', () => {
+    const doc = JSON.parse(readFileSync(new URL('NAMING_VIOLATION/input.json', dir), 'utf8')) as ModelDoc;
+    doc.settings = {};
+    doc.objects[0]!.physicalization = { pattern: '1:1', params: { columns: [{ attr: 'att_order_id', physicalName: 'OrderId' }] } };
+    const text = JSON.stringify(doc);
+    const d = validateText('model', text, { gate: 'validate' }).find((x) => x.code === 'NAMING_STYLE');
+    expect(d?.path).toBe('/objects/0/physicalization/params/columns/0/physicalName');
+    expect(d?.hint).toBe('Pin "orderid" instead.');
+    const after = validateText('model', applyFix('model', text, d!.fixes![0]!), { gate: 'validate' });
+    expect(after.filter((x) => x.severity === 'error')).toEqual([]);
   });
 });
 

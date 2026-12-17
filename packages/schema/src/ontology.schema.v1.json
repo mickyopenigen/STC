@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://schemas.stc.invalid/ontology.schema.v1.json",
   "title": "OntologyDoc",
-  "description": "STUB (P0): accepts an empty Noosphere file. Any section must be an empty array; the full shape lands in P2.",
+  "description": "<model>.ontology.json: the Noosphere for one model (SPEC §7). Sections are optional so P0 stub files stay valid.",
   "type": "object",
   "properties": {
     "$schema": {
@@ -11,13 +11,1043 @@
     },
     "formatVersion": {
       "$ref": "model.schema.v1.json#/$defs/formatVersion"
+    },
+    "concepts": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/concept"
+      }
+    },
+    "properties": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/property"
+      }
+    },
+    "relations": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/relation"
+      }
+    },
+    "terms": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/term"
+      }
+    },
+    "synonyms": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/synonym"
+      }
+    },
+    "metrics": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/metric"
+      }
+    },
+    "rules": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/businessRule"
+      }
+    },
+    "joinPaths": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/joinPath"
+      }
+    },
+    "examples": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/queryExample"
+      }
     }
   },
   "required": [
     "formatVersion"
   ],
-  "additionalProperties": {
-    "type": "array",
-    "maxItems": 0
+  "additionalProperties": false,
+  "$defs": {
+    "conceptId": {
+      "title": "ConceptId",
+      "type": "string",
+      "pattern": "^cpt_[a-z0-9]+(_[a-z0-9]+)*$"
+    },
+    "termId": {
+      "title": "TermId",
+      "type": "string",
+      "pattern": "^trm_[a-z0-9]+(_[a-z0-9]+)*$"
+    },
+    "assertionId": {
+      "title": "AssertionId",
+      "type": "string",
+      "pattern": "^(cpt|prp|nrl|trm|syn|mtr|rul|jpt|exm)_[a-z0-9]+(_[a-z0-9]+)*$"
+    },
+    "entityRef": {
+      "title": "EntityRef",
+      "description": "A model id (optionally <modelId>:-qualified), registry link or Noosphere id.",
+      "type": "string",
+      "pattern": "^(([a-z0-9]+(_[a-z0-9]+)*:)?(obj|att|rel|vvl)_[a-z0-9]+(_[a-z0-9]+)*|lnk_[a-z0-9]+(_[a-z0-9]+)*|(cpt|prp|nrl|trm|syn|mtr|rul|jpt|exm)_[a-z0-9]+(_[a-z0-9]+)*)$"
+    },
+    "status": {
+      "title": "AssertionStatus",
+      "enum": [
+        "proposed",
+        "validated",
+        "contested",
+        "rejected"
+      ]
+    },
+    "evidence": {
+      "title": "Evidence",
+      "type": "object",
+      "properties": {
+        "question": {
+          "type": "string",
+          "minLength": 1
+        },
+        "query": {
+          "type": "string",
+          "minLength": 1
+        },
+        "resultHash": {
+          "description": "sha256 hex of the canonical result.",
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        }
+      },
+      "required": [
+        "question",
+        "query",
+        "resultHash"
+      ],
+      "additionalProperties": false
+    },
+    "opProvenance": {
+      "title": "OpProvenance",
+      "type": "object",
+      "properties": {
+        "source": {
+          "$ref": "dq.schema.v1.json#/$defs/source"
+        },
+        "env": {
+          "description": "Environment, e.g. dev (D20: lower env only).",
+          "type": "string",
+          "minLength": 1
+        },
+        "agent": {
+          "type": "string",
+          "minLength": 1
+        },
+        "session": {
+          "type": "string",
+          "minLength": 1
+        },
+        "createdAt": {
+          "description": "ISO-8601 UTC from the injected clock; stamped on apply when omitted.",
+          "type": "string",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]+)?Z$"
+        },
+        "evidence": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/evidence"
+          }
+        }
+      },
+      "required": [
+        "source",
+        "env"
+      ],
+      "additionalProperties": false
+    },
+    "provenance": {
+      "title": "Provenance",
+      "type": "object",
+      "properties": {
+        "source": {
+          "$ref": "dq.schema.v1.json#/$defs/source"
+        },
+        "env": {
+          "description": "Environment, e.g. dev (D20: lower env only).",
+          "type": "string",
+          "minLength": 1
+        },
+        "agent": {
+          "type": "string",
+          "minLength": 1
+        },
+        "session": {
+          "type": "string",
+          "minLength": 1
+        },
+        "createdAt": {
+          "description": "ISO-8601 UTC from the injected clock; stamped on apply when omitted.",
+          "type": "string",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]+)?Z$"
+        },
+        "evidence": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/evidence"
+          }
+        }
+      },
+      "required": [
+        "source",
+        "env",
+        "createdAt"
+      ],
+      "additionalProperties": false
+    },
+    "conceptFields": {
+      "title": "ConceptFields",
+      "type": "object",
+      "properties": {
+        "name": {
+          "$ref": "model.schema.v1.json#/$defs/name"
+        },
+        "description": {
+          "type": "string"
+        },
+        "object": {
+          "description": "The model object this concept maps to.",
+          "$ref": "model.schema.v1.json#/$defs/objectRef"
+        }
+      },
+      "required": [
+        "name"
+      ]
+    },
+    "concept": {
+      "title": "Concept",
+      "type": "object",
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/conceptId"
+        },
+        "status": {
+          "$ref": "#/$defs/status"
+        },
+        "provenance": {
+          "$ref": "#/$defs/provenance"
+        }
+      },
+      "required": [
+        "id",
+        "status",
+        "provenance"
+      ],
+      "unevaluatedProperties": false,
+      "allOf": [
+        {
+          "$ref": "#/$defs/conceptFields"
+        }
+      ]
+    },
+    "addConceptOp": {
+      "title": "AddConceptOp",
+      "description": "id is optional; assigned from the name slug when omitted.",
+      "type": "object",
+      "properties": {
+        "op": {
+          "const": "addConcept"
+        },
+        "id": {
+          "$ref": "#/$defs/conceptId"
+        },
+        "status": {
+          "description": "Defaults to proposed.",
+          "$ref": "#/$defs/status"
+        },
+        "provenance": {
+          "$ref": "#/$defs/opProvenance"
+        }
+      },
+      "required": [
+        "op",
+        "provenance"
+      ],
+      "unevaluatedProperties": false,
+      "allOf": [
+        {
+          "$ref": "#/$defs/conceptFields"
+        }
+      ]
+    },
+    "propertyFields": {
+      "title": "OntologyPropertyFields",
+      "type": "object",
+      "properties": {
+        "name": {
+          "$ref": "model.schema.v1.json#/$defs/name"
+        },
+        "description": {
+          "type": "string"
+        },
+        "concept": {
+          "$ref": "#/$defs/conceptId"
+        },
+        "attribute": {
+          "$ref": "model.schema.v1.json#/$defs/attributeRef"
+        }
+      },
+      "required": [
+        "name",
+        "concept"
+      ]
+    },
+    "property": {
+      "title": "OntologyProperty",
+      "type": "object",
+      "properties": {
+        "id": {
+          "title": "OntologyPropertyId",
+          "type": "string",
+          "pattern": "^prp_[a-z0-9]+(_[a-z0-9]+)*$"
+        },
+        "status": {
+          "$ref": "#/$defs/status"
+        },
+        "provenance": {
+          "$ref": "#/$defs/provenance"
+        }
+      },
+      "required": [
+        "id",
+        "status",
+        "provenance"
+      ],
+      "unevaluatedProperties": false,
+      "allOf": [
+        {
+          "$ref": "#/$defs/propertyFields"
+        }
+      ]
+    },
+    "addPropertyOp": {
+      "title": "AddPropertyOp",
+      "description": "id is optional; assigned from the name slug when omitted.",
+      "type": "object",
+      "properties": {
+        "op": {
+          "const": "addProperty"
+        },
+        "id": {
+          "title": "OntologyPropertyId",
+          "type": "string",
+          "pattern": "^prp_[a-z0-9]+(_[a-z0-9]+)*$"
+        },
+        "status": {
+          "description": "Defaults to proposed.",
+          "$ref": "#/$defs/status"
+        },
+        "provenance": {
+          "$ref": "#/$defs/opProvenance"
+        }
+      },
+      "required": [
+        "op",
+        "provenance"
+      ],
+      "unevaluatedProperties": false,
+      "allOf": [
+        {
+          "$ref": "#/$defs/propertyFields"
+        }
+      ]
+    },
+    "relationFields": {
+      "title": "RelationFields",
+      "type": "object",
+      "properties": {
+        "name": {
+          "$ref": "model.schema.v1.json#/$defs/name"
+        },
+        "description": {
+          "type": "string"
+        },
+        "from": {
+          "$ref": "#/$defs/conceptId"
+        },
+        "to": {
+          "$ref": "#/$defs/conceptId"
+        },
+        "relationship": {
+          "$ref": "dq.schema.v1.json#/$defs/relationshipRef"
+        }
+      },
+      "required": [
+        "name",
+        "from",
+        "to"
+      ]
+    },
+    "relation": {
+      "title": "Relation",
+      "type": "object",
+      "properties": {
+        "id": {
+          "title": "RelationId",
+          "type": "string",
+          "pattern": "^nrl_[a-z0-9]+(_[a-z0-9]+)*$"
+        },
+        "status": {
+          "$ref": "#/$defs/status"
+        },
+        "provenance": {
+          "$ref": "#/$defs/provenance"
+        }
+      },
+      "required": [
+        "id",
+        "status",
+        "provenance"
+      ],
+      "unevaluatedProperties": false,
+      "allOf": [
+        {
+          "$ref": "#/$defs/relationFields"
+        }
+      ]
+    },
+    "addRelationOp": {
+      "title": "AddRelationOp",
+      "description": "id is optional; assigned from the name slug when omitted.",
+      "type": "object",
+      "properties": {
+        "op": {
+          "const": "addRelation"
+        },
+        "id": {
+          "title": "RelationId",
+          "type": "string",
+          "pattern": "^nrl_[a-z0-9]+(_[a-z0-9]+)*$"
+        },
+        "status": {
+          "description": "Defaults to proposed.",
+          "$ref": "#/$defs/status"
+        },
+        "provenance": {
+          "$ref": "#/$defs/opProvenance"
+        }
+      },
+      "required": [
+        "op",
+        "provenance"
+      ],
+      "unevaluatedProperties": false,
+      "allOf": [
+        {
+          "$ref": "#/$defs/relationFields"
+        }
+      ]
+    },
+    "termFields": {
+      "title": "TermFields",
+      "type": "object",
+      "properties": {
+        "name": {
+          "$ref": "model.schema.v1.json#/$defs/name"
+        },
+        "definition": {
+          "type": "string"
+        },
+        "refersTo": {
+          "description": "Model or Noosphere entities the term names.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/entityRef"
+          },
+          "uniqueItems": true
+        }
+      },
+      "required": [
+        "name"
+      ]
+    },
+    "term": {
+      "title": "Term",
+      "description": "Business term.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/termId"
+        },
+        "status": {
+          "$ref": "#/$defs/status"
+        },
+        "provenance": {
+          "$ref": "#/$defs/provenance"
+        }
+      },
+      "required": [
+        "id",
+        "status",
+        "provenance"
+      ],
+      "unevaluatedProperties": false,
+      "allOf": [
+        {
+          "$ref": "#/$defs/termFields"
+        }
+      ]
+    },
+    "addTermOp": {
+      "title": "AddTermOp",
+      "description": "id is optional; assigned from the name slug when omitted.",
+      "type": "object",
+      "properties": {
+        "op": {
+          "const": "addTerm"
+        },
+        "id": {
+          "$ref": "#/$defs/termId"
+        },
+        "status": {
+          "description": "Defaults to proposed.",
+          "$ref": "#/$defs/status"
+        },
+        "provenance": {
+          "$ref": "#/$defs/opProvenance"
+        }
+      },
+      "required": [
+        "op",
+        "provenance"
+      ],
+      "unevaluatedProperties": false,
+      "allOf": [
+        {
+          "$ref": "#/$defs/termFields"
+        }
+      ]
+    },
+    "synonymFields": {
+      "title": "SynonymFields",
+      "type": "object",
+      "properties": {
+        "term": {
+          "$ref": "#/$defs/termId"
+        },
+        "text": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "required": [
+        "term",
+        "text"
+      ]
+    },
+    "synonym": {
+      "title": "Synonym",
+      "type": "object",
+      "properties": {
+        "id": {
+          "title": "SynonymId",
+          "type": "string",
+          "pattern": "^syn_[a-z0-9]+(_[a-z0-9]+)*$"
+        },
+        "status": {
+          "$ref": "#/$defs/status"
+        },
+        "provenance": {
+          "$ref": "#/$defs/provenance"
+        }
+      },
+      "required": [
+        "id",
+        "status",
+        "provenance"
+      ],
+      "unevaluatedProperties": false,
+      "allOf": [
+        {
+          "$ref": "#/$defs/synonymFields"
+        }
+      ]
+    },
+    "addSynonymOp": {
+      "title": "AddSynonymOp",
+      "description": "id is optional; assigned from the name slug when omitted.",
+      "type": "object",
+      "properties": {
+        "op": {
+          "const": "addSynonym"
+        },
+        "id": {
+          "title": "SynonymId",
+          "type": "string",
+          "pattern": "^syn_[a-z0-9]+(_[a-z0-9]+)*$"
+        },
+        "status": {
+          "description": "Defaults to proposed.",
+          "$ref": "#/$defs/status"
+        },
+        "provenance": {
+          "$ref": "#/$defs/opProvenance"
+        }
+      },
+      "required": [
+        "op",
+        "provenance"
+      ],
+      "unevaluatedProperties": false,
+      "allOf": [
+        {
+          "$ref": "#/$defs/synonymFields"
+        }
+      ]
+    },
+    "metricFields": {
+      "title": "MetricFields",
+      "type": "object",
+      "properties": {
+        "name": {
+          "$ref": "model.schema.v1.json#/$defs/name"
+        },
+        "description": {
+          "type": "string"
+        },
+        "object": {
+          "$ref": "model.schema.v1.json#/$defs/objectRef"
+        },
+        "aggregation": {
+          "$ref": "dq.schema.v1.json#/$defs/aggregation"
+        },
+        "measure": {
+          "description": "Omitted for count.",
+          "$ref": "model.schema.v1.json#/$defs/attributeRef"
+        },
+        "filter": {
+          "$ref": "model.schema.v1.json#/$defs/expr"
+        }
+      },
+      "required": [
+        "name",
+        "object",
+        "aggregation"
+      ]
+    },
+    "metric": {
+      "title": "Metric",
+      "description": "Metric definition.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "title": "MetricId",
+          "type": "string",
+          "pattern": "^mtr_[a-z0-9]+(_[a-z0-9]+)*$"
+        },
+        "status": {
+          "$ref": "#/$defs/status"
+        },
+        "provenance": {
+          "$ref": "#/$defs/provenance"
+        }
+      },
+      "required": [
+        "id",
+        "status",
+        "provenance"
+      ],
+      "unevaluatedProperties": false,
+      "allOf": [
+        {
+          "$ref": "#/$defs/metricFields"
+        }
+      ]
+    },
+    "addMetricOp": {
+      "title": "AddMetricOp",
+      "description": "id is optional; assigned from the name slug when omitted.",
+      "type": "object",
+      "properties": {
+        "op": {
+          "const": "addMetric"
+        },
+        "id": {
+          "title": "MetricId",
+          "type": "string",
+          "pattern": "^mtr_[a-z0-9]+(_[a-z0-9]+)*$"
+        },
+        "status": {
+          "description": "Defaults to proposed.",
+          "$ref": "#/$defs/status"
+        },
+        "provenance": {
+          "$ref": "#/$defs/opProvenance"
+        }
+      },
+      "required": [
+        "op",
+        "provenance"
+      ],
+      "unevaluatedProperties": false,
+      "allOf": [
+        {
+          "$ref": "#/$defs/metricFields"
+        }
+      ]
+    },
+    "businessRuleFields": {
+      "title": "BusinessRuleFields",
+      "type": "object",
+      "properties": {
+        "name": {
+          "$ref": "model.schema.v1.json#/$defs/name"
+        },
+        "description": {
+          "type": "string"
+        },
+        "object": {
+          "$ref": "model.schema.v1.json#/$defs/objectRef"
+        },
+        "expr": {
+          "$ref": "model.schema.v1.json#/$defs/expr"
+        }
+      },
+      "required": [
+        "name",
+        "object",
+        "expr"
+      ]
+    },
+    "businessRule": {
+      "title": "BusinessRule",
+      "description": "Business rule; validate checks it against the oracle data.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "title": "BusinessRuleId",
+          "type": "string",
+          "pattern": "^rul_[a-z0-9]+(_[a-z0-9]+)*$"
+        },
+        "status": {
+          "$ref": "#/$defs/status"
+        },
+        "provenance": {
+          "$ref": "#/$defs/provenance"
+        }
+      },
+      "required": [
+        "id",
+        "status",
+        "provenance"
+      ],
+      "unevaluatedProperties": false,
+      "allOf": [
+        {
+          "$ref": "#/$defs/businessRuleFields"
+        }
+      ]
+    },
+    "addRuleOp": {
+      "title": "AddRuleOp",
+      "description": "id is optional; assigned from the name slug when omitted.",
+      "type": "object",
+      "properties": {
+        "op": {
+          "const": "addRule"
+        },
+        "id": {
+          "title": "BusinessRuleId",
+          "type": "string",
+          "pattern": "^rul_[a-z0-9]+(_[a-z0-9]+)*$"
+        },
+        "status": {
+          "description": "Defaults to proposed.",
+          "$ref": "#/$defs/status"
+        },
+        "provenance": {
+          "$ref": "#/$defs/opProvenance"
+        }
+      },
+      "required": [
+        "op",
+        "provenance"
+      ],
+      "unevaluatedProperties": false,
+      "allOf": [
+        {
+          "$ref": "#/$defs/businessRuleFields"
+        }
+      ]
+    },
+    "joinPathFields": {
+      "title": "JoinPathFields",
+      "type": "object",
+      "properties": {
+        "name": {
+          "$ref": "model.schema.v1.json#/$defs/name"
+        },
+        "description": {
+          "type": "string"
+        },
+        "from": {
+          "$ref": "model.schema.v1.json#/$defs/objectRef"
+        },
+        "to": {
+          "$ref": "model.schema.v1.json#/$defs/objectRef"
+        },
+        "via": {
+          "description": "Relationships or registry links walked in order; may cross models.",
+          "type": "array",
+          "items": {
+            "$ref": "dq.schema.v1.json#/$defs/relationshipRef"
+          },
+          "minItems": 1
+        }
+      },
+      "required": [
+        "name",
+        "from",
+        "to",
+        "via"
+      ]
+    },
+    "joinPath": {
+      "title": "JoinPath",
+      "type": "object",
+      "properties": {
+        "id": {
+          "title": "JoinPathId",
+          "type": "string",
+          "pattern": "^jpt_[a-z0-9]+(_[a-z0-9]+)*$"
+        },
+        "status": {
+          "$ref": "#/$defs/status"
+        },
+        "provenance": {
+          "$ref": "#/$defs/provenance"
+        }
+      },
+      "required": [
+        "id",
+        "status",
+        "provenance"
+      ],
+      "unevaluatedProperties": false,
+      "allOf": [
+        {
+          "$ref": "#/$defs/joinPathFields"
+        }
+      ]
+    },
+    "addJoinPathOp": {
+      "title": "AddJoinPathOp",
+      "description": "id is optional; assigned from the name slug when omitted.",
+      "type": "object",
+      "properties": {
+        "op": {
+          "const": "addJoinPath"
+        },
+        "id": {
+          "title": "JoinPathId",
+          "type": "string",
+          "pattern": "^jpt_[a-z0-9]+(_[a-z0-9]+)*$"
+        },
+        "status": {
+          "description": "Defaults to proposed.",
+          "$ref": "#/$defs/status"
+        },
+        "provenance": {
+          "$ref": "#/$defs/opProvenance"
+        }
+      },
+      "required": [
+        "op",
+        "provenance"
+      ],
+      "unevaluatedProperties": false,
+      "allOf": [
+        {
+          "$ref": "#/$defs/joinPathFields"
+        }
+      ]
+    },
+    "queryExampleFields": {
+      "title": "QueryExampleFields",
+      "type": "object",
+      "properties": {
+        "question": {
+          "type": "string",
+          "minLength": 1
+        },
+        "query": {
+          "description": "SQL over the generated data views.",
+          "type": "string",
+          "minLength": 1
+        },
+        "uses": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/entityRef"
+          },
+          "uniqueItems": true
+        }
+      },
+      "required": [
+        "question",
+        "query"
+      ]
+    },
+    "queryExample": {
+      "title": "QueryExample",
+      "description": "Example question → query pair.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "title": "QueryExampleId",
+          "type": "string",
+          "pattern": "^exm_[a-z0-9]+(_[a-z0-9]+)*$"
+        },
+        "status": {
+          "$ref": "#/$defs/status"
+        },
+        "provenance": {
+          "$ref": "#/$defs/provenance"
+        }
+      },
+      "required": [
+        "id",
+        "status",
+        "provenance"
+      ],
+      "unevaluatedProperties": false,
+      "allOf": [
+        {
+          "$ref": "#/$defs/queryExampleFields"
+        }
+      ]
+    },
+    "addExampleOp": {
+      "title": "AddExampleOp",
+      "description": "id is optional; assigned from the name slug when omitted.",
+      "type": "object",
+      "properties": {
+        "op": {
+          "const": "addExample"
+        },
+        "id": {
+          "title": "QueryExampleId",
+          "type": "string",
+          "pattern": "^exm_[a-z0-9]+(_[a-z0-9]+)*$"
+        },
+        "status": {
+          "description": "Defaults to proposed.",
+          "$ref": "#/$defs/status"
+        },
+        "provenance": {
+          "$ref": "#/$defs/opProvenance"
+        }
+      },
+      "required": [
+        "op",
+        "provenance"
+      ],
+      "unevaluatedProperties": false,
+      "allOf": [
+        {
+          "$ref": "#/$defs/queryExampleFields"
+        }
+      ]
+    },
+    "setStatusOp": {
+      "title": "SetStatusOp",
+      "type": "object",
+      "properties": {
+        "op": {
+          "const": "setStatus"
+        },
+        "id": {
+          "$ref": "#/$defs/assertionId"
+        },
+        "status": {
+          "$ref": "#/$defs/status"
+        }
+      },
+      "required": [
+        "op",
+        "id",
+        "status"
+      ],
+      "additionalProperties": false
+    },
+    "removeAssertionOp": {
+      "title": "RemoveAssertionOp",
+      "description": "Inverse of the add ops.",
+      "type": "object",
+      "properties": {
+        "op": {
+          "const": "removeAssertion"
+        },
+        "id": {
+          "$ref": "#/$defs/assertionId"
+        }
+      },
+      "required": [
+        "op",
+        "id"
+      ],
+      "additionalProperties": false
+    },
+    "ontologyOp": {
+      "title": "OntologyOp",
+      "type": "object",
+      "discriminator": {
+        "propertyName": "op"
+      },
+      "required": [
+        "op"
+      ],
+      "oneOf": [
+        {
+          "$ref": "#/$defs/addConceptOp"
+        },
+        {
+          "$ref": "#/$defs/addPropertyOp"
+        },
+        {
+          "$ref": "#/$defs/addRelationOp"
+        },
+        {
+          "$ref": "#/$defs/addTermOp"
+        },
+        {
+          "$ref": "#/$defs/addSynonymOp"
+        },
+        {
+          "$ref": "#/$defs/addMetricOp"
+        },
+        {
+          "$ref": "#/$defs/addRuleOp"
+        },
+        {
+          "$ref": "#/$defs/addJoinPathOp"
+        },
+        {
+          "$ref": "#/$defs/addExampleOp"
+        },
+        {
+          "$ref": "#/$defs/setStatusOp"
+        },
+        {
+          "$ref": "#/$defs/removeAssertionOp"
+        }
+      ]
+    },
+    "ontologyOpBatch": {
+      "title": "OntologyOpBatch",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/ontologyOp"
+      }
+    }
   }
 }

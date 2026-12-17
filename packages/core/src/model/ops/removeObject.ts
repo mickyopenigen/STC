@@ -8,7 +8,7 @@ export const removeObject: ModelOpDef<'removeObject'> = {
     const oi = objectIndex(doc, op.id);
     if (oi < 0) return notFound('/objects', op.id, 'object');
     const ids = new Set([op.id, ...doc.objects[oi]!.attributes.map((a) => a.id)]);
-    return stillReferenced(doc, op.id, refersTo(doc, ids), `/objects/${oi}`);
+    return stillReferenced(doc, op.id, refersTo(doc, ids), `/objects/${oi}`, op);
   },
   apply: (doc, op) => ({ ...doc, objects: doc.objects.filter((o) => o.id !== op.id) }),
   inverse(doc, op) {

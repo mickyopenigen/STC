@@ -1,5 +1,6 @@
 import type { ModelObject, PhysicalColumn, PhysicalObject } from '@stc/schema';
 import type { PatternDef, PatternInput, PhysCtx } from '../engine.js';
+import { physicalizationFix } from '../fix.js';
 import { physicalName } from '../naming.js';
 import { withForeignKey, type End } from './bridge.js';
 import { attributeColumns, columnId, objectTable } from './one-to-one.js';
@@ -13,12 +14,13 @@ function subtypes(input: ObjectInput, ctx: PhysCtx, rollup: boolean): ObjectInpu
     .map((object, i): ObjectInput => ({ kind: 'object', object, path: `/objects/${i}` }))
     .filter((s) => s.object.supertype === o.id && s.object.layers.includes('logical'))
     .sort((a, b) => (a.object.id < b.object.id ? -1 : 1));
-  if (!subs.length) ctx.invalid(`${path}/physicalization/pattern`, o.id, `${o.id} uses ${o.physicalization?.pattern}, but no logical object has it as supertype.`);
+  if (!subs.length) ctx.invalid(`${path}/physicalization/pattern`, o.id, `${o.id} uses ${o.physicalization?.pattern}, but no logical object has it as supertype.`, `Set supertype ${o.id} on its subtypes, or give ${o.id} pattern 1:1.`);
   for (const { object: s, path: sp } of subs) {
     const p = s.physicalization;
-    if (p && p.pattern !== '1:1') ctx.invalid(`${sp}/physicalization/pattern`, s.id, `${s.id} is physicalized by its supertype's ${o.physicalization?.pattern}; its own pattern can only be 1:1.`);
-    if (rollup && (p?.params?.partitionBy || p?.params?.clusterBy || p?.params?.tableProperties)) {
-      ctx.ignored(`${sp}/physicalization/params`, s.id, `${s.id} is rolled up into ${o.id}'s table, so only params.columns apply to it.`);
+    if (p && p.pattern !== '1:1') ctx.invalid(`${sp}/physicalization/pattern`, s.id, `${s.id} is physicalized by its supertype's ${o.physicalization?.pattern}; its own pattern can only be 1:1.`, `Set the pattern of ${s.id} to 1:1.`, physicalizationFix(ctx.model, `${sp}/physicalization/pattern`, `Set the pattern of ${s.id} to 1:1`, '1:1'));
+    const q = p?.params;
+    if (rollup && (q?.partitionBy || q?.clusterBy || q?.tableProperties || q?.surrogateKey || q?.auditColumns || q?.scd2)) {
+      ctx.ignored(`${sp}/physicalization/params`, s.id, `${s.id} is rolled up into ${o.id}'s table, so only params.columns apply to it.`, `Remove every param except columns from ${s.id}.`);
     }
   }
   return subs;
@@ -67,7 +69,7 @@ export const subtypeSplit: PatternDef = {
     const subs = subtypes(input, ctx, false);
     const sup = objectTable(o, path, ctx, 'subtype.split');
     const keys = (sup.primaryKey ?? []).flatMap((id) => sup.columns.filter((c) => c.id === id));
-    if (!keys.length) ctx.invalid(path, o.id, `${o.id} uses subtype.split, which needs a primary, business or surrogate key to share with its subtypes.`);
+    if (!keys.length) ctx.invalid(path, o.id, `${o.id} uses subtype.split, which needs a primary, business or surrogate key to share with its subtypes.`, `Give ${o.id} a primary or business key, or set settings.surrogateKey.strategy.`);
     const end: End = {
       end: 'to',
       modelId: ctx.model.model.id,
@@ -77,7 +79,7 @@ export const subtypeSplit: PatternDef = {
     };
     const tables = subs.map(({ object: s, path: sp }): PhysicalObject => {
       const t = objectTable(s, sp, ctx, 'subtype.split', true);
-      const c = { source: s.id, name: s.name, namePath: `${sp}/name`, path: sp, pins: [], pinsPath: '', tableNamePath: '' };
+      const c = { source: s.id, name: s.name, namePath: `${sp}/name`, path: sp, pins: [], pinsPath: '', tableNamePath: '', paramsPath: '' };
       const out = withForeignKey(t, end, c, ctx, false);
       // Key columns first; they carry the supertype key attribute they mirror so relationships can reference them.
       const fk = out.columns.filter((x) => x.role === 'foreignKey').map((x, i) => ({ ...x, ...(end.keys[i]?.attr && { realizes: end.keys[i].attr }) }));
