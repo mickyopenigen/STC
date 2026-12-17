@@ -153,7 +153,7 @@ function Fields({ defs, values, onCommit }: { defs: FieldDef[]; values: object; 
   );
 }
 
-/** Pattern plus params (JSON). Objects need a pattern; a relationship with neither uses FK columns. */
+/** Pattern plus params (JSON). Objects need a pattern; a relationship with neither uses the default (D61). */
 function PhysicalizationEditor({
   target,
   value,
@@ -176,7 +176,7 @@ function PhysicalizationEditor({
   return (
     <section className="stc-panel-section" aria-label="Physicalization">
       <h3>Physicalization</h3>
-      <Field def={{ key: 'pattern', label: 'Pattern', kind: opts(patterns), unsetLabel: patternRequired ? '(none)' : 'FK columns' }} value={pattern} onCommit={(p) => set(p, value?.params)} />
+      <Field def={{ key: 'pattern', label: 'Pattern', kind: opts(patterns), unsetLabel: patternRequired ? '(none)' : 'default (bridge for M:N, FK otherwise)' }} value={pattern} onCommit={(p) => set(p, value?.params)} />
       {(pattern !== undefined || !patternRequired) && (
         <Field def={{ key: 'params', label: 'Parameters (JSON)', kind: 'json' }} value={value?.params} onCommit={(params) => set(pattern, params)} />
       )}

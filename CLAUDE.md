@@ -1,6 +1,8 @@
 # CLAUDE.md — STC repository conventions
 
 > **Thesis:** the model isn't a diagram; it's the source code for the data platform, and everything else is compiled from it. When in doubt, design features as compile targets of the model.
+>
+> **Compiler rule (D61):** error only where STC cannot generate a correct, deterministic physical layer; everything else is an overridable default, and modelling opinions are at most switch-off-able warnings. Check every new rule or validator code against it.
 
 You are building **STC (Schema Template Construct)**. `docs/SPEC.md` is the source of truth; `briefs/` holds the phase you are working on. Read both before writing code.
 
