@@ -27,8 +27,28 @@ export function Anchors({ connectable = false }: { connectable?: boolean }) {
   );
 }
 
+/** Per-row connect handles, shown on hover: drag from any row (it becomes the FK), drop onto a key row. */
+export function RowHandles({ id, isKey }: { id: string; isKey: boolean }) {
+  return (
+    <>
+      {isKey && <Handle type="target" position={Position.Left} id={id} isConnectable className="stc-handle stc-row-handle" />}
+      <Handle type="source" position={Position.Right} id={id} isConnectable className="stc-handle stc-row-handle" />
+    </>
+  );
+}
+
 /** Attribute rows. With `onSelect` each row is a button that selects that attribute (local objects only). */
-export function AttrList({ rows, selectedId, onSelect }: { rows: readonly AttrRow[]; selectedId?: string; onSelect?(id: string): void }) {
+export function AttrList({
+  rows,
+  selectedId,
+  onSelect,
+  connectable = false,
+}: {
+  rows: readonly AttrRow[];
+  selectedId?: string;
+  onSelect?(id: string): void;
+  connectable?: boolean;
+}) {
   return (
     <ul className="stc-rows">
       {rows.map((a) => {
@@ -64,6 +84,7 @@ export function AttrList({ rows, selectedId, onSelect }: { rows: readonly AttrRo
             >
               {cells}
             </button>
+            {connectable && <RowHandles id={a.id} isKey={!!(a.key || a.businessKey)} />}
           </li>
         ) : (
           <li key={a.id} className={cls} title={a.id}>
@@ -90,7 +111,12 @@ export const ObjectNode = memo(function ObjectNode({ data, isConnectable }: Node
         </button>
       </div>
       {data.attributes && (
-        <AttrList rows={data.attributes} {...(data.selectedAttr ? { selectedId: data.selectedAttr } : {})} onSelect={(id) => select({ kind: 'attribute', id })} />
+        <AttrList
+          rows={data.attributes}
+          {...(data.selectedAttr ? { selectedId: data.selectedAttr } : {})}
+          onSelect={(id) => select({ kind: 'attribute', id })}
+          connectable={isConnectable}
+        />
       )}
     </div>
   );

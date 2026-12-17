@@ -1,4 +1,5 @@
-// Physical tables are generated (D23): this node has no edit affordances and no op constructors.
+// Physical tables are generated (D23): this node has no edit affordances and no op constructors; its connect
+// handles resolve to logical objects and attributes (view/graph.ts connectEnd).
 // It only explains what drives each element and offers "Go to source".
 import { memo, useMemo, useState } from 'react';
 import type { Node, NodeProps } from '@xyflow/react';
@@ -8,7 +9,7 @@ import type { TableNodeData } from '../view/graph.js';
 import { useCanvasEnv } from './context.js';
 import type { ProblemCounts } from '../view/problems.js';
 import { ProblemBadge } from './Problems.js';
-import { Anchors, KeyIcon } from './ObjectNode.js';
+import { Anchors, KeyIcon, RowHandles } from './ObjectNode.js';
 
 /** Human label for a source location: the element's name and id. */
 export function sourceLabel(doc: ModelDoc, registry: RegistryDoc | undefined, loc: SourceLocation): string {
@@ -63,7 +64,7 @@ function DrivenByPanel({ elementId }: { elementId: string }) {
   );
 }
 
-export const TableNode = memo(function TableNode({ data }: NodeProps<Node<TableNodeData>>) {
+export const TableNode = memo(function TableNode({ data, isConnectable }: NodeProps<Node<TableNodeData>>) {
   // Which element's "driven by" panel is open: the table or one column. View state only.
   const [active, setActive] = useState<string | null>(null);
   const focusable = (id: string) => ({
@@ -71,9 +72,17 @@ export const TableNode = memo(function TableNode({ data }: NodeProps<Node<TableN
     onMouseEnter: () => setActive(id),
     onFocus: () => setActive(id),
   });
+  // Connect gestures here compile to logical ops on the realized objects (D23); bridge and link tables have none.
+  const connectable = isConnectable && data.object !== undefined;
   return (
-    <div className="stc-node stc-node-physical" role="group" aria-label={`Table ${data.name} (read-only)`} onMouseLeave={() => setActive(null)}>
-      <Anchors />
+    <div
+      className="stc-node stc-node-physical"
+      role="group"
+      aria-label={`Table ${data.name} (read-only)`}
+      title={data.object ? undefined : 'Not a drop target: this table is generated for a relationship or registry link. Connect the tables of its objects instead.'}
+      onMouseLeave={() => setActive(null)}
+    >
+      <Anchors connectable={connectable} />
       <div className="stc-node-header" {...focusable(data.id)}>
         {data.name} <span className="stc-chip">{data.pattern}</span>
         <ProblemBadge counts={data.problems as ProblemCounts | undefined} />
@@ -87,6 +96,7 @@ export const TableNode = memo(function TableNode({ data }: NodeProps<Node<TableN
               {!c.nullable && <span aria-label="not null"> *</span>}
             </span>
             <span className="stc-row-type">{c.type}</span>
+            {connectable && <RowHandles id={c.id} isKey={c.pk} />}
           </li>
         ))}
       </ul>

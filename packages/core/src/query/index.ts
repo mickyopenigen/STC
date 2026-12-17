@@ -5,6 +5,9 @@ import { parseRef, qualifyRef } from '../ids/refs.js';
 import type { RegistryView } from '../registry/view.js';
 import { toPointer } from '../validate/codes.js';
 
+/** The id core assigns from a name: lets one op batch add an element and refer to it (e.g. addRelationship + fkOf). */
+export { uniqueId } from '../ids/slug.js';
+
 /** A place in a model or the registry to jump to ("Go to source"). `path` is a JSON pointer into that file. */
 export type SourceLocation = { file: 'model'; modelId: string; id: string; path: string } | { file: 'registry'; id: string; path: string };
 

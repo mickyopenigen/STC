@@ -1,10 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
-import { Background, Controls, ReactFlow, type ColorMode, type Edge, type Node, type NodeChange, type ReactFlowInstance } from '@xyflow/react';
+import { Background, Controls, ReactFlow, useConnection, useOptionsStore, type ColorMode, type Edge, type Node, type NodeChange, type ReactFlowInstance } from '@xyflow/react';
 import type { Diagnostic } from '@stc/core';
 import type { DiagramNode, ModelOp } from '@stc/schema';
 import { addDiagram, addObject, connect, removeAttribute, removeObject, renameDiagram } from '../edit/ops.js';
 import type { HostPort, StateMessage } from '../protocol.js';
-import { buildGraph, GRID, neighbourhood, pickDiagram, VIEW_LAYERS, type ViewLayer } from '../view/graph.js';
+import { buildGraph, connectEnd, GRID, neighbourhood, pickDiagram, VIEW_LAYERS, type ViewLayer } from '../view/graph.js';
 import { problemCounts, type ProblemCounts, type ProblemTarget } from '../view/problems.js';
 import { autoLayoutNodes, movedNodes, shownNodes } from '../view/layout.js';
 import { CanvasEnvContext, SelectContext, type CanvasEnv, type Selection } from './context.js';
@@ -50,6 +50,23 @@ export function DiagnosticsBanner({ title, diagnostics }: { title: string; diagn
       </ul>
     </div>
   );
+}
+
+/** Escape cancels a connect drag in progress: the line goes away and the drop posts nothing. */
+export function CancelConnectOnEscape({ onCancel }: { onCancel(): void }) {
+  const cancelConnection = useOptionsStore((s) => s.cancelConnection);
+  const inProgress = useConnection((c) => c.inProgress);
+  useEffect(() => {
+    if (!inProgress) return;
+    const onKey = (e: globalThis.KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      onCancel();
+      cancelConnection();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [inProgress, onCancel, cancelConnection]);
+  return null;
 }
 
 /** Follows VS Code's body theme class (vscode-light / -dark / -high-contrast[-light]); undefined (system) outside VS Code. */
@@ -128,9 +145,10 @@ const SHORTCUTS =
 /**
  * Renders host state for one layer and turns user actions into op batches for the host. Holds no model
  * state and applies nothing (ARCHITECTURE §9): selection, viewport and an in-progress drag are view state.
- * Physical (D23) and ghost nodes are never connectable or deletable, and no handler here builds an op for them:
- * shortcuts act only on this model's objects on the conceptual and logical layers. Any node can be moved, since
- * a move only changes this model's diagram (D65: tables are placed by tbl_ id; the physical section is untouched).
+ * Physical (D23) and ghost nodes are never deletable, and no handler here builds an op for them: shortcuts act
+ * only on this model's objects on the conceptual and logical layers. Any node can be moved, since a move only
+ * changes this model's diagram (D65: tables are placed by tbl_ id; the physical section is untouched). Connecting
+ * physical tables that realize objects compiles to logical ops on those objects (connectEnd).
  */
 export function Canvas({ state, layer, onLayerChange, host, rejected, landscapeRequest }: CanvasProps) {
   const colorMode = useColorMode();
@@ -159,6 +177,9 @@ export function Canvas({ state, layer, onLayerChange, host, rejected, landscapeR
   const [notice, setNotice] = useState('');
   const [flow, setFlow] = useState<ReactFlowInstance | null>(null);
   const searchRef = useRef<HTMLInputElement>(null);
+  // Set by Escape during a connect drag, so the drop that ends it posts nothing.
+  const connectCancelled = useRef(false);
+  const cancelConnect = useCallback(() => void (connectCancelled.current = true), []);
   // The Problems drawer starts open while the model has errors, until the user toggles it.
   const [drawerOpen, setDrawerOpen] = useState<boolean>();
 
@@ -218,7 +239,7 @@ export function Canvas({ state, layer, onLayerChange, host, rejected, landscapeR
           ...(sel || problems ? { data: { ...n.data, ...(sel ? { selectedAttr } : {}), ...(problems ? { problems } : {}) } } : {}),
           // Moving a ghost only changes this model's diagram, so ghosts drag like local objects.
           draggable: layoutable,
-          connectable: editable && n.type === 'object',
+          connectable: (editable && n.type === 'object') || (n.data.kind === 'table' && n.data.object !== undefined),
           deletable: false,
           selectable: true,
           selected: n.id === selected,
@@ -466,8 +487,12 @@ export function Canvas({ state, layer, onLayerChange, host, rejected, landscapeR
                 onNodesChange={onNodesChange}
                 onNodeDragStop={(_, node) => place(graph && movedNodes(kept, graph, node.id, node.position))}
                 nodesDraggable={layoutable}
-                nodesConnectable={editable}
-                onConnect={(c) => emit(connect(doc!, c.source, c.target))}
+                nodesConnectable
+                onConnectStart={() => void (connectCancelled.current = false)}
+                onConnect={(c) => {
+                  const [child, parent] = [connectEnd(graph!, c.source, c.sourceHandle), connectEnd(graph!, c.target, c.targetHandle)];
+                  if (!connectCancelled.current && child && parent) emit(connect(doc!, child, parent));
+                }}
                 onNodeClick={(_e, n) => n.type === 'object' && select({ kind: 'object', id: n.id })}
                 onNodeDoubleClick={(e, n) => openFor(e.target, n.id)}
                 onEdgeClick={(_e, ed) => editable && doc!.relationships.some((r) => r.id === ed.id) && select({ kind: 'relationship', id: ed.id })}
@@ -484,6 +509,7 @@ export function Canvas({ state, layer, onLayerChange, host, rejected, landscapeR
               >
                 <Background gap={GRID} />
                 <Controls showInteractive={false} />
+                <CancelConnectOnEscape onCancel={cancelConnect} />
                 {open && editable && anchor && (
                   <PropertiesPopover anchor={anchor} onClose={closePopover}>
                     <PropertiesPanel doc={doc!} selection={selection} select={select} emit={emit} />

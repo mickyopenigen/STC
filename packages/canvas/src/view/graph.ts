@@ -36,6 +36,8 @@ export interface ColRow {
   pk: boolean;
   fk: boolean;
   nullable: boolean;
+  /** The local attribute the column realizes, for connect gestures. */
+  attr?: string;
 }
 
 export interface ObjectNodeData {
@@ -70,6 +72,8 @@ export interface TableNodeData {
   name: string;
   pattern: string;
   columns: ColRow[];
+  /** The local object the table realizes; undefined for relationship and registry-link tables (not connectable). */
+  object?: string;
   [key: string]: unknown;
 }
 
@@ -224,12 +228,21 @@ function physicalGraph(doc: ModelDoc, positions: Map<string, { x: number; y: num
   const nodes: ViewNode[] = doc.physical.map((t) => {
     const pk = new Set(t.primaryKey ?? []);
     const fk = new Set((t.foreignKeys ?? []).flatMap((f) => f.columns));
-    const columns = t.columns.map((c) => ({ id: c.id, name: c.name, type: c.physicalType, pk: pk.has(c.id), fk: fk.has(c.id), nullable: c.nullable }));
+    const columns = t.columns.map((c) => ({
+      id: c.id,
+      name: c.name,
+      type: c.physicalType,
+      pk: pk.has(c.id),
+      fk: fk.has(c.id),
+      nullable: c.nullable,
+      ...(c.realizes?.startsWith('att_') ? { attr: c.realizes } : {}),
+    }));
+    const object = t.realizes.find((r) => r.startsWith('obj_'));
     return {
       id: t.id,
       type: 'table',
       position: anchor(t) ?? place(height(t)),
-      data: { kind: 'table', id: t.id, name: t.name, pattern: t.generatedBy.pattern, columns },
+      data: { kind: 'table', id: t.id, name: t.name, pattern: t.generatedBy.pattern, columns, ...(object ? { object } : {}) },
     };
   });
 
@@ -249,6 +262,20 @@ function physicalGraph(doc: ModelDoc, positions: Map<string, { x: number; y: num
       })),
   );
   return { nodes, edges };
+}
+
+/**
+ * The logical end of a connect gesture at a node and handle: an object (header handle) or one of its
+ * attributes (row handle). On the physical layer a table resolves to the object it realizes and a column to
+ * the attribute it realizes (D23: gestures there compile to logical ops). Undefined for ghosts and for tables
+ * that realize a relationship or registry link.
+ */
+export function connectEnd(graph: ViewGraph, nodeId: string, handleId?: string | null): { object: string; attr?: string } | undefined {
+  const d = graph.nodes.find((n) => n.id === nodeId)?.data;
+  if (d?.kind === 'object') return { object: d.id, ...(handleId ? { attr: handleId } : {}) };
+  if (d?.kind !== 'table' || !d.object) return undefined;
+  const attr = d.columns.find((c) => c.id === handleId)?.attr;
+  return { object: d.object, ...(attr ? { attr } : {}) };
 }
 
 /** Nodes within `depth` hops of `id` (edges in either direction) and the edges among them: focus mode, view state only. */

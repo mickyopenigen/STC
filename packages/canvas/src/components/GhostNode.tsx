@@ -10,7 +10,12 @@ export const GhostNode = memo(function GhostNode({ data }: NodeProps<Node<GhostN
   const { host } = useCanvasEnv();
   const open = () => host.post({ type: 'goToSource', location: { file: 'model', modelId: data.modelId, id: data.objectId, path: data.path } });
   return (
-    <div className="stc-node stc-node-ghost" role="group" aria-label={`Imported object ${data.name} from ${data.modelId} (read-only)`}>
+    <div
+      className="stc-node stc-node-ghost"
+      role="group"
+      aria-label={`Imported object ${data.name} from ${data.modelId} (read-only)`}
+      title="Not a drop target: a relationship to another model's object is a registry link."
+    >
       <Anchors />
       <div className="stc-node-header" title={data.id}>
         {data.name} <span className="stc-chip">{data.modelId}</span>
