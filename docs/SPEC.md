@@ -88,6 +88,8 @@ Pieces:
 | D56 | **Format versioning:** additive optional fields bump the minor `formatVersion` (1.x readers accept them); breaking changes bump the major and require a `migrate` step on load | LOCKED |
 | D57 | **CLI additions:** `stc apply --dry-run`, `stc schema <name>` (also an MCP resource), and a `FMT_NOT_CANONICAL` warning in `stc validate` (error with `--strict`) | LOCKED |
 | D58 | **Relationships and registry links carry optionality** as well as cardinality: optional booleans `fromOptional` (a `from` need not relate to any `to`; circle on the `to` end) and `toOptional` (a `to` need not relate to any `from`; circle on the `from` end). Absent means unspecified, not mandatory. `toOptional: false` makes the derived FK columns `NOT NULL`; `true` or absent leaves them nullable; bridge FK columns stay `NOT NULL`. Additive: model and registry `formatVersion` 1.1 (D56) | LOCKED |
+| D59 | **DQ and Noosphere ID prefixes.** DQ: `exp_` expectation, `scn_` scenario, `qst_` baseline question. Noosphere: `cpt_` concept, `prp_` property, `nrl_` relation, `trm_` term, `syn_` synonym, `mtr_` metric, `rul_` rule, `jpt_` join path, `exm_` example. Same `<prefix>_<slug>` rules as D47 (slug immutable, numeric suffix on collision) | LOCKED |
+| D60 | **Registry `models[].dq`** is the optional relative path of the model's DQ artifact `<model>.dq.json` (D37). Additive: registry `formatVersion` 1.2 (D56) | LOCKED |
 | D28 | Names: STC (product, CLI `stc`), Noosphere (ontology layer), Cogitator (oracle generator), Servitors (agents, internal only). Trademark check before any commercial release | LOCKED |
 
 ## 3. Architecture (DEFAULT)
@@ -156,6 +158,7 @@ Layout churn: `diagrams` last, keyed by ID, sorted; positions snap to a grid wit
 
 - Physical objects are **always generated** by the physicalization engine from logical objects + `physicalization` params + target settings. Nothing in the physical layer is hand-edited.
 - Patterns: `1:1`, `bridge` (M:N), `scd2`, `subtype.rollup`, `subtype.split`, `dv2.hub_sat` (later).
+- **Subtypes** (#39): an object may name a local `supertype` (no cycles; `SUPERTYPE_INVALID`). The supertype's pattern decides the tables: `subtype.rollup` = one table for the supertype and its subtypes, subtype columns nullable, plus a `<supertype_slug>_type` STRING NOT NULL discriminator holding the subtype slug (`params.discriminatorColumn` pins its name), relationships to a subtype land on that table; `subtype.split` = the supertype table plus one table per subtype with its own attributes, keyed by the supertype's key as PK and FK. Without one, each object keeps its own `1:1` table. Subtypes are exclusive. Additive: model `formatVersion` 1.2 (D56).
 - Physical-only concerns are **parameters**, not edits: naming standard, partitioning, clustering/Z-order, Delta table properties, audit columns, surrogate key strategy, physical type mapping per target.
 - Every physical object carries `realizes` and `generatedBy: { pattern, engineVersion }`.
 - The canvas shows the physical layer **read-only**; edit attempts point users to the logical object or the parameter that drives it.
@@ -222,7 +225,8 @@ Layout churn: `diagrams` last, keyed by ID, sorted; positions snap to a grid wit
   "models": [
     { "id": "reference", "path": "reference/reference.model.json" },
     { "id": "customer",  "path": "customer/customer.model.json", "ontology": "customer/customer.ontology.json" },
-    { "id": "product",   "path": "product/product.model.json",   "ontology": "product/product.ontology.json" }
+    { "id": "product",   "path": "product/product.model.json",   "ontology": "product/product.ontology.json",
+      "dq": "product/product.dq.json" }                                    // D60
   ],
   "links": [
     { "id": "lnk_holds", "from": "customer:obj_customer", "to": "product:obj_account",

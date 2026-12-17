@@ -109,6 +109,8 @@ $ stc show product/product.model.json --object obj_account --json
 Applies a JSON op batch (`stc schema ops`) to a model or registry, all or nothing. On success `data` has the
 ops as applied (with assigned IDs) and their exact `inverse`. On failure nothing is written and each
 diagnostic names the failing op's `opIndex`. `--dry-run` does everything except the write.
+Diagrams are created, renamed and removed with `addDiagram { id?, name, nodes? }`, `updateDiagram { id, set: { name } }`
+and `removeDiagram { id }`; node positions change with `setLayout`.
 
 ```json
 $ stc apply product/product.model.json ops.json --json   # op 1 names obj_nope

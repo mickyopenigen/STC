@@ -1,0 +1,5 @@
+[
+  { "code": "SUPERTYPE_INVALID", "path": "/objects/0/supertype", "objectId": "obj_party" },
+  { "code": "SUPERTYPE_INVALID", "path": "/objects/1/supertype", "objectId": "obj_person" },
+  { "code": "SUPERTYPE_INVALID", "path": "/objects/2/supertype", "objectId": "obj_robot" }
+]

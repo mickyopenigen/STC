@@ -80,6 +80,7 @@
               "grain",
               "realizes",
               "rules",
+              "supertype",
               "temporalPattern",
               "volumeEstimate"
             ]
@@ -774,6 +775,82 @@
       ],
       "additionalProperties": false
     },
+    "addDiagramOp": {
+      "title": "AddDiagramOp",
+      "type": "object",
+      "description": "id is optional; assigned from the name slug when omitted (numeric suffix on collision). Inverse of removeDiagram.",
+      "properties": {
+        "op": {
+          "const": "addDiagram"
+        },
+        "id": {
+          "$ref": "model.schema.v1.json#/$defs/diagramId"
+        },
+        "name": {
+          "$ref": "model.schema.v1.json#/$defs/name"
+        },
+        "nodes": {
+          "type": "array",
+          "items": {
+            "$ref": "model.schema.v1.json#/$defs/diagramNode"
+          }
+        }
+      },
+      "required": [
+        "op",
+        "name"
+      ],
+      "additionalProperties": false
+    },
+    "updateDiagramOp": {
+      "title": "UpdateDiagramOp",
+      "type": "object",
+      "properties": {
+        "op": {
+          "const": "updateDiagram"
+        },
+        "id": {
+          "$ref": "model.schema.v1.json#/$defs/diagramId"
+        },
+        "set": {
+          "title": "DiagramUpdate",
+          "type": "object",
+          "properties": {
+            "name": {
+              "$ref": "model.schema.v1.json#/$defs/name"
+            }
+          },
+          "required": [
+            "name"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "required": [
+        "op",
+        "id",
+        "set"
+      ],
+      "additionalProperties": false
+    },
+    "removeDiagramOp": {
+      "title": "RemoveDiagramOp",
+      "type": "object",
+      "description": "Inverse of addDiagram; its inverse restores the name and nodes.",
+      "properties": {
+        "op": {
+          "const": "removeDiagram"
+        },
+        "id": {
+          "$ref": "model.schema.v1.json#/$defs/diagramId"
+        }
+      },
+      "required": [
+        "op",
+        "id"
+      ],
+      "additionalProperties": false
+    },
     "addImportOp": {
       "title": "AddImportOp",
       "type": "object",
@@ -830,6 +907,10 @@
           "$ref": "registry.schema.v1.json#/$defs/relativePath"
         },
         "ontology": {
+          "$ref": "registry.schema.v1.json#/$defs/relativePath"
+        },
+        "dq": {
+          "description": "DQ artifact <model>.dq.json (D37). Additive: registry formatVersion 1.2 (D56).",
           "$ref": "registry.schema.v1.json#/$defs/relativePath"
         }
       },
@@ -992,6 +1073,15 @@
         },
         {
           "$ref": "#/$defs/setLayoutOp"
+        },
+        {
+          "$ref": "#/$defs/addDiagramOp"
+        },
+        {
+          "$ref": "#/$defs/updateDiagramOp"
+        },
+        {
+          "$ref": "#/$defs/removeDiagramOp"
         },
         {
           "$ref": "#/$defs/addImportOp"

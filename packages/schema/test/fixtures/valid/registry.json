@@ -1,9 +1,9 @@
 {
   "$schema": "https://schemas.stc.invalid/registry.schema.v1.json",
-  "formatVersion": "1.0",
+  "formatVersion": "1.2",
   "models": [
     { "id": "customer", "ontology": "customer/customer.ontology.json", "path": "customer/customer.model.json" },
-    { "id": "product", "path": "product/product.model.json" },
+    { "dq": "product/product.dq.json", "id": "product", "path": "product/product.model.json" },
     { "id": "reference", "path": "reference/reference.model.json" }
   ],
   "links": [

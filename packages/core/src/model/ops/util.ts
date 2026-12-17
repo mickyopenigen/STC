@@ -17,6 +17,7 @@ export const badIndex = (path: string, id: string, index: number, max: number): 
 export const objectIndex = (doc: ModelDoc, id: string): number => doc.objects.findIndex((o) => o.id === id);
 export const relIndex = (doc: ModelDoc, id: string): number => doc.relationships.findIndex((r) => r.id === id);
 export const vvlIndex = (doc: ModelDoc, id: string): number => doc.vvls.findIndex((v) => v.id === id);
+export const diagramIndex = (doc: ModelDoc, id: string): number => doc.diagrams.findIndex((d) => d.id === id);
 
 /** [vvlIndex, valueIndex] of a VVL value, by code. */
 export function valueAt(doc: ModelDoc, vvlId: string, code: string): [number, number] | undefined {
