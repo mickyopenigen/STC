@@ -1,4 +1,4 @@
-import type { Attribute, LogicalType, ModelObject, PhysicalColumn, PhysicalObject } from '@stc/schema';
+import type { Attribute, AuditColumns, LogicalType, ModelObject, PhysicalColumn, PhysicalObject } from '@stc/schema';
 import { slugify, uniqueId } from '../../ids/slug.js';
 import type { PatternDef, PhysCtx } from '../engine.js';
 import { physicalizationFix } from '../fix.js';
@@ -22,12 +22,14 @@ export function keyAttributes(o: ModelObject): Attribute[] {
   return primary.length ? primary : o.attributes.filter((a) => o.businessKey?.includes(a.id));
 }
 
-/** Settings audit columns, added to every generated table. */
-export function auditColumns(tableId: string, taken: Set<string>, ctx: PhysCtx, objectId: string): PhysicalColumn[] {
-  return (ctx.model.settings.auditColumns ?? []).map((a, k) => ({
+/** Audit columns from `params.auditColumns`, else settings, added to every generated table. */
+export function auditColumns(tableId: string, taken: Set<string>, ctx: PhysCtx, objectId: string, params: { auditColumns?: AuditColumns } | undefined, paramsPath: string): PhysicalColumn[] {
+  const { value, path } = ctx.setting('auditColumns', params, paramsPath);
+  const at = (k: number, f: string): string => path && `${path}/${k}/${f}`;
+  return (value ?? []).map((a, k) => ({
     id: columnId(tableId, `audit_${slugify(a.name)}`, taken),
-    name: ctx.name(a.name, `/settings/auditColumns/${k}/name`, objectId),
-    physicalType: ctx.type(a, `/settings/auditColumns/${k}/logicalType`, objectId),
+    name: ctx.name(a.name, at(k, 'name'), objectId),
+    physicalType: ctx.type(a, at(k, 'logicalType'), objectId),
     nullable: false,
     role: 'audit',
   }));
@@ -56,9 +58,9 @@ export function attributeColumns(o: ModelObject, path: string, tableId: string, 
  * `inherited` (a subtype.split subtype): no surrogate or primary key of its own; the caller adds the supertype's.
  */
 export function objectTable(o: ModelObject, path: string, ctx: PhysCtx, pattern: string, inherited = false): PhysicalObject {
-  const s = ctx.model.settings;
-  const ns = s.namingStandard;
+  const ns = ctx.model.settings.namingStandard;
   const params = o.physicalization?.params ?? {};
+  const paramsPath = `${path}/physicalization/params`;
   const id = ctx.tableId(o.id.slice('obj_'.length));
   const taken = new Set<string>();
   const scd2 = pattern === 'scd2';
@@ -66,28 +68,36 @@ export function objectTable(o: ModelObject, path: string, ctx: PhysCtx, pattern:
     const at = `${path}/physicalization/params/discriminatorColumn`;
     ctx.invalid(at, o.id, `${o.id} pins discriminatorColumn, which only applies to pattern subtype.rollup.`, `Remove discriminatorColumn from ${o.id}, or set its pattern to subtype.rollup.`, physicalizationFix(ctx.model, at, `Remove discriminatorColumn from ${o.id}`));
   }
+  if (params.scd2 !== undefined && !scd2) ctx.invalid(`${paramsPath}/scd2`, o.id, `${o.id} sets scd2 column names, which only apply to pattern scd2.`, `Remove scd2 from ${o.id}'s params, or set its pattern to scd2.`, physicalizationFix(ctx.model, `${paramsPath}/scd2`, `Remove scd2 from ${o.id}`));
+  if (params.surrogateKey !== undefined && inherited) ctx.invalid(`${paramsPath}/surrogateKey`, o.id, `${o.id} is keyed by its supertype's key, so it cannot set surrogateKey.`, `Remove surrogateKey from ${o.id}'s params.`, physicalizationFix(ctx.model, `${paramsPath}/surrogateKey`, `Remove surrogateKey from ${o.id}`));
   const attrs = attributeColumns(o, path, id, taken, ctx);
 
-  const strategy = inherited ? 'none' : (s.surrogateKey?.strategy ?? (scd2 ? 'identity' : 'none'));
-  if (scd2 && strategy === 'none') ctx.invalid('/settings/surrogateKey/strategy', o.id, `${o.id} uses scd2, which needs a surrogate key, but the strategy is none.`, `Set settings.surrogateKey.strategy to identity or uuid, or give ${o.id} another pattern.`);
+  const skSetting = ctx.setting('surrogateKey', params, paramsPath);
+  const skName = skSetting.value?.name;
+  const strategy = inherited ? 'none' : (skSetting.value?.strategy ?? (scd2 ? 'identity' : 'none'));
+  if (scd2 && strategy === 'none') ctx.invalid(`${skSetting.path}/strategy`, o.id, `${o.id} uses scd2, which needs a surrogate key, but the strategy is none.`, `Set the surrogate-key strategy to identity or uuid, or give ${o.id} another pattern.`);
   const sk: PhysicalColumn[] =
     strategy === 'none'
       ? []
       : [
           {
             id: columnId(id, 'surrogate_key', taken),
-            name: ctx.name(s.surrogateKey?.name ?? physicalName(`${o.name} sk`, ns), s.surrogateKey?.name !== undefined ? '/settings/surrogateKey/name' : `${path}/name`, o.id),
-            physicalType: ctx.type({ logicalType: strategy === 'uuid' ? 'uuid' : 'bigint' }, '/settings/surrogateKey/strategy', o.id),
+            name: ctx.name(skName ?? physicalName(`${o.name} sk`, ns), skName !== undefined ? `${skSetting.path}/name` : `${path}/name`, o.id),
+            physicalType: ctx.type({ logicalType: strategy === 'uuid' ? 'uuid' : 'bigint' }, `${skSetting.path}/strategy`, o.id),
             nullable: false,
             role: 'surrogateKey',
           },
         ];
 
+  // scd2 column names merge field by field: the object's override, then settings.scd2, then the built-in name.
+  const own = ctx.setting('scd2', params, paramsPath);
+  const fallback = ctx.setting('scd2', undefined, paramsPath);
   const role = (key: 'validFrom' | 'validTo' | 'isCurrent', words: string, logicalType: LogicalType, nullable: boolean): PhysicalColumn => {
-    const pinned = s.scd2?.[key];
+    const names = own.value?.[key] !== undefined ? own : fallback;
+    const pinned = names.value?.[key];
     return {
       id: columnId(id, slugify(words), taken),
-      name: ctx.name(pinned ?? physicalName(words, ns), pinned !== undefined ? `/settings/scd2/${key}` : `${path}/physicalization/pattern`, o.id),
+      name: ctx.name(pinned ?? physicalName(words, ns), pinned !== undefined ? `${names.path}/${key}` : `${path}/physicalization/pattern`, o.id),
       physicalType: ctx.type({ logicalType }, `${path}/physicalization/pattern`, o.id),
       nullable,
       role: key,
@@ -106,7 +116,7 @@ export function objectTable(o: ModelObject, path: string, ctx: PhysCtx, pattern:
     name: ctx.name(tableName(o.name, ns), `${path}/name`, o.id),
     realizes: [o.id],
     generatedBy: { pattern, engineVersion: ctx.engineVersion },
-    columns: [...sk, ...attrs, ...versions, ...auditColumns(id, taken, ctx, o.id)],
+    columns: [...sk, ...attrs, ...versions, ...auditColumns(id, taken, ctx, o.id, params, paramsPath)],
     ...(primaryKey.length ? { primaryKey } : {}),
     ...(params.partitionBy && { partitionBy: params.partitionBy.map(colOf) }),
     ...(params.clusterBy && { clusterBy: params.clusterBy.map(colOf) }),

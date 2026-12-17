@@ -317,6 +317,84 @@ describe('subtype patterns', () => {
   });
 });
 
+describe('per-object and per-relationship overrides of settings (#85)', () => {
+  const text = fx('overrides.model.json');
+  const byId = (m: ModelDoc): Map<string, string> => new Map(physicalize(m).physical.map((t) => [t.id, JSON.stringify(t)]));
+  const diags = (m: ModelDoc): string[][] => physicalize(m).diagnostics.map((d) => [d.code, d.path]);
+
+  it('matches its golden, validates clean and re-physicalizing is a no-op', () => {
+    const r = physicalizeText(text);
+    if (!r.ok) throw new Error(JSON.stringify(r.errors, null, 2));
+    expectGolden(import.meta.url, 'physical.overrides.json', r.text);
+    expect(codes(r.text)).toEqual([]);
+    expect(physicalizeText(r.text)).toEqual({ ok: true, text: r.text, changed: false });
+  });
+
+  it.each([
+    ['objects', 1, 'auditColumns', ['tbl_country']],
+    // Without its surrogate, country is referenced by its key; with one, the customer FK follows it.
+    ['objects', 1, 'surrogateKey', ['tbl_country', 'tbl_customer']],
+    ['objects', 2, 'auditColumns', ['tbl_customer']],
+    ['objects', 2, 'scd2', ['tbl_customer']],
+    ['objects', 2, 'surrogateKey', ['tbl_customer']],
+    ['relationships', 1, 'auditColumns', ['tbl_customer_address']],
+    ['relationships', 1, 'fkReferences', ['tbl_customer_address']],
+  ] as const)('%s/%i params.%s changes only %j', (section, i, key, changed) => {
+    const m = doc(text);
+    const without = structuredClone(m);
+    delete (without[section][i]?.physicalization?.params as Record<string, unknown>)[key];
+    const a = byId(m);
+    const b = byId(without);
+    expect([...a.keys()]).toEqual([...b.keys()]);
+    expect([...a].filter(([id, t]) => b.get(id) !== t).map(([id]) => id)).toEqual(changed);
+  });
+
+  it('merges a partial scd2 override with settings.scd2 field by field', () => {
+    const m = doc(text);
+    const params = m.objects[2]?.physicalization?.params;
+    if (!params) throw new Error('fixture: customer has no params');
+    params.scd2 = { validFrom: 'start_ts' };
+    const merged = { ...m, settings: { ...m.settings, scd2: { validTo: 'end_ts' } } };
+    const cols = physicalize(merged).physical.find((t) => t.id === 'tbl_customer')?.columns ?? [];
+    expect(['validFrom', 'validTo', 'isCurrent'].map((r) => cols.find((c) => c.role === r)?.name)).toEqual(['start_ts', 'end_ts', 'is_current']);
+    expect(physicalize(merged).diagnostics).toEqual([]);
+  });
+
+  it('lets a registry link override audit columns on its bridge', () => {
+    const v = view();
+    const reg = { ...v.doc, links: v.doc.links.map((l) => ({ ...l, physicalization: { owner: 'customer', pattern: 'bridge' as const, params: { auditColumns: [] } } })) };
+    const lv = createRegistryView(reg, new Map(v.modelIds().map((id) => [id, v.model(id) as ModelDoc])));
+    expect(physicalize(doc(customerText), lv).physical.find((t) => t.id === 'tbl_holds')?.columns.some((c) => c.role === 'audit')).toBe(false);
+  });
+
+  it('reports overrides where they cannot apply, and checks them at their own path', () => {
+    const m = doc(text);
+    const obj = (o: number, p: Record<string, unknown>): ModelDoc => ({
+      ...m,
+      objects: m.objects.map((x, k) => (k === o && x.physicalization ? { ...x, physicalization: { ...x.physicalization, params: { ...x.physicalization.params, ...p } } } : x)),
+    });
+    expect(diags(obj(1, { scd2: { validFrom: 'vf' } }))).toEqual([['PHYS_PARAM_INVALID', '/objects/1/physicalization/params/scd2']]);
+    expect(diags(obj(2, { surrogateKey: { strategy: 'none' } }))).toEqual([['PHYS_PARAM_INVALID', '/objects/2/physicalization/params/surrogateKey/strategy']]);
+    expect(diags(obj(2, { surrogateKey: { strategy: 'uuid', name: 'Customer-Key' } }))).toEqual([['NAMING_VIOLATION', '/objects/2/physicalization/params/surrogateKey/name']]);
+    expect(diags(obj(1, { auditColumns: [{ name: 'Load-TS', logicalType: 'timestamp' }] }))).toEqual([['NAMING_VIOLATION', '/objects/1/physicalization/params/auditColumns/0/name']]);
+    const fkRel = { ...m, relationships: m.relationships.map((r, k) => (k === 0 ? { ...r, physicalization: { params: { auditColumns: [] } } } : r)) };
+    expect(diags(fkRel)).toEqual([['PHYS_PARAM_INVALID', '/relationships/0/physicalization/params/auditColumns']]);
+  });
+
+  it('reports overrides on a rolled-up or split subtype that its table cannot honour', () => {
+    const party = doc(fx('party.model.json'));
+    const person = party.objects.findIndex((o) => o.id === 'obj_person');
+    const sub = (pattern: 'subtype.rollup' | 'subtype.split', params: Record<string, unknown>): ModelDoc => ({
+      ...party,
+      objects: party.objects.map((o, k) =>
+        k === person ? { ...o, physicalization: { pattern: '1:1' as const, params } } : o.physicalization?.pattern === 'subtype.rollup' ? { ...o, physicalization: { ...o.physicalization, pattern } } : o,
+      ),
+    });
+    expect(diags(sub('subtype.rollup', { auditColumns: [] }))).toEqual([['PHYS_PARAM_INVALID', `/objects/${person}/physicalization/params`]]);
+    expect(diags(sub('subtype.split', { surrogateKey: { strategy: 'uuid' } }))).toEqual([['PHYS_PARAM_INVALID', `/objects/${person}/physicalization/params/surrogateKey`]]);
+  });
+});
+
 describe('declared FK attributes (D43)', () => {
   // rel_account_loan: obj_account 1:N obj_loan, referenced by att_account_number (STRING).
   const p = doc(productText);

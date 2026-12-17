@@ -1,4 +1,4 @@
-import type { Attribute, Cardinality, FkReferences, ModelDoc, ModelObject, PhysicalObject } from '@stc/schema';
+import type { Attribute, Cardinality, ModelDoc, ModelObject, PhysicalObject, Settings } from '@stc/schema';
 import { diff } from '../diff/diff.js';
 import type { DocumentKind, OpContext } from '../doc/kind.js';
 import { parseRef } from '../ids/refs.js';
@@ -30,7 +30,12 @@ export interface PhysCtx {
   type(t: TypedValue, path: string, objectId: string): string;
   /** PHYS_PARAM_INVALID with the specific remedy, and fixes when one is machine-applicable. */
   invalid(path: string, objectId: string, message: string, hint: string, fixes?: Fix[]): void;
+  /** The object/relationship `params[key]`, else `settings[key]` (#85), with the pointer it came from ('' for a link param). */
+  setting<K extends OverridableSetting>(key: K, params: Partial<Pick<Settings, K>> | undefined, paramsPath: string): { value: Settings[K]; path: string };
 }
+
+/** Settings an object or relationship may override in its physicalization params (#85). */
+export type OverridableSetting = 'surrogateKey' | 'auditColumns' | 'scd2' | 'fkReferences';
 
 const PHYSICALIZE: Fix = { title: 'Run stc physicalize', ops: [], physicalize: true };
 
@@ -81,10 +86,10 @@ export function physicalize(model: ModelDoc, registry?: RegistryView, patterns: 
   };
 
   type Declared = { a: Attribute; path: string };
-  const connect = (c: Connection & { cardinality: Cardinality; toOptional: boolean | undefined; bridged: boolean; fkReferences: FkReferences | undefined; declared: readonly Declared[]; from: ReturnType<typeof endOf>; to: ReturnType<typeof endOf> }): void => {
+  const connect = (c: Connection & { cardinality: Cardinality; toOptional: boolean | undefined; bridged: boolean; declared: readonly Declared[]; from: ReturnType<typeof endOf>; to: ReturnType<typeof endOf> }): void => {
     if (!c.from || !c.to) return; // a conceptual-only end has no table
     // Override -> setting -> surrogateKey; a target without a surrogate is referenced by its key attributes.
-    const refs = c.fkReferences ?? model.settings.fkReferences ?? 'surrogateKey';
+    const refs = ctx.setting('fkReferences', c.params, c.paramsPath).value ?? 'surrogateKey';
     const withKeys = (e: NonNullable<typeof c.from>): End | undefined => {
       const sk = refs === 'surrogateKey' ? e.table.columns.find((x) => x.role === 'surrogateKey') : undefined;
       if (sk) return { ...e, keys: [{ slug: `${e.table.id.slice('tbl_'.length)}_sk`, col: sk }] };
@@ -111,6 +116,9 @@ export function physicalize(model: ModelDoc, registry?: RegistryView, patterns: 
     if (!from || !to) return;
     if (c.tableName !== undefined && !c.bridged) {
       ctx.invalid(c.tableNamePath, c.source, `${c.source} pins tableName, which only applies to pattern bridge.`, `Remove tableName from ${c.source}, or set its pattern to bridge.`, physicalizationFix(model, c.tableNamePath, `Remove tableName from ${c.source}`));
+    }
+    if (c.params?.auditColumns !== undefined && !c.bridged) {
+      ctx.invalid(c.paramsPath && `${c.paramsPath}/auditColumns`, c.source, `${c.source} sets auditColumns, which only applies to pattern bridge.`, `Remove auditColumns from ${c.source}, or set its pattern to bridge.`, physicalizationFix(model, `${c.paramsPath}/auditColumns`, `Remove auditColumns from ${c.source}`));
     }
     c.pins.forEach((p, k) => {
       const e = p.end === 'from' ? from : to;
@@ -168,7 +176,8 @@ export function physicalize(model: ModelDoc, registry?: RegistryView, patterns: 
         pinsPath: `${path}/physicalization/params/fkColumns`,
         tableName: r.physicalization?.params?.tableName,
         tableNamePath: `${path}/physicalization/params/tableName`,
-        fkReferences: r.physicalization?.params?.fkReferences,
+        params: r.physicalization?.params,
+        paramsPath: `${path}/physicalization/params`,
         cardinality: r.cardinality,
         toOptional: r.toOptional,
         bridged: r.physicalization?.pattern === 'bridge' || r.cardinality === 'M:N', // D62: M:N defaults to bridge
@@ -199,7 +208,8 @@ export function physicalize(model: ModelDoc, registry?: RegistryView, patterns: 
       pinsPath: '',
       tableName: l.physicalization.params?.tableName,
       tableNamePath: '',
-      fkReferences: l.physicalization.params?.fkReferences,
+      params: l.physicalization.params,
+      paramsPath: '',
       cardinality: l.cardinality,
       toOptional: l.toOptional,
       bridged: (l.physicalization.pattern ?? (l.cardinality === 'M:N' ? 'bridge' : 'fk')) === 'bridge',
@@ -239,6 +249,10 @@ function context(model: ModelDoc): PhysCtx {
     },
     invalid(path, objectId, message, hint, fixes) {
       diags.push(diag('PHYS_PARAM_INVALID', path, objectId, message, hint, fixes));
+    },
+    setting(key, params, paramsPath) {
+      const own = params?.[key];
+      return own !== undefined ? { value: own, path: paramsPath && `${paramsPath}/${key}` } : { value: model.settings[key], path: `/settings/${key}` };
     },
   };
 }
