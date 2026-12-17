@@ -40,8 +40,8 @@ const modelCases: Case<ModelOp>[] = [
   ['assignVvl', [], { op: 'assignVvl', attributeId: 'att_birth_date', vvlRef: 'vvl_customer_status' }, { op: 'assignVvl', attributeId: 'col_customer__birth_date', vvlRef: null }],
   ['setPhysicalization', [], { op: 'setPhysicalization', target: 'obj_customer', physicalization: null }, { op: 'setPhysicalization', target: 'tbl_customer', physicalization: null }],
   ['setLayers', [], { op: 'setLayers', id: 'obj_address', layers: ['conceptual', 'logical'] }, { op: 'setLayers', id: 'tbl_address', layers: ['logical'] }],
-  ['setLayout', [], { op: 'setLayout', diagramId: 'dgm_main', nodes: [{ ref: 'obj_address', x: 40, y: 60 }] }, { op: 'setLayout', diagramId: 'dgm_main', nodes: [{ ref: 'tbl_address', x: 0, y: 0 }] }],
-  ['addDiagram', [], { op: 'addDiagram', name: 'Addresses', nodes: [{ ref: 'obj_address', x: 40, y: 20 }] }, { op: 'addDiagram', name: 'x', nodes: [{ ref: 'tbl_address', x: 0, y: 0 }] }],
+  ['setLayout', [], { op: 'setLayout', diagramId: 'dgm_main', nodes: [{ ref: 'obj_address', x: 40, y: 60 }] }, null], // table nodes are allowed (D65)
+  ['addDiagram', [], { op: 'addDiagram', name: 'Addresses', nodes: [{ ref: 'obj_address', x: 40, y: 20 }] }, null],
   ['updateDiagram', [], { op: 'updateDiagram', id: 'dgm_main', set: { name: 'Overview' } }, null],
   ['removeDiagram', [{ op: 'addDiagram', name: 'Archive' }], { op: 'removeDiagram', id: 'dgm_main' }, null],
   ['addImport', [],{ op: 'addImport', model: 'product', vvls: ['vvl_product_type'] }, { op: 'addImport', model: 'product', vvls: ['tbl_product'] }],
@@ -148,6 +148,26 @@ describe('applyOps on the model', () => {
     expect(bad({ op: 'addDiagram', name: 'X', nodes: [{ ref: 'obj_gone', x: 0, y: 0 }] })).toEqual([['OP_TARGET_NOT_FOUND', 'obj_gone']]);
     expect(bad({ op: 'updateDiagram', id: 'dgm_gone', set: { name: 'X' } })).toEqual([['OP_TARGET_NOT_FOUND', 'dgm_gone']]);
     expect(bad({ op: 'removeDiagram', id: 'dgm_gone' })).toEqual([['OP_TARGET_NOT_FOUND', 'dgm_gone']]);
+  });
+
+  it('places generated tables by tbl_ id (D65) without touching the physical section', () => {
+    const at = (ref: string, x = 0) => ({ ref, x, y: 0 });
+    const ok = applyOps(model.doc, [{ op: 'setLayout', diagramId: 'dgm_main', nodes: [at('obj_customer'), at('tbl_address', 200)] }], modelKind);
+    if (!ok.ok) throw new Error(JSON.stringify(ok.errors));
+    expect(ok.doc.diagrams[0]!.nodes).toContainEqual(at('tbl_address', 200));
+    expect(ok.doc.physical).toEqual(model.doc.physical);
+    expect(applyOps(model.doc, [{ op: 'addDiagram', name: 'Tables', nodes: [at('tbl_address')] }], modelKind).ok).toBe(true);
+    const codes = (op: ModelOp) => {
+      const x = applyOps(model.doc, [op], modelKind);
+      return !x.ok && x.errors.map((e) => [e.code, e.objectId]);
+    };
+    expect(codes({ op: 'addDiagram', name: 'X', nodes: [at('tbl_gone')] })).toEqual([['OP_TARGET_NOT_FOUND', 'tbl_gone']]);
+    expect(codes({ op: 'setLayout', diagramId: 'dgm_main', nodes: [at('tbl_gone')] })).toEqual([['OP_TARGET_NOT_FOUND', 'tbl_gone']]);
+    // A table node re-physicalization left stale is ignored by validation and may stay until the next save.
+    const stale = structuredClone(model.doc);
+    stale.diagrams[0]!.nodes.push(at('tbl_gone'));
+    const kept = applyOps(stale, [{ op: 'setLayout', diagramId: 'dgm_main', nodes: [at('obj_customer', 20), at('tbl_gone')] }], modelKind);
+    expect(kept.ok).toBe(true);
   });
 
   it('removeDiagram inverse restores the name and nodes', () => {

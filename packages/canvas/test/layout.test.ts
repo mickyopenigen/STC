@@ -55,6 +55,20 @@ describe('moveOps', () => {
       },
     ]);
   });
+
+  it('physical layer: a moved table is saved by tbl_ id, keeps the logical nodes and is drawn there next time (D65)', () => {
+    const phys = buildGraph(doc, 'physical');
+    const at = phys.nodes.find((n) => n.id === 'tbl_customer')!.position;
+    expect(moveOps('dgm_main', nodes, phys, 'tbl_customer', { x: at.x + 9, y: at.y })).toBeNull();
+    const [op] = moveOps('dgm_main', nodes, phys, 'tbl_customer', { x: 1000, y: 1000 })!;
+    if (op?.op !== 'setLayout') throw new Error('expected setLayout');
+    expect(op.nodes).toContainEqual({ ref: 'tbl_customer', x: 1000, y: 1000 });
+    expect(op.nodes).toEqual(expect.arrayContaining(nodes));
+    const after = { ...doc, diagrams: [{ ...doc.diagrams[0]!, nodes: op.nodes }] };
+    expect(buildGraph(after, 'physical').nodes.find((n) => n.id === 'tbl_customer')!.position).toEqual({ x: 1000, y: 1000 });
+    // The logical layer still reads the object's own position.
+    expect(buildGraph(after, 'logical').nodes.find((n) => n.id === 'obj_customer')!.position).toEqual({ x: 0, y: 0 });
+  });
 });
 
 describe('ghost nodes', () => {

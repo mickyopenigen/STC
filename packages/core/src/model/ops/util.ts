@@ -150,6 +150,8 @@ const REF_KEYS = new Set('id objectId toObjectId target attributeId vvlId diagra
 const PHYSICAL_ID = /^([a-z0-9_]+:)?(tbl|col)_/;
 
 function physicalRef(v: unknown, key: string): string | undefined {
+  // Diagram nodes may place tables (D65): a position is presentation, not a physical edit.
+  if (key === 'nodes') return undefined;
   if (typeof v === 'string') return REF_KEYS.has(key) && PHYSICAL_ID.test(v) ? v : undefined;
   const entries: [string, unknown][] = Array.isArray(v)
     ? v.map((x) => [key, x]) // array items inherit their field's key

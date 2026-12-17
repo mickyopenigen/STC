@@ -1376,7 +1376,15 @@
       "type": "object",
       "properties": {
         "ref": {
-          "$ref": "#/$defs/objectRef"
+          "description": "An object, or a generated table (D65: physical-layer position, presentation only; a node whose table no longer exists is ignored). Additive: model formatVersion 1.6 (D56).",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/objectRef"
+            },
+            {
+              "$ref": "#/$defs/tableId"
+            }
+          ]
         },
         "x": {
           "type": "integer"
