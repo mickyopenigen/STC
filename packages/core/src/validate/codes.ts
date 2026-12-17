@@ -52,6 +52,11 @@ export const CODES = {
     description: 'An Expr compares a VVL-backed attribute with a code that is not in the VVL.',
   },
   REL_ENDPOINT_MISSING: { severity: 'error', gates: ALL, description: 'A relationship from/to names an object that does not exist.' },
+  FK_ATTRIBUTE_INVALID: {
+    severity: 'error',
+    gates: ALL,
+    description: 'An attribute declared as a relationship FK (fkOf, D43) is on the wrong side, does not match a key the relationship references, has a different physical type, or is declared or pinned twice.',
+  },
   REALIZES_TARGET_MISSING: { severity: 'error', gates: ALL, description: 'An object realizes an object that does not exist.' },
   REALIZES_LAYER_INVALID: {
     severity: 'error',

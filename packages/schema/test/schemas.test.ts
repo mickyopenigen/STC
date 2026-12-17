@@ -35,6 +35,7 @@ const suites: Record<string, { validate: Validator<unknown>; invalid: Invalid[] 
       ['scd2 pattern on a relationship', (d) => (d.relationships[0].physicalization.pattern = 'scd2'), '/relationships/0/physicalization/pattern'],
       ['cross-model relationship endpoint', (d) => (d.relationships[0].to = 'product:obj_account'), '/relationships/0/to'],
       ['cross-model supertype', (d) => (d.objects[1].supertype = 'product:obj_account'), '/objects/1/supertype'],
+      ['fkOf naming a registry link (D43)', (d) => (d.objects[1].attributes[0].fkOf = { relationship: 'lnk_holds' }), '/objects/1/attributes/0/fkOf/relationship'],
       ['non-boolean relationship optionality (D58)', (d) => (d.relationships[0].toOptional = 'yes'), '/relationships/0/toOptional'],
       ['VVL value without code', (d) => delete d.vvls[0].values[0].code, '/vvls/0/values/0'],
     ],
