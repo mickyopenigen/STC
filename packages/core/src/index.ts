@@ -9,7 +9,7 @@ export * from './ids/slug.js';
 export * from './ids/refs.js';
 export { modelKind } from './model/kind.js';
 export { registryKind } from './registry/kind.js';
-export { ontologyStubKind } from './ontology/kind.js';
+export { ontologyBaseKind } from './ontology/kind.js';
 export * from './diff/diff.js';
 export * from './diff/merge.js';
 export { applyText, mergeText, physicalizeText, type ApplyTextResult, type MergeTextResult, type PhysicalizeTextResult } from './workflows/text.js';
