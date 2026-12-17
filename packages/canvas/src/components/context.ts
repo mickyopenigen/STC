@@ -14,8 +14,8 @@ export const CanvasEnvContext = createContext<CanvasEnv | null>(null);
 /** What the properties panel shows. View state only. */
 export type Selection = { kind: 'object' | 'attribute' | 'relationship'; id: string } | null;
 
-/** Stable selection setter for nodes, kept apart from CanvasEnv so selecting does not re-render every node. */
-export const SelectContext = createContext<(s: Selection) => void>(() => {});
+/** Stable selection setter for nodes, kept apart from CanvasEnv so selecting does not re-render every node. `open` also opens the properties popover. */
+export const SelectContext = createContext<(s: Selection, open?: boolean) => void>(() => {});
 
 export function useCanvasEnv(): CanvasEnv {
   const env = useContext(CanvasEnvContext);

@@ -77,7 +77,7 @@ export const TableNode = memo(function TableNode({ data }: NodeProps<Node<TableN
       </div>
       <ul className="stc-rows">
         {data.columns.map((c) => (
-          <li key={c.id} className="stc-row" {...focusable(c.id)}>
+          <li key={c.id} className={c.pk || c.fk ? 'stc-row stc-row-iskey' : 'stc-row'} {...focusable(c.id)}>
             <span className="stc-row-key">{c.pk ? <KeyIcon kind="primary" /> : c.fk ? <KeyIcon kind="foreign" /> : null}</span>
             <span className="stc-row-name">
               {c.name}

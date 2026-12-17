@@ -30,6 +30,8 @@ export function AttrList({ rows, selectedId, onSelect }: { rows: readonly AttrRo
   return (
     <ul className="stc-rows">
       {rows.map((a) => {
+        // Key rows are emphasised in focus mode (theme.css).
+        const cls = a.key || a.businessKey ? 'stc-row stc-row-iskey' : 'stc-row';
         const cells = (
           <>
             <span className="stc-row-key">{a.key && <KeyIcon kind={a.key} />}</span>
@@ -49,7 +51,7 @@ export function AttrList({ rows, selectedId, onSelect }: { rows: readonly AttrRo
           <li key={a.id}>
             <button
               type="button"
-              className="stc-row"
+              className={cls}
               title={a.id}
               data-attr={a.id}
               aria-pressed={selectedId === a.id}
@@ -62,7 +64,7 @@ export function AttrList({ rows, selectedId, onSelect }: { rows: readonly AttrRo
             </button>
           </li>
         ) : (
-          <li key={a.id} className="stc-row" title={a.id}>
+          <li key={a.id} className={cls} title={a.id}>
             {cells}
           </li>
         );
@@ -76,9 +78,14 @@ export const ObjectNode = memo(function ObjectNode({ data, isConnectable }: Node
   return (
     <div className="stc-node" role="group" aria-label={`Object ${data.name}`}>
       <Anchors connectable={isConnectable} />
-      <button type="button" className="stc-node-header" title={data.id} onClick={() => select({ kind: 'object', id: data.id })}>
-        {data.name}
-      </button>
+      <div className="stc-node-bar">
+        <button type="button" className="stc-node-header" title={data.id} onClick={() => select({ kind: 'object', id: data.id })}>
+          {data.name}
+        </button>
+        <button type="button" className="stc-node-props" aria-label={`Properties of ${data.name}`} title="Properties (double-click or Enter)" onClick={() => select({ kind: 'object', id: data.id }, true)}>
+          <span aria-hidden="true">⋯</span>
+        </button>
+      </div>
       {data.attributes && (
         <AttrList rows={data.attributes} {...(data.selectedAttr ? { selectedId: data.selectedAttr } : {})} onSelect={(id) => select({ kind: 'attribute', id })} />
       )}

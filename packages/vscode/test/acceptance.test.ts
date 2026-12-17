@@ -112,7 +112,7 @@ describe('P1 acceptance criteria (canvas + host against examples/retail-lending)
       fireEvent.change(input, { target: { value: 'Client' } });
       fireEvent.submit(input.form!);
     });
-    fireEvent.click(header('Client'));
+    fireEvent.doubleClick(header('Client'));
     expect(await ops(() => commit('Grain', 'One row per client'))).toEqual([{ op: 'updateObject', id: 'obj_customer', set: { grain: 'One row per client' } }]);
     expect(await ops(() => fireEvent.change(field('Pattern'), { target: { value: '1:1' } }))).toEqual([
       { op: 'setPhysicalization', target: 'obj_customer', physicalization: { pattern: '1:1' } },
@@ -220,7 +220,7 @@ describe('P1 acceptance criteria (canvas + host against examples/retail-lending)
     const snapshots = [doc.text];
     await action(() => (fireEvent.change(field('New object name'), { target: { value: 'Branch' } }), fireEvent.click(button('Add object'))));
     snapshots.push(doc.text);
-    fireEvent.click(header('Address'));
+    fireEvent.doubleClick(header('Address'));
     await action(() => fireEvent.click(button('Delete object')));
     snapshots.push(doc.text);
     await action(() => fireEvent.keyDown(node('obj_customer'), { key: 'a' }));

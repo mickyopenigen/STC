@@ -42,7 +42,8 @@ const type = (label: string, value: string) => {
   fireEvent.change(el, { target: { value } });
   fireEvent.blur(el);
 };
-const selectObject = (name: string) => fireEvent.click([...document.querySelectorAll('.stc-node-header')].find((e) => e.textContent === name)!);
+// A single click only selects (focus mode); a double-click opens the properties popover (#72).
+const selectObject = (name: string) => fireEvent.doubleClick([...document.querySelectorAll('.stc-node-header')].find((e) => e.textContent === name)!);
 
 describe('canvas actions emit one op batch each', () => {
   it('adds an object on the current layer', () => {
@@ -89,7 +90,7 @@ describe('canvas actions emit one op batch each', () => {
     const doc = structuredClone(exampleModel('customer'));
     doc.vvls = [{ id: 'vvl_country', name: 'Country', values: [{ code: 'GB' }] }];
     const { batch } = setup(doc);
-    fireEvent.click(screen.getByText('Birth date', { selector: '.stc-row-name' }).closest('button')!);
+    fireEvent.doubleClick(screen.getByText('Birth date', { selector: '.stc-row-name' }).closest('button')!);
     expect(screen.getByRole('complementary', { name: 'Properties of attribute Birth date' })).toBeTruthy();
     fireEvent.change(field('Type'), { target: { value: 'timestamp' } });
     expect(batch()).toEqual([{ op: 'updateAttribute', id: 'att_birth_date', set: { logicalType: 'timestamp' } }]);
@@ -107,7 +108,7 @@ describe('canvas actions emit one op batch each', () => {
     const doc = structuredClone(exampleModel('customer'));
     doc.vvls = [{ id: 'vvl_segment', name: 'Segment', values: [] }];
     setup(doc);
-    fireEvent.click(screen.getByText('Country', { selector: '.stc-row-name' }).closest('button')!);
+    fireEvent.doubleClick(screen.getByText('Country', { selector: '.stc-row-name' }).closest('button')!);
     const values = [...(field('Valid value list') as HTMLSelectElement).options].map((o) => o.value);
     expect(values).toEqual(['', 'vvl_segment', ...doc.imports.flatMap((i) => i.vvls.map((v) => `${i.model}:${v}`))]);
   });

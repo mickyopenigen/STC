@@ -22,6 +22,8 @@ export interface AttrRow {
   name: string;
   type: string;
   key?: 'primary' | 'alternate';
+  /** Listed in the object's business key. */
+  businessKey?: true;
   /** Name of the referenced VVL, or the raw ref when it is not local. */
   vvl?: string;
   nullable: boolean;
@@ -168,6 +170,7 @@ function attrRows(o: ModelObject, vvlNames: ReadonlyMap<string, string>): AttrRo
     type: typeLabel(a),
     nullable: a.nullable ?? true,
     ...(a.keyRole ? { key: a.keyRole } : {}),
+    ...(o.businessKey?.includes(a.id) ? { businessKey: true as const } : {}),
     ...(a.vvlRef !== undefined ? { vvl: vvlNames.get(a.vvlRef) ?? a.vvlRef } : {}),
   }));
 }
@@ -246,4 +249,20 @@ function physicalGraph(doc: ModelDoc, positions: Map<string, { x: number; y: num
       })),
   );
   return { nodes, edges };
+}
+
+/** Nodes within `depth` hops of `id` (edges in either direction) and the edges among them: focus mode, view state only. */
+export function neighbourhood(edges: readonly Pick<ViewEdge, 'id' | 'source' | 'target'>[], id: string, depth: number): { nodes: Set<string>; edges: Set<string> } {
+  const nodes = new Set([id]);
+  let frontier = nodes;
+  for (let d = 0; d < depth && frontier.size; d++) {
+    const next = new Set<string>();
+    for (const e of edges) {
+      if (frontier.has(e.source) && !nodes.has(e.target)) next.add(e.target);
+      if (frontier.has(e.target) && !nodes.has(e.source)) next.add(e.source);
+    }
+    for (const n of next) nodes.add(n);
+    frontier = next;
+  }
+  return { nodes, edges: new Set(edges.filter((e) => nodes.has(e.source) && nodes.has(e.target)).map((e) => e.id)) };
 }
