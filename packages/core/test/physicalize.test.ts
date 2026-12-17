@@ -185,7 +185,7 @@ describe('FK references and bridge table names', () => {
     const at = (k: number, tail = ''): string => `/relationships/0/physicalization/params/fkColumns/${k}${tail}`;
     expect(diags({ fkReferences: 'businessKey', fkColumns: [{ end: 'from', name: 'cust_sk' }] })).toEqual([['PHYS_PARAM_INVALID', at(0)]]);
     expect(diags({ fkColumns: [{ end: 'from', name: 'a_sk' }, { end: 'from', name: 'b_sk' }] })).toEqual([['PHYS_PARAM_INVALID', at(1)]]);
-    expect(diags({ fkColumns: [{ end: 'from', name: 'Cust-SK' }] })).toEqual([['NAMING_VIOLATION', at(0, '/name')]]);
+    expect(diags({ fkColumns: [{ end: 'from', name: 'Cust-SK' }] })).toEqual([['NAMING_STYLE', at(0, '/name')]]);
   });
 
   it('pins the bridge table name without changing its ID, for a relationship and for the holds link', () => {
@@ -194,12 +194,16 @@ describe('FK references and bridge table names', () => {
     expect([t?.id, t?.name]).toEqual(['tbl_holds', 'customer_account_holding']);
   });
 
-  it('checks a pinned table name against the naming standard and rejects it off a bridge', () => {
+  it('checks a pinned table name against the naming standard and ignores it off a bridge', () => {
     const bad = withRel(c, { tableName: 'Customer-Address' });
-    expect(physicalize(bad, view()).diagnostics.map((d) => [d.code, d.path])).toEqual([['NAMING_VIOLATION', '/relationships/0/physicalization/params/tableName']]);
+    expect(physicalize(bad, view()).diagnostics.map((d) => [d.code, d.path])).toEqual([['NAMING_STYLE', '/relationships/0/physicalization/params/tableName']]);
+    const reserved = { ...withRel(c, { tableName: 'xref' }), settings: { ...c.settings, namingStandard: { reservedWords: ['XREF'] } } };
+    expect(physicalize(reserved, view()).diagnostics.map((d) => [d.code, d.path])).toEqual([['NAMING_VIOLATION', '/relationships/0/physicalization/params/tableName']]);
     const p = doc(productText);
     const fk = { ...p, relationships: p.relationships.map((r) => ({ ...r, physicalization: { params: { tableName: 'x' } } })) };
-    expect(physicalize(fk).diagnostics.map((d) => [d.code, d.path])).toEqual([['PHYS_PARAM_INVALID', '/relationships/0/physicalization/params/tableName']]);
+    const ignored = physicalize(fk);
+    expect(ignored.diagnostics.map((d) => [d.code, d.severity, d.path])).toEqual([['PHYS_PARAM_IGNORED', 'warning', '/relationships/0/physicalization/params/tableName']]);
+    expect(ignored.physical).toEqual(physicalize(p).physical);
   });
 
   it("makes customer drift when product:obj_account's surrogate key changes type", () => {
@@ -264,11 +268,12 @@ describe('subtype patterns', () => {
     expect(tables.find((t) => t.id === 'tbl_loan_application')?.foreignKeys?.[0]?.references).toEqual({ table: 'tbl_party', columns: ['col_party__party_number'] });
   });
 
-  it('rollup: pins the discriminator name; the pin is rejected off rollup', () => {
+  it('rollup: pins the discriminator name; the pin is ignored off rollup', () => {
     const pinned = rollupText.replace('"pattern": "subtype.rollup"', '"params": { "discriminatorColumn": "kind" },\n        "pattern": "subtype.rollup"');
     expect(doc(run(pinned)).physical.find((t) => t.id === 'tbl_party')?.columns.find((c) => c.role === 'discriminator')?.name).toBe('kind');
     const bad = pinned.replace('"pattern": "subtype.rollup"', '"pattern": "subtype.split"');
-    expect(physicalize(doc(bad)).diagnostics.map((d) => [d.code, d.path])).toEqual([['PHYS_PARAM_INVALID', '/objects/3/physicalization/params/discriminatorColumn']]);
+    expect(physicalize(doc(bad)).diagnostics.map((d) => [d.code, d.path])).toEqual([['PHYS_PARAM_IGNORED', '/objects/3/physicalization/params/discriminatorColumn']]);
+    expect(physicalize(doc(bad)).physical).toEqual(physicalize(doc(splitText)).physical);
   });
 
   it('split: subtype tables share the supertype key as PK and FK; relationships stay on the subtype table', () => {

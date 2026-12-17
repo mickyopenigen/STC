@@ -1,35 +1,98 @@
 {
   "$schema": "https://schemas.stc.invalid/model.schema.v1.json",
-  "formatVersion": "1.0",
+  "formatVersion": "1.3",
   "model": {
-    "id": "fixture",
-    "name": "fixture"
+    "id": "lending",
+    "name": "Lending"
   },
   "settings": {},
   "imports": [],
   "vvls": [],
   "objects": [
     {
-      "attributes": [],
-      "id": "obj_customer",
+      "attributes": [
+        {
+          "id": "att_canonical_loan_id",
+          "keyRole": "primary",
+          "logicalType": "uuid",
+          "name": "Canonical loan id",
+          "nullable": false
+        }
+      ],
+      "id": "obj_canonical_loan",
       "layers": [
         "logical"
       ],
-      "name": "obj_customer",
-      "realizes": [
-        "obj_party"
-      ]
+      "name": "Canonical loan"
     },
     {
-      "attributes": [],
-      "id": "obj_party",
+      "attributes": [
+        {
+          "id": "att_mart_loan_id",
+          "keyRole": "primary",
+          "logicalType": "uuid",
+          "name": "Mart loan id",
+          "nullable": false
+        }
+      ],
+      "id": "obj_mart_loan",
       "layers": [
         "logical"
       ],
-      "name": "obj_party"
+      "name": "Mart loan",
+      "realizes": [
+        "obj_canonical_loan"
+      ]
     }
   ],
   "relationships": [],
-  "physical": [],
+  "physical": [
+    {
+      "columns": [
+        {
+          "id": "col_canonical_loan__canonical_loan_id",
+          "name": "canonical_loan_id",
+          "nullable": false,
+          "physicalType": "STRING",
+          "realizes": "att_canonical_loan_id"
+        }
+      ],
+      "generatedBy": {
+        "engineVersion": "0.0.0",
+        "pattern": "1:1"
+      },
+      "id": "tbl_canonical_loan",
+      "name": "canonical_loan",
+      "primaryKey": [
+        "col_canonical_loan__canonical_loan_id"
+      ],
+      "realizes": [
+        "obj_canonical_loan"
+      ]
+    },
+    {
+      "columns": [
+        {
+          "id": "col_mart_loan__mart_loan_id",
+          "name": "mart_loan_id",
+          "nullable": false,
+          "physicalType": "STRING",
+          "realizes": "att_mart_loan_id"
+        }
+      ],
+      "generatedBy": {
+        "engineVersion": "0.0.0",
+        "pattern": "1:1"
+      },
+      "id": "tbl_mart_loan",
+      "name": "mart_loan",
+      "primaryKey": [
+        "col_mart_loan__mart_loan_id"
+      ],
+      "realizes": [
+        "obj_mart_loan"
+      ]
+    }
+  ],
   "diagrams": []
 }

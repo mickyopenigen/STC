@@ -18,7 +18,7 @@ function subtypes(input: ObjectInput, ctx: PhysCtx, rollup: boolean): ObjectInpu
     const p = s.physicalization;
     if (p && p.pattern !== '1:1') ctx.invalid(`${sp}/physicalization/pattern`, s.id, `${s.id} is physicalized by its supertype's ${o.physicalization?.pattern}; its own pattern can only be 1:1.`);
     if (rollup && (p?.params?.partitionBy || p?.params?.clusterBy || p?.params?.tableProperties)) {
-      ctx.invalid(`${sp}/physicalization/params`, s.id, `${s.id} is rolled up into ${o.id}'s table, so only params.columns apply to it.`);
+      ctx.ignored(`${sp}/physicalization/params`, s.id, `${s.id} is rolled up into ${o.id}'s table, so only params.columns apply to it.`);
     }
   }
   return subs;

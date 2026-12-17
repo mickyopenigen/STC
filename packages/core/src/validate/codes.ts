@@ -54,9 +54,14 @@ export const CODES = {
   REL_ENDPOINT_MISSING: { severity: 'error', gates: ALL, description: 'A relationship from/to names an object that does not exist.' },
   REALIZES_TARGET_MISSING: { severity: 'error', gates: ALL, description: 'An object realizes an object that does not exist.' },
   REALIZES_LAYER_INVALID: {
+    severity: 'warning',
+    gates: ALL,
+    description: 'realizes usually links a logical object to a conceptual one (D3a); other layer pairs (e.g. canonical -> mart) are allowed. Fix: check the realizes target, or silence it in settings.diagnostics.',
+  },
+  REALIZES_CYCLE: {
     severity: 'error',
     gates: ALL,
-    description: 'realizes must link a logical object to a conceptual object (D3a).',
+    description: 'An object realizes itself, directly or through a chain of local realizes links. Fix: remove one realizes link in the loop.',
   },
   SUPERTYPE_INVALID: {
     severity: 'error',
@@ -77,12 +82,27 @@ export const CODES = {
   NAMING_VIOLATION: {
     severity: 'error',
     gates: ['validate', 'check'],
-    description: 'A generated or pinned physical name breaks settings.namingStandard or is duplicated; reported on the driving logical element (D48).',
+    description: 'A physical name is duplicated, a reserved word or longer than maxLength (settings.namingStandard); reported on the driving logical element (D48). Fix: rename or pin the name.',
+  },
+  NAMING_STYLE: {
+    severity: 'warning',
+    gates: ['validate', 'check'],
+    description: 'A pinned or configured physical name breaks the settings.namingStandard case; it is used as written (D48). Fix: change the pin to match the case.',
   },
   PHYS_PARAM_INVALID: {
     severity: 'error',
     gates: ['validate', 'check'],
     description: 'Physicalization params or settings cannot be realized (e.g. M:N without bridge, unmapped type, pin on a non-key).',
+  },
+  PHYS_PARAM_IGNORED: {
+    severity: 'warning',
+    gates: ['validate', 'check'],
+    description: 'A physicalization param does not apply to the chosen pattern (e.g. tableName without bridge, discriminatorColumn without subtype.rollup), so generation ignores it. Fix: remove the param or change the pattern.',
+  },
+  SCD2_NO_SURROGATE: {
+    severity: 'warning',
+    gates: ['validate', 'check'],
+    description: 'An scd2 table has no surrogate key (settings.surrogateKey.strategy none), so it is keyed by its business key plus valid-from. Fix: set strategy identity or uuid, or silence it in settings.diagnostics.',
   },
   PHYSICAL_DRIFT: {
     severity: 'error',
@@ -146,6 +166,18 @@ export interface Diagnostic {
   file?: string;
   /** P1: from the pointer map. */
   range?: { start: Pos; end: Pos };
+}
+
+/** settings.diagnostics levels, honoured for warning-class codes only. */
+export type DiagnosticLevels = Readonly<Record<string, 'off' | 'warning' | 'error'>>;
+
+/** Drops or re-levels warning-class diagnostics per settings.diagnostics; error-class codes cannot be changed. Idempotent. */
+export function withDiagnosticLevels(levels: DiagnosticLevels | undefined, diags: Diagnostic[]): Diagnostic[] {
+  if (!levels) return diags;
+  return diags.flatMap((d) => {
+    const level = CODES[d.code].severity === 'warning' && Object.hasOwn(levels, d.code) ? levels[d.code] : undefined;
+    return level === undefined ? [d] : level === 'off' ? [] : [{ ...d, severity: level }];
+  });
 }
 
 export function diag(code: ErrorCode, path: string, objectId: string | null, message: string): Diagnostic {

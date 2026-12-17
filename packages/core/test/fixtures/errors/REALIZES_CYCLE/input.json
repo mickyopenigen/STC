@@ -1,0 +1,36 @@
+{
+  "$schema": "https://schemas.stc.invalid/model.schema.v1.json",
+  "formatVersion": "1.3",
+  "model": {
+    "id": "lending",
+    "name": "Lending"
+  },
+  "settings": {},
+  "imports": [],
+  "vvls": [],
+  "objects": [
+    {
+      "attributes": [
+        {
+          "id": "att_loan_id",
+          "keyRole": "primary",
+          "logicalType": "uuid",
+          "name": "Loan id",
+          "nullable": false
+        }
+      ],
+      "id": "obj_loan",
+      "layers": [
+        "conceptual",
+        "logical"
+      ],
+      "name": "Loan",
+      "realizes": [
+        "obj_loan"
+      ]
+    }
+  ],
+  "relationships": [],
+  "physical": [],
+  "diagrams": []
+}
