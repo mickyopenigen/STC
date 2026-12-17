@@ -70,7 +70,7 @@ const tests: [string, () => Promise<void>][] = [
       const applied = applyText('model', before, ops);
       assert.ok(applied.ok);
       const registry = await workspaceRegistry(dirname(customer().fsPath), (p) => readFile(p, 'utf8').catch(() => undefined));
-      const expected = { text: withPhysical(applied.text, ops, registry?.view) }; // the editor re-physicalizes (D62)
+      const expected = { text: withPhysical(applied.text, ops, registry?.view) }; // the editor re-physicalizes (D63)
       const after = await stateAfter(customer(), (s) => names(s).includes('Branch'), () => api.send(customer().toString(), { type: 'ops', baseVersion: opened.version, ops: ops as never }));
       assert.equal(doc().getText(), expected.text);
       assert.equal(readFileSync(customer().fsPath, 'utf8'), expected.text, 'saved to disk (D52)');

@@ -29,7 +29,7 @@ describe('canvas protocol (host side)', () => {
     const { doc, posted, s } = session(text);
     await s.receive({ type: 'ops', baseVersion: 1, ops: addLoan as never });
     const applied = applyText('model', text, addLoan);
-    const expected = applied.ok && physicalizeText(applied.text); // the editor re-physicalizes (D62)
+    const expected = applied.ok && physicalizeText(applied.text); // the editor re-physicalizes (D63)
     expect(expected && expected.ok && doc.text === expected.text).toBe(true);
     expect([doc.edits, doc.saves, doc.undoStack.length]).toEqual([1, 1, 1]);
     expect(posted).toHaveLength(1);
@@ -81,7 +81,7 @@ describe('canvas protocol (host side)', () => {
   });
 });
 
-describe('auto-physicalize (D62)', () => {
+describe('auto-physicalize (D63)', () => {
   const CUSTOMER = 'customer/customer.model.json';
   const removeRel = [{ op: 'removeRelationship', id: 'rel_customer_address' }];
   const addRel = [

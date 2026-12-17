@@ -58,7 +58,7 @@ const LAYOUT_OPS = new Set(['setLayout', 'addDiagram', 'updateDiagram', 'removeD
 export const layoutOnly = (ops: readonly { op: string }[]): boolean => ops.every((o) => LAYOUT_OPS.has(o.op));
 
 /**
- * The editor re-physicalizes after every logical batch (D62, clarifying D25), so drift never reaches the user.
+ * The editor re-physicalizes after every logical batch (D63, clarifying D25), so drift never reaches the user.
  * If physicalize refuses, the logical text stands and validation surfaces the problem (ARCHITECTURE Decision 4).
  */
 export function withPhysical(text: string, ops: readonly { op: string }[], registry?: RegistryView): string {
