@@ -2,6 +2,7 @@ import { memo, useContext } from 'react';
 import { Handle, Position, type Node, type NodeProps } from '@xyflow/react';
 import type { AttrRow, ObjectNodeData } from '../view/graph.js';
 import { SelectContext } from './context.js';
+import { ProblemBadge, ProblemsContext } from './Problems.js';
 
 export function KeyIcon({ kind }: { kind: 'primary' | 'alternate' | 'foreign' }) {
   const label = `${kind} key`;
@@ -75,12 +76,14 @@ export function AttrList({ rows, selectedId, onSelect }: { rows: readonly AttrRo
 
 export const ObjectNode = memo(function ObjectNode({ data, isConnectable }: NodeProps<Node<ObjectNodeData>>) {
   const select = useContext(SelectContext);
+  const problems = useContext(ProblemsContext).get(data.id);
   return (
     <div className="stc-node" role="group" aria-label={`Object ${data.name}`}>
       <Anchors connectable={isConnectable} />
       <div className="stc-node-bar">
         <button type="button" className="stc-node-header" title={data.id} onClick={() => select({ kind: 'object', id: data.id })}>
           {data.name}
+          <ProblemBadge counts={problems} />
         </button>
         <button type="button" className="stc-node-props" aria-label={`Properties of ${data.name}`} title="Properties (double-click or Enter)" onClick={() => select({ kind: 'object', id: data.id }, true)}>
           <span aria-hidden="true">⋯</span>
