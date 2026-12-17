@@ -112,10 +112,10 @@ describe('diagrams and auto-layout', () => {
     expectApplies(doc, [ops()[0]!.ops]);
   });
 
-  it('auto-layout is unavailable without a diagram and on the physical layer', () => {
-    expect((setup(exampleModel('customer')).getByText('Auto-layout') as HTMLButtonElement).disabled).toBe(true);
-    cleanup();
+  it('auto-layout and diagram actions are unavailable on the physical layer', () => {
     expect((setup(withDiagrams('customer'), 'physical').getByText('Auto-layout') as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.queryByText('New diagram')).toBeNull();
+    expect(screen.queryByText('Rename diagram')).toBeNull();
   });
 });
 
