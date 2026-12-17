@@ -1,7 +1,7 @@
 // Host side of the canvas protocol (ARCHITECTURE §9, Decision 11), free of the `vscode` module so it is unit-tested.
 // The TextDocument is the source of truth: the canvas sends op batches, the host applies them through core and
 // writes the result back as one minimal edit (one undo step), then posts fresh state.
-import { applyText, load, modelKind, physicalizeText, validateText, type RegistryView } from '@stc/core';
+import { applyText, CODES, load, modelKind, physicalizeText, validateText, type Diagnostic, type RegistryView } from '@stc/core';
 import type { CanvasToHost, GhostObject, HostToCanvas, StateMessage } from '@stc/canvas';
 import type { ModelDoc } from '@stc/schema';
 
@@ -20,7 +20,8 @@ export interface SessionDoc {
  */
 export function buildState(text: string, version: number, registry?: RegistryView): StateMessage {
   const loaded = load(text, modelKind);
-  const diagnostics = validateText('model', text, { gate: 'validate', registry });
+  // Every diagnostic carries a hint (the code's generic fix when core has no specific one), for Problems and the canvas.
+  const diagnostics = withHints(validateText('model', text, { gate: 'validate', registry }));
   const ghosts = loaded.ok && registry ? ghostsFor(loaded.doc, registry) : [];
   return {
     type: 'state',
@@ -32,6 +33,9 @@ export function buildState(text: string, version: number, registry?: RegistryVie
     ...(ghosts.length ? { ghosts } : {}),
   };
 }
+
+/** Fills each diagnostic's missing `hint` with its code's generic fix text. */
+export const withHints = (diags: Diagnostic[]): Diagnostic[] => diags.map((d) => (d.hint ? d : { ...d, hint: CODES[d.code].fix }));
 
 /** Objects of other registry models that this model's diagrams place (`<modelId>:<objectId>`), sorted by ref. */
 export function ghostsFor(doc: ModelDoc, registry: RegistryView): GhostObject[] {
@@ -61,10 +65,26 @@ export const layoutOnly = (ops: readonly { op: string }[]): boolean => ops.every
  * The editor re-physicalizes after every logical batch (D63, clarifying D25), so drift never reaches the user.
  * If physicalize refuses, the logical text stands and validation surfaces the problem (ARCHITECTURE Decision 4).
  */
-export function withPhysical(text: string, ops: readonly { op: string }[], registry?: RegistryView): string {
-  if (layoutOnly(ops)) return text;
+export function withPhysical(text: string, ops: readonly { op: string }[], registry?: RegistryView, force = false): string {
+  if (!force && layoutOnly(ops)) return text;
   const p = physicalizeText(text, { registry });
   return p.ok ? p.text : text;
+}
+
+/**
+ * The one edit an op batch makes to `text` (null when nothing changes): ops through core, then physicalize after a
+ * logical batch or when `physicalize` (a Fix's flag). Shared by canvas batches and Problems-panel quick fixes.
+ */
+export function batchEdit(
+  text: string,
+  ops: unknown,
+  registry?: RegistryView,
+  physicalize = false,
+): { ok: true; edit: ReturnType<typeof minimalEdit> | null } | { ok: false; errors: Diagnostic[] } {
+  const r = applyText('model', text, ops, { registry });
+  if (!r.ok) return r;
+  const next = withPhysical(r.text, ops as { op: string }[], registry, physicalize);
+  return { ok: true, edit: next === text ? null : minimalEdit(text, next) };
 }
 
 export class Session {
@@ -103,23 +123,23 @@ export class Session {
   receive(message: CanvasToHost): Promise<void> {
     if (message.type === 'ready') return this.postState();
     if (message.type !== 'ops') return Promise.resolve();
-    this.queue = this.queue.then(() => this.applyBatch(message.ops, message.baseVersion));
+    this.queue = this.queue.then(() => this.applyBatch(message.ops, message.baseVersion, message.physicalize === true));
     return this.queue;
   }
 
-  private async applyBatch(ops: unknown, baseVersion: number): Promise<void> {
+  private async applyBatch(ops: unknown, baseVersion: number, physicalize: boolean): Promise<void> {
     if (baseVersion !== this.doc.version) {
       this.post({ type: 'rejected', baseVersion, diagnostics: [] });
       return this.postState();
     }
     const registry = await this.registry();
     const text = this.doc.getText();
-    if (this.doc.version !== baseVersion) return this.applyBatch(ops, baseVersion);
+    if (this.doc.version !== baseVersion) return this.applyBatch(ops, baseVersion, physicalize);
     // Batch errors point into the op batch, not the text, so they carry no range.
-    const r = applyText('model', text, ops, { registry });
-    if (!r.ok) return this.post({ type: 'rejected', baseVersion, diagnostics: r.errors });
-    if (!r.changed) return;
-    const e = minimalEdit(text, withPhysical(r.text, ops as { op: string }[], registry));
+    const r = batchEdit(text, ops, registry, physicalize);
+    if (!r.ok) return this.post({ type: 'rejected', baseVersion, diagnostics: withHints(r.errors) });
+    if (!r.edit) return;
+    const e = r.edit;
     if (!(await this.doc.edit(e.start, e.end, e.text))) this.post({ type: 'rejected', baseVersion, diagnostics: [] });
     await this.postState();
   }
