@@ -1,0 +1,134 @@
+[
+  {
+    "columns": [
+      {
+        "id": "col_account__account_number",
+        "name": "account_number",
+        "nullable": false,
+        "physicalType": "STRING",
+        "realizes": "att_account_number"
+      },
+      {
+        "id": "col_account__opened_on",
+        "name": "opened_on",
+        "nullable": false,
+        "physicalType": "DATE",
+        "realizes": "att_opened_on"
+      },
+      {
+        "id": "col_account__currency",
+        "name": "currency",
+        "nullable": false,
+        "physicalType": "STRING",
+        "realizes": "att_currency"
+      }
+    ],
+    "generatedBy": {
+      "engineVersion": "0.0.0",
+      "pattern": "1:1"
+    },
+    "id": "tbl_account",
+    "name": "account",
+    "primaryKey": [
+      "col_account__account_number"
+    ],
+    "realizes": [
+      "obj_account"
+    ]
+  },
+  {
+    "columns": [
+      {
+        "id": "col_loan__loan_id",
+        "name": "loan_id",
+        "nullable": false,
+        "physicalType": "STRING",
+        "realizes": "att_loan_id"
+      },
+      {
+        "id": "col_loan__product_type",
+        "name": "product_type",
+        "nullable": false,
+        "physicalType": "STRING",
+        "realizes": "att_product_type"
+      },
+      {
+        "id": "col_loan__principal",
+        "name": "principal",
+        "nullable": false,
+        "physicalType": "DECIMAL(18,2)",
+        "realizes": "att_principal"
+      },
+      {
+        "id": "col_loan__interest_rate",
+        "name": "interest_rate",
+        "nullable": true,
+        "physicalType": "DECIMAL(7,4)",
+        "realizes": "att_interest_rate"
+      },
+      {
+        "id": "col_loan__maturity_date",
+        "name": "maturity_date",
+        "nullable": true,
+        "physicalType": "DATE",
+        "realizes": "att_maturity_date"
+      },
+      {
+        "id": "col_loan__account_number",
+        "name": "account_number",
+        "nullable": true,
+        "physicalType": "STRING",
+        "role": "foreignKey"
+      },
+      {
+        "id": "col_loan__discriminator",
+        "name": "loan_type",
+        "nullable": false,
+        "physicalType": "STRING",
+        "role": "discriminator"
+      },
+      {
+        "id": "col_loan__property_postcode",
+        "name": "property_postcode",
+        "nullable": true,
+        "physicalType": "STRING",
+        "realizes": "att_property_postcode"
+      },
+      {
+        "id": "col_loan__purpose",
+        "name": "purpose",
+        "nullable": true,
+        "physicalType": "STRING",
+        "realizes": "att_purpose"
+      }
+    ],
+    "foreignKeys": [
+      {
+        "columns": [
+          "col_loan__account_number"
+        ],
+        "realizes": "rel_account_loans",
+        "references": {
+          "columns": [
+            "col_account__account_number"
+          ],
+          "table": "tbl_account"
+        }
+      }
+    ],
+    "generatedBy": {
+      "engineVersion": "0.0.0",
+      "pattern": "subtype.rollup"
+    },
+    "id": "tbl_loan",
+    "name": "loan",
+    "primaryKey": [
+      "col_loan__loan_id"
+    ],
+    "realizes": [
+      "obj_loan",
+      "obj_mortgage",
+      "obj_personal_loan"
+    ]
+  }
+]
