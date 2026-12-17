@@ -95,6 +95,15 @@ importers:
         specifier: ^4.11.0
         version: 4.11.0
 
+  packages/dq:
+    dependencies:
+      '@stc/core':
+        specifier: workspace:*
+        version: link:../core
+      '@stc/schema':
+        specifier: workspace:*
+        version: link:../schema
+
   packages/generators:
     dependencies:
       '@stc/core':

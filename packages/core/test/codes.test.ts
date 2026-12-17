@@ -63,8 +63,9 @@ describe('error-code catalogue', () => {
     expect(readdirSync(dir).sort()).toEqual([...codes].sort());
   });
 
-  // Compile-target codes (fixture has from.json) need the target, so packages/generators/test runs those fixtures.
-  it.each(codes.filter((c) => !existsSync(new URL(`${c}/from.json`, dir))))('%s fixture produces exactly that code', (code) => {
+  // Compile-target codes (fixture has from.json) need the target, so packages/generators/test runs those fixtures;
+  // likewise DQ codes (fixture has model.json) run in packages/dq/test.
+  it.each(codes.filter((c) => !['from.json', 'model.json'].some((f) => existsSync(new URL(`${c}/${f}`, dir)))))('%s fixture produces exactly that code', (code) => {
     const at = new URL(`${code}/`, dir);
     expect(existsSync(new URL('input.json', at))).toBe(true);
     const got = diagnose(at);
@@ -96,7 +97,7 @@ describe('machine-applicable fixes', () => {
   }
 
   // Validate-gate fixtures: every offered fix clears its diagnostic. Apply-gate (ops.json) fixes replace the failing op.
-  const fixed = codes.filter((c) => !['from.json', 'base.json'].some((f) => existsSync(new URL(`${c}/${f}`, dir))));
+  const fixed = codes.filter((c) => !['from.json', 'base.json', 'model.json'].some((f) => existsSync(new URL(`${c}/${f}`, dir))));
   it.each(fixed)('%s: every offered fix clears its diagnostic', (code) => {
     const at = new URL(`${code}/`, dir);
     const input = readFileSync(new URL('input.json', at), 'utf8');
