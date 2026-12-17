@@ -11,7 +11,7 @@ const pkgDir = fileURLToPath(new URL('..', import.meta.url));
 const dist = new URL('../dist/', import.meta.url);
 const HOST = 'https://schemas.stc.invalid/';
 
-export const SCHEMA_NAMES = ['model', 'registry', 'ontology', 'ops', 'cli-result', 'commands'];
+export const SCHEMA_NAMES = ['model', 'registry', 'ontology', 'ops', 'cli-result', 'commands', 'dq', 'question', 'cogitator-manifest', 'ledger'];
 const schemas = Object.fromEntries(
   SCHEMA_NAMES.map((n) => [n, JSON.parse(readFileSync(new URL(`../src/${n}.schema.v1.json`, import.meta.url), 'utf8'))]),
 );
@@ -25,6 +25,12 @@ const exportsMap = {
   validateModelOps: [`${HOST}ops.schema.v1.json#/$defs/modelOpBatch`, 'ModelOpBatch'],
   validateRegistryOps: [`${HOST}ops.schema.v1.json#/$defs/registryOpBatch`, 'RegistryOpBatch'],
   validateCliResult: [`${HOST}cli-result.schema.v1.json`, 'CliResult'],
+  validateDq: [`${HOST}dq.schema.v1.json`, 'DqDoc'],
+  validateDqOps: [`${HOST}dq.schema.v1.json#/$defs/dqOpBatch`, 'DqOpBatch'],
+  validateOntologyOps: [`${HOST}ontology.schema.v1.json#/$defs/ontologyOpBatch`, 'OntologyOpBatch'],
+  validateQuestionSet: [`${HOST}question.schema.v1.json`, 'QuestionSet'],
+  validateCogitatorManifest: [`${HOST}cogitator-manifest.schema.v1.json`, 'CogitatorManifest'],
+  validateLedger: [`${HOST}ledger.schema.v1.json`, 'Ledger'],
 };
 for (const [key, def] of Object.entries(schemas.commands.$defs)) {
   exportsMap[`validate${cap(key)}Input`] = [`${HOST}commands.schema.v1.json#/$defs/${key}`, def.title];
@@ -52,12 +58,16 @@ await build({
 const tsRoot = {
   title: 'StcSchemas',
   type: 'object',
-  properties: Object.fromEntries(SCHEMA_NAMES.map((n) => [n, { $ref: `${HOST}${n}.schema.v1.json` }])),
+  // Every validator target too, so $defs no schema root reaches (e.g. dq op batches) still get a type.
+  properties: Object.fromEntries([
+    ...SCHEMA_NAMES.map((n) => [n, { $ref: `${HOST}${n}.schema.v1.json` }]),
+    ...Object.entries(refs).map(([name, ref]) => [name, { $ref: ref }]),
+  ]),
   additionalProperties: false,
 };
-// TS cannot express "at least one of these keys": drop anyOf-of-required for types only.
+// TS cannot express "at least one / exactly one of these keys": drop anyOf/oneOf-of-required for types only.
 const tsSchemas = JSON.parse(JSON.stringify(schemas), (_k, v) => {
-  if (v?.anyOf?.every((b) => Object.keys(b).join() === 'required')) delete v.anyOf;
+  for (const k of ['anyOf', 'oneOf']) if (v?.[k]?.every((b) => Object.keys(b).join() === 'required')) delete v[k];
   return v;
 });
 const types = await compile(tsRoot, 'StcSchemas', {

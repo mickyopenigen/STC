@@ -1,0 +1,105 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.stc.invalid/cogitator-manifest.schema.v1.json",
+  "title": "CogitatorManifest",
+  "description": "manifest.json written next to the generated data and ledger.",
+  "type": "object",
+  "properties": {
+    "$schema": {
+      "type": "string",
+      "pattern": "/cogitator-manifest\\.schema\\.v1\\.json$"
+    },
+    "formatVersion": {
+      "$ref": "model.schema.v1.json#/$defs/formatVersion"
+    },
+    "engineVersion": {
+      "type": "string",
+      "minLength": 1
+    },
+    "seed": {
+      "type": "string",
+      "minLength": 1
+    },
+    "rows": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "includeViolations": {
+      "type": "boolean"
+    },
+    "format": {
+      "enum": [
+        "parquet",
+        "delta",
+        "csv"
+      ]
+    },
+    "models": {
+      "type": "array",
+      "items": {
+        "title": "ManifestModel",
+        "type": "object",
+        "properties": {
+          "id": {
+            "$ref": "model.schema.v1.json#/$defs/modelId"
+          },
+          "modelHash": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$"
+          },
+          "dqHash": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$"
+          }
+        },
+        "required": [
+          "id",
+          "modelHash"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "coverage": {
+      "type": "array",
+      "items": {
+        "title": "ScenarioCoverage",
+        "type": "object",
+        "properties": {
+          "scenario": {
+            "$ref": "dq.schema.v1.json#/$defs/qualifiedScenarioRef"
+          },
+          "target": {
+            "$ref": "dq.schema.v1.json#/$defs/coverage"
+          },
+          "achievedRows": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "achievedShare": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1
+          }
+        },
+        "required": [
+          "scenario",
+          "target",
+          "achievedRows",
+          "achievedShare"
+        ],
+        "additionalProperties": false
+      }
+    }
+  },
+  "required": [
+    "formatVersion",
+    "engineVersion",
+    "seed",
+    "rows",
+    "includeViolations",
+    "format",
+    "models",
+    "coverage"
+  ],
+  "additionalProperties": false
+}

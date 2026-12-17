@@ -1,5 +1,32 @@
 {
   "$schema": "https://schemas.stc.invalid/ontology.schema.v1.json",
   "formatVersion": "1.0",
-  "terms": []
+  "concepts": [
+    { "id": "cpt_loan", "name": "Loan", "object": "obj_loan", "status": "validated", "provenance": { "source": "generated", "env": "dev", "createdAt": "2026-12-01T09:00:00Z" } }
+  ],
+  "properties": [
+    { "id": "prp_principal", "name": "Principal", "concept": "cpt_loan", "attribute": "att_principal", "status": "proposed", "provenance": { "source": "generated", "env": "dev", "createdAt": "2026-12-01T09:00:00Z" } }
+  ],
+  "relations": [
+    { "id": "nrl_account_loans", "name": "Account holds loans", "from": "cpt_account", "to": "cpt_loan", "relationship": "rel_account_loans", "status": "proposed", "provenance": { "source": "generated", "env": "dev", "createdAt": "2026-12-01T09:00:00Z" } }
+  ],
+  "terms": [
+    { "id": "trm_outstanding_balance", "name": "Outstanding balance", "definition": "Principal still owed on a loan.", "refersTo": ["att_principal", "mtr_total_principal"], "status": "proposed", "provenance": { "source": "agent", "env": "dev", "agent": "query-agent", "session": "s-0001", "createdAt": "2026-12-02T10:15:00Z" } }
+  ],
+  "synonyms": [
+    { "id": "syn_loan_balance", "term": "trm_outstanding_balance", "text": "loan balance", "status": "proposed", "provenance": { "source": "agent", "env": "dev", "createdAt": "2026-12-02T10:15:00Z" } }
+  ],
+  "metrics": [
+    { "id": "mtr_total_principal", "name": "Total principal", "object": "obj_loan", "aggregation": "sum", "measure": "att_principal", "status": "validated", "provenance": { "source": "agent", "env": "dev", "createdAt": "2026-12-02T10:15:00Z", "evidence": [{ "question": "What is the total loan principal?", "query": "select sum(principal) from loan", "resultHash": "0000000000000000000000000000000000000000000000000000000000000000" }] } }
+  ],
+  "rules": [
+    { "id": "rul_mortgage_principal_positive", "name": "Mortgages have a positive principal", "object": "obj_loan", "expr": { "op": "or", "args": [{ "op": "ne", "left": { "attr": "att_product_type" }, "right": { "value": "MORTGAGE" } }, { "op": "gt", "left": { "attr": "att_principal" }, "right": { "value": 0 } }] }, "status": "contested", "provenance": { "source": "human", "env": "dev", "createdAt": "2026-12-03T08:00:00.123Z" } }
+  ],
+  "joinPaths": [
+    { "id": "jpt_loan_to_currency", "name": "Loan to currency", "from": "obj_loan", "to": "obj_account", "via": ["rel_account_loans"], "status": "proposed", "provenance": { "source": "agent", "env": "dev", "createdAt": "2026-12-02T10:15:00Z" } },
+    { "id": "jpt_customer_to_loan", "name": "Customer to loan", "from": "customer:obj_customer", "to": "product:obj_loan", "via": ["lnk_holds", "product:rel_account_loans"], "status": "proposed", "provenance": { "source": "agent", "env": "dev", "createdAt": "2026-12-02T10:15:00Z" } }
+  ],
+  "examples": [
+    { "id": "exm_total_principal_by_currency", "question": "Total loan principal by currency", "query": "select a.currency, sum(l.principal) from loan l join account a using (account_id) group by 1", "uses": ["mtr_total_principal", "jpt_loan_to_currency"], "status": "proposed", "provenance": { "source": "agent", "env": "dev", "createdAt": "2026-12-02T10:15:00Z" } }
+  ]
 }
