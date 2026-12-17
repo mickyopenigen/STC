@@ -5,12 +5,12 @@ import type { DiagramNode, ModelOp } from '@stc/schema';
 import { addDiagram, addObject, connect, removeAttribute, removeObject, renameDiagram } from '../edit/ops.js';
 import type { HostPort, StateMessage } from '../protocol.js';
 import { buildGraph, GRID, neighbourhood, pickDiagram, VIEW_LAYERS, type ViewLayer } from '../view/graph.js';
-import { problemCounts, type ProblemTarget } from '../view/problems.js';
+import { problemCounts, type ProblemCounts, type ProblemTarget } from '../view/problems.js';
 import { autoLayoutNodes, movedNodes, shownNodes } from '../view/layout.js';
 import { CanvasEnvContext, SelectContext, type CanvasEnv, type Selection } from './context.js';
 import { PropertiesPanel } from './PropertiesPanel.js';
 import { PropertiesPopover } from './Popover.js';
-import { ProblemsContext, ProblemsDrawer } from './Problems.js';
+import { ProblemsDrawer } from './Problems.js';
 import { CrowsFootEdge, CrowsFootMarkers } from './CrowsFootEdge.js';
 import { GhostNode } from './GhostNode.js';
 import { Landscape } from './Landscape.js';
@@ -194,37 +194,43 @@ export function Canvas({ state, layer, onLayerChange, host, rejected, landscapeR
     [doc, selection, selectedAttr],
   );
   const focus = useMemo(() => (graph && selected ? neighbourhood(graph.edges, selected, depth) : null), [graph, selected, depth]);
+  // Badge counts ride in node/edge data only where non-zero, so nodes without problems keep their data and skip re-rendering.
+  const counts = useMemo(() => (doc && state ? problemCounts(doc, state.diagnostics) : new Map<string, ProblemCounts>()), [doc, state]);
   const focusClass = (set: Set<string> | undefined, id: string) => (set ? (set.has(id) ? 'stc-focus' : 'stc-dim') : '');
   const nodes = useMemo<Node[]>(
     () =>
-      (graph?.nodes ?? []).map((n) => ({
-        ...n,
-        // nopan: a double-click on an object opens its properties instead of zooming.
-        className: `${focusClass(focus?.nodes, n.id)}${editable && n.type === 'object' ? ' nopan' : ''}`,
-        ...(drag?.id === n.id ? { position: drag.position } : {}),
-        ...(selectedAttr && n.id === selected ? { data: { ...n.data, selectedAttr } } : {}),
-        // Moving a ghost only changes this model's diagram, so ghosts drag like local objects.
-        draggable: editable && n.type !== 'table',
-        connectable: editable && n.type === 'object',
-        deletable: false,
-        selectable: true,
-        selected: n.id === selected,
-      })),
-    [graph, drag, editable, selected, selectedAttr, focus],
+      (graph?.nodes ?? []).map((n) => {
+        const sel = selectedAttr && n.id === selected;
+        const problems = counts.get(n.id);
+        return {
+          ...n,
+          // nopan: a double-click on an object opens its properties instead of zooming.
+          className: `${focusClass(focus?.nodes, n.id)}${editable && n.type === 'object' ? ' nopan' : ''}`,
+          ...(drag?.id === n.id ? { position: drag.position } : {}),
+          ...(sel || problems ? { data: { ...n.data, ...(sel ? { selectedAttr } : {}), ...(problems ? { problems } : {}) } } : {}),
+          // Moving a ghost only changes this model's diagram, so ghosts drag like local objects.
+          draggable: editable && n.type !== 'table',
+          connectable: editable && n.type === 'object',
+          deletable: false,
+          selectable: true,
+          selected: n.id === selected,
+        };
+      }),
+    [graph, drag, editable, selected, selectedAttr, focus, counts],
   );
   const edges = useMemo<Edge[]>(
     () =>
       (graph?.edges ?? []).map((e) => ({
         ...e,
+        ...(counts.has(e.id) ? { data: { ...e.data, problems: counts.get(e.id) } } : {}),
         className: focusClass(focus?.edges, e.id),
         deletable: false,
         reconnectable: false,
         selectable: true,
         selected: selection?.kind === 'relationship' && selection.id === e.id,
       })),
-    [graph, selection, focus],
+    [graph, selection, focus, counts],
   );
-  const counts = useMemo(() => (doc && state ? problemCounts(doc, state.diagnostics) : new Map()), [doc, state]);
   const env = useMemo<CanvasEnv | null>(() => (doc ? { doc, host, ...(registry ? { registry } : {}) } : null), [doc, host, registry]);
 
   if (!state) return <div className="stc-canvas stc-empty">Waiting for the model…</div>;
@@ -436,7 +442,6 @@ export function Canvas({ state, layer, onLayerChange, host, rejected, landscapeR
         {mode === 'diagram' && env && (
           <CanvasEnvContext.Provider value={env}>
             <SelectContext.Provider value={choose}>
-            <ProblemsContext.Provider value={counts}>
             <CrowsFootMarkers />
             {nodes.length === 0 && <div className="stc-empty">No {LAYER_LABEL[layer].toLowerCase()} elements in this model.</div>}
             <div className="stc-flow" aria-describedby="stc-shortcuts">
@@ -478,7 +483,6 @@ export function Canvas({ state, layer, onLayerChange, host, rejected, landscapeR
                 )}
               </ReactFlow>
             </div>
-            </ProblemsContext.Provider>
             </SelectContext.Provider>
           </CanvasEnvContext.Provider>
         )}

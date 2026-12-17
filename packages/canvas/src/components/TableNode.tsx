@@ -1,12 +1,13 @@
 // Physical tables are generated (D23): this node has no edit affordances and no op constructors.
 // It only explains what drives each element and offers "Go to source".
-import { memo, useContext, useMemo, useState } from 'react';
+import { memo, useMemo, useState } from 'react';
 import type { Node, NodeProps } from '@xyflow/react';
 import { drivenBy, type SourceLocation } from '@stc/core/query';
 import type { ModelDoc, RegistryDoc } from '@stc/schema';
 import type { TableNodeData } from '../view/graph.js';
 import { useCanvasEnv } from './context.js';
-import { ProblemBadge, ProblemsContext } from './Problems.js';
+import type { ProblemCounts } from '../view/problems.js';
+import { ProblemBadge } from './Problems.js';
 import { Anchors, KeyIcon } from './ObjectNode.js';
 
 /** Human label for a source location: the element's name and id. */
@@ -65,7 +66,6 @@ function DrivenByPanel({ elementId }: { elementId: string }) {
 export const TableNode = memo(function TableNode({ data }: NodeProps<Node<TableNodeData>>) {
   // Which element's "driven by" panel is open: the table or one column. View state only.
   const [active, setActive] = useState<string | null>(null);
-  const problems = useContext(ProblemsContext).get(data.id);
   const focusable = (id: string) => ({
     tabIndex: 0,
     onMouseEnter: () => setActive(id),
@@ -76,7 +76,7 @@ export const TableNode = memo(function TableNode({ data }: NodeProps<Node<TableN
       <Anchors />
       <div className="stc-node-header" {...focusable(data.id)}>
         {data.name} <span className="stc-chip">{data.pattern}</span>
-        <ProblemBadge counts={problems} />
+        <ProblemBadge counts={data.problems as ProblemCounts | undefined} />
       </div>
       <ul className="stc-rows">
         {data.columns.map((c) => (

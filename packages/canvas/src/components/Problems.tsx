@@ -1,11 +1,7 @@
 // Diagnostics on the canvas (#89): count badges for nodes and edges, and the collapsible Problems drawer.
-import { createContext } from 'react';
 import type { Diagnostic, Fix } from '@stc/core';
 import type { ModelDoc } from '@stc/schema';
 import { problemTarget, type ProblemCounts, type ProblemTarget } from '../view/problems.js';
-
-/** Error and warning counts per node/edge id, for the badges. */
-export const ProblemsContext = createContext<ReadonlyMap<string, ProblemCounts>>(new Map());
 
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
 
