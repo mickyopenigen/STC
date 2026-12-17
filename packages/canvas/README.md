@@ -35,7 +35,11 @@ Every action posts one `ops` batch at the state's `version`; the host applies it
 | `F2`, then **Rename** | `updateObject` `set.name` |
 | `Delete` / `Backspace` on an object | `removeRelationship` for its relationships, `setLayout` without it for each diagram that places it, then `removeObject` (core still refuses other references). On a focused attribute row: `removeAttribute`. |
 | Toolbar **Add object** | `addObject` on the current layer |
-| Drag from an object's right handle to another's left handle | `addRelationship` (1:N, named after both ends) |
+| Drag from object A's right handle onto object B (its left handle or a key row's) | `addRelationship` `1:N` with `from` B (the one side) and `to` A (A references B), named "A B", no pattern (D62). Physicalizes to an FK column on A's table. |
+| Drag from an attribute row of A (right handle, shown on hover) onto B's key row or B | One batch: `addRelationship` as above with the id core would assign, then `updateAttribute` `set.fkOf { relationship, attr? }` declaring the attribute as the FK (D43); `attr` is the key row dropped on. Core checks the types (`FK_ATTRIBUTE_INVALID`). |
+| Physical layer: drag from a column of a table onto a key column (or the table) of another | The same logical ops: tables resolve to the object they realize, columns to the attribute they realize. Tables of relationships, registry links and ghost nodes are not drop targets (tooltip). Physical regenerates in the host (D63). |
+| `Escape` during a connect drag | Cancels it; nothing is posted |
+| Object properties: **References** an object, then **Add relationship** | The table → table batch above (the keyboard path) |
 | Click a node header, attribute row or relationship edge | Selects it for the properties panel (view state only) |
 | Properties panel fields (SPEC §6) | `updateObject` / `updateAttribute` / `updateRelationship` with `set`, or `unset` when cleared; cardinality and optionality are relationship fields; the VVL picker (local plus imported VVLs) uses `assignVvl`; layers use `setLayers` |
 | Panel attribute list: **Up** / **Down** / **Delete** / **Add attribute** | `moveAttribute` / `removeAttribute` / `addAttribute` |

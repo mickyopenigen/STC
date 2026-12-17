@@ -2,6 +2,7 @@
 // view/layout.ts. These only read the
 // model to name targets; core validates and applies. There are deliberately no builders for physical
 // elements (D23): nothing here takes a tbl_/col_ id or writes the `physical` section.
+import { uniqueId } from '@stc/core/query';
 import type { DiagramNode, Layer, LogicalType, ModelDoc, ModelOp, ModelOpBatch, ObjectPhysicalization, RelationshipPhysicalization } from '@stc/schema';
 
 export type ElementKind = 'object' | 'attribute' | 'relationship';
@@ -36,10 +37,27 @@ export function setField(kind: ElementKind, id: string, key: string, value: unkn
 
 export const setLayers = (id: string, layers: [Layer, ...Layer[]]): ModelOpBatch => [{ op: 'setLayers', id, layers }];
 
-/** A new relationship from a drag between two objects; the user renames it and sets cardinality afterwards. */
-export function connect(doc: ModelDoc, from: string, to: string): ModelOpBatch {
-  const name = (id: string): string => doc.objects.find((o) => o.id === id)?.name ?? id;
-  return [{ op: 'addRelationship', name: `${name(from)} ${name(to)}`, from, to, cardinality: '1:N' }];
+/** One end of a connect gesture: an object, or one of its attributes (the attribute's owner wins). */
+export interface ConnectEnd {
+  object: string;
+  attr?: string;
+}
+
+/**
+ * A drag from `child` onto `parent`: a 1:N relationship with the parent on the one side (`from`, SPEC §6), so
+ * the child holds the FK. Named after both ends in drag order; no pattern (D62). Dragged from an attribute,
+ * that attribute is declared as the FK (fkOf, D43) of the key it was dropped on, in the same batch.
+ */
+export function connect(doc: ModelDoc, child: ConnectEnd, parent: ConnectEnd): ModelOpBatch {
+  const owner = (e: ConnectEnd): string => (e.attr && doc.objects.find((o) => o.attributes.some((a) => a.id === e.attr))?.id) || e.object;
+  const [to, from] = [owner(child), owner(parent)];
+  const name = [to, from].map((id) => doc.objects.find((o) => o.id === id)?.name ?? id).join(' ');
+  if (!child.attr) return [{ op: 'addRelationship', name, from, to, cardinality: '1:N' }];
+  const id = uniqueId('rel', name, new Set(doc.relationships.map((r) => r.id)));
+  return [
+    { op: 'addRelationship', id, name, from, to, cardinality: '1:N' },
+    { op: 'updateAttribute', id: child.attr, set: { fkOf: { relationship: id, ...(parent.attr ? { attr: parent.attr } : {}) } } },
+  ];
 }
 
 export const removeRelationship = (id: string): ModelOpBatch => [{ op: 'removeRelationship', id }];

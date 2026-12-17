@@ -275,6 +275,24 @@ export function PropertiesPanel({ doc, selection, select, emit }: PropertiesPane
                 </li>
               ))}
           </ul>
+          {/* The keyboard path for drag-to-connect: same ops as dragging this object onto the chosen one. */}
+          <form
+            className="stc-inline-form"
+            onSubmit={(e) => {
+              e.preventDefault();
+              const parent = String(new FormData(e.currentTarget).get('parent') ?? '');
+              if (parent) emit(edit.connect(doc, { object: object.id }, { object: parent }));
+            }}
+          >
+            <select name="parent" aria-label={`Object ${object.name} references`}>
+              {doc.objects.map((o) => (
+                <option key={o.id} value={o.id}>
+                  {o.name}
+                </option>
+              ))}
+            </select>
+            <button type="submit">Add relationship</button>
+          </form>
         </section>
         <PhysicalizationEditor target={object.id} value={object.physicalization} patterns={['1:1', 'scd2']} patternRequired emit={emit} />
       </aside>
