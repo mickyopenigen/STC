@@ -1,4 +1,4 @@
-import { serialize, type DocumentKind } from '@stc/core';
+import { CODES, serialize, type CodeInfo, type DocumentKind } from '@stc/core';
 import type { CliDiagnostic, CommandResult, CommandSpec } from './command.js';
 
 // The canonical serializer only reads normalize, sectionOrder and collections; a result has no ID collections.
@@ -13,10 +13,21 @@ export const toJson = (value: unknown): string => serialize(value, PLAIN);
 /** What `--json` prints, and (P2) what MCP returns. */
 export const renderJson = (result: CommandResult<unknown>): string => serialize(result, RESULT);
 
-const line = (d: CliDiagnostic): string =>
-  `${d.file ? `${d.file}: ` : ''}${d.severity} ${d.code}${d.path ? ` ${d.path}` : ''}${d.opIndex === undefined ? '' : ` (op ${d.opIndex})`}: ${d.message}`;
+/** `severity CODE path (op n): message`, then an indented `fix:` line (the hint, else the code's generic fix). */
+const lines = (d: CliDiagnostic, indent: string): string[] => {
+  const fix = d.hint ?? (CODES as Record<string, CodeInfo | undefined>)[d.code]?.fix;
+  const head = `${indent}${d.severity} ${d.code}${d.path ? ` ${d.path}` : ''}${d.opIndex === undefined ? '' : ` (op ${d.opIndex})`}: ${d.message}`;
+  return fix ? [head, `${indent}  fix: ${fix}`] : [head];
+};
+
+/** Diagnostics grouped by file, in first-seen order; ones without a file come first-seen too, unindented and with no header. */
+function diagnosticLines(diagnostics: readonly CliDiagnostic[]): string[] {
+  const groups = new Map<string, CliDiagnostic[]>();
+  for (const d of diagnostics) groups.set(d.file ?? '', [...(groups.get(d.file ?? '') ?? []), d]);
+  return [...groups].flatMap(([file, ds]) => (file ? [file, ...ds.flatMap((d) => lines(d, '  '))] : ds.flatMap((d) => lines(d, ''))));
+}
 
 export function renderHuman<I, O>(spec: CommandSpec<I, O>, result: CommandResult<O>): string {
-  const text = [spec.renderHuman(result), ...result.diagnostics.map(line)].filter(Boolean).join('\n');
+  const text = [spec.renderHuman(result), ...diagnosticLines(result.diagnostics)].filter(Boolean).join('\n');
   return text ? text + '\n' : '';
 }

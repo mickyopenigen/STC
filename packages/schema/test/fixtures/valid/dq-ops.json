@@ -1,0 +1,6 @@
+[
+  { "op": "addExpectation", "name": "Currency in VVL", "severity": "error", "source": "agent", "check": { "kind": "inVvl", "attr": "att_currency" } },
+  { "op": "removeExpectation", "id": "exp_loan_row_count" },
+  { "op": "addScenario", "id": "scn_car_loan", "name": "Car loan", "kind": "valid", "object": "obj_loan", "source": "human", "coverage": { "minRows": 10 }, "predicate": { "op": "in", "left": { "attr": "att_product_type" }, "values": ["CAR_LOAN"] } },
+  { "op": "removeScenario", "id": "scn_mortgage" }
+]

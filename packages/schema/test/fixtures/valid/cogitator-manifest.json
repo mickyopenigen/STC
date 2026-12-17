@@ -1,0 +1,17 @@
+{
+  "$schema": "https://schemas.stc.invalid/cogitator-manifest.schema.v1.json",
+  "formatVersion": "1.0",
+  "engineVersion": "0.1.0",
+  "seed": "retail-42",
+  "rows": 1000,
+  "includeViolations": true,
+  "format": "parquet",
+  "models": [
+    { "id": "product", "modelHash": "1111111111111111111111111111111111111111111111111111111111111111", "dqHash": "2222222222222222222222222222222222222222222222222222222222222222" },
+    { "id": "reference", "modelHash": "3333333333333333333333333333333333333333333333333333333333333333" }
+  ],
+  "coverage": [
+    { "scenario": "product:scn_matured_loan_with_balance", "target": { "minRows": 5 }, "achievedRows": 7, "achievedShare": 0.007 },
+    { "scenario": "product:scn_mortgage", "target": { "minShare": 0.2 }, "achievedRows": 210, "achievedShare": 0.21 }
+  ]
+}

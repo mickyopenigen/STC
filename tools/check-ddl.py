@@ -1,6 +1,6 @@
 """CI grammar check for generated Databricks DDL (P3a): every golden .sql must parse with sqlglot's databricks dialect.
 
-Usage: python tools/check-ddl.py [dir ...]  (default: packages/generators/test/__golden__)
+Usage: python tools/check-ddl.py [dir ...]  (default: the generators and CLI __golden__ directories)
 A statement sqlglot cannot model falls back to exp.Command; that counts as a failure, not a pass.
 """
 import pathlib
@@ -9,7 +9,7 @@ import sys
 import sqlglot
 from sqlglot import exp
 
-dirs = sys.argv[1:] or ["packages/generators/test/__golden__"]
+dirs = sys.argv[1:] or ["packages/generators/test/__golden__", "packages/cli/test/__golden__"]
 files = sorted(f for d in dirs for f in pathlib.Path(d).rglob("*.sql"))
 if not files:
     sys.exit("check-ddl: no .sql files found")

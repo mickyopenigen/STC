@@ -11,6 +11,7 @@
     {
       "code": "MERGE_CONFLICT",
       "file": "customer/customer.model.json",
+      "hint": "Ours was kept; if theirs should win, apply it with an op.",
       "message": "both sides changed it differently",
       "objectId": "att_preferred_currency",
       "path": "/objects/0/attributes/1/name",

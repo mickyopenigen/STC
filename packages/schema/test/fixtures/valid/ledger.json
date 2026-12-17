@@ -1,0 +1,5 @@
+[
+  { "object": "product:obj_loan", "row": 0, "scenarios": ["product:scn_mortgage"], "violations": [] },
+  { "object": "product:obj_loan", "row": 1, "scenarios": ["product:scn_mortgage"], "violations": ["product:scn_mortgage_without_principal"] },
+  { "object": "product:obj_account", "row": 0, "scenarios": [], "violations": [] }
+]

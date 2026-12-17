@@ -25,11 +25,19 @@ function merged(existing: readonly DiagramNode[], moved: ReadonlyMap<string, Pos
  * so a drag of less than one grid step changes nothing. Every shown node is persisted at its drawn place.
  */
 export function moveOps(diagramId: string, existing: readonly DiagramNode[], graph: ViewGraph, id: string, to: Pos): ModelOp[] | null {
+  const nodes = movedNodes(existing, graph, id, to);
+  return nodes && [{ op: 'setLayout', diagramId, nodes }];
+}
+
+/** The diagram nodes after a drop at `to`, or null for a drop within half a grid step of where the node was drawn. */
+export function movedNodes(existing: readonly DiagramNode[], graph: ViewGraph, id: string, to: Pos): DiagramNode[] | null {
   const from = graph.nodes.find((n) => n.id === id)?.position;
   if (!from || (snap(to.x) === from.x && snap(to.y) === from.y)) return null;
-  const moved = new Map(graph.nodes.map((n) => [n.id, n.id === id ? to : n.position]));
-  return [{ op: 'setLayout', diagramId, nodes: merged(existing, moved) }];
+  return merged(existing, new Map(graph.nodes.map((n) => [n.id, n.id === id ? to : n.position])));
 }
+
+/** Every shown node at its drawn place (plus `existing` nodes of other layers): the seed for a new diagram. */
+export const shownNodes = (existing: readonly DiagramNode[], graph: ViewGraph): DiagramNode[] => merged(existing, new Map(graph.nodes.map((n) => [n.id, n.position])));
 
 /** Grid-snapped, deterministic positions for every shown node (dagre, left to right). */
 export function autoLayout(graph: ViewGraph): Map<string, Pos> {
@@ -43,6 +51,8 @@ export function autoLayout(graph: ViewGraph): Map<string, Pos> {
   return new Map(graph.nodes.map((n) => [n.id, { x: snap(g.node(n.id).x - NODE_W / 2), y: snap(g.node(n.id).y - nodeHeight(rows(n)) / 2) }]));
 }
 
+export const autoLayoutNodes = (existing: readonly DiagramNode[], graph: ViewGraph): DiagramNode[] => merged(existing, autoLayout(graph));
+
 export function autoLayoutOps(diagramId: string, existing: readonly DiagramNode[], graph: ViewGraph): ModelOp[] {
-  return [{ op: 'setLayout', diagramId, nodes: merged(existing, autoLayout(graph)) }];
+  return [{ op: 'setLayout', diagramId, nodes: autoLayoutNodes(existing, graph) }];
 }

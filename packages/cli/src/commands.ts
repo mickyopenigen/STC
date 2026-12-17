@@ -1,6 +1,7 @@
 import { dirname, join, resolve } from 'node:path';
 import { Ajv2020 } from 'ajv/dist/2020.js';
 import {
+  CODES,
   applyText,
   checkCanonical,
   diff as diffDocs,
@@ -15,7 +16,9 @@ import {
   slugify,
   validateText,
   type Change,
+  type CodeInfo,
   type DocumentKind,
+  type ErrorCode,
   type RegistryView,
 } from '@stc/core';
 import {
@@ -24,6 +27,7 @@ import {
   validateCompileInput,
   validateApplyInput,
   validateDiffInput,
+  validateExplainInput,
   validateImportDdlInput,
   validateImportUnityCatalogInput,
   validateInitInput,
@@ -39,6 +43,7 @@ import {
   type ApplyInput,
   type CompileInput,
   type DiffInput,
+  type ExplainInput,
   type ImportDdlInput,
   type ImportUnityCatalogInput,
   type InitInput,
@@ -361,7 +366,7 @@ export const registryList: CommandSpec<RegistryListInput, { registry: string } &
     return [
       ...r.data.models.map((m) => `model ${m.id}  ${m.path}`),
       ...r.data.links.map(
-        (l) => `link  ${l.id}  ${l.from} -[${l.relationship} ${l.cardinality}]-> ${l.to}${l.physicalization ? `  (${l.physicalization.pattern}, owner ${l.physicalization.owner})` : ''}`,
+        (l) => `link  ${l.id}  ${l.from} -[${l.relationship} ${l.cardinality}]-> ${l.to}${l.physicalization ? `  (${l.physicalization.pattern ?? 'default'}, owner ${l.physicalization.owner})` : ''}`,
       ),
     ].join('\n');
   },
@@ -664,13 +669,14 @@ export const merge: CommandSpec<MergeInput, MergeData> = {
     }
     const stale = r.stale.map((id) => rel(host, resolve(dirname(regPath!), reg!.reg.doc.models.find((m) => m.id === id)!.path)));
     const diagnostics: CliDiagnostic[] = [
-      ...r.conflicts.map(({ code, severity, path, objectId, message }) => ({ code, severity, path, objectId, message, file })),
+      ...r.conflicts.map(({ code, severity, path, objectId, message, hint }) => ({ code, severity, path, objectId, message, ...(hint ? { hint } : {}), file })),
       ...stale.map((f): CliDiagnostic => ({
         code: 'PHYSICAL_DRIFT',
         severity: 'warning',
         path: '/physical',
         objectId: null,
-        message: `The merge of ${file} leaves this physical layer stale (D44); run stc physicalize --registry.`,
+        message: `The merge of ${file} leaves this physical layer stale (D44).`,
+        hint: 'Run stc physicalize --registry.',
         file: f,
       })),
     ];
@@ -690,4 +696,26 @@ export const schema: CommandSpec<SchemaInput, { name: string; schema: Record<str
   renderHuman: (r) => (r.data ? toJson(r.data.schema).trimEnd() : ''),
 };
 
-export const commands = { init, validate, show, apply, add, physicalize, registryAdd, registryLink, registryList, diff, compile, importDdl, importUnityCatalog, merge, schema };
+// ── explain ──────────────────────────────────────────────────────────────────
+
+type ExplainData = ({ code: ErrorCode } & CodeInfo) | { codes: { code: ErrorCode; severity: CodeInfo['severity']; description: string }[] };
+
+export const explain: CommandSpec<ExplainInput, ExplainData> = {
+  name: 'explain',
+  inputSchema: def('explain'),
+  validateInput: validateExplainInput,
+  async run(input) {
+    const all = Object.entries(CODES) as [ErrorCode, CodeInfo][];
+    if (input.code === undefined) return finish({ codes: all.map(([code, c]) => ({ code, severity: c.severity, description: c.description })) }, []);
+    const hit = all.find(([code]) => code === input.code);
+    return hit ? finish({ code: hit[0], ...hit[1] }, []) : usage(`No code ${input.code}; run stc explain to list them.`);
+  },
+  renderHuman(r) {
+    if (!r.data) return '';
+    if ('codes' in r.data) return r.data.codes.map((c) => `${c.code} (${c.severity}): ${c.description}`).join('\n');
+    const c = r.data;
+    return [`${c.code} (${c.severity}; checked on ${c.gates.join(', ')})`, '', c.description, '', `fix: ${c.fix}`, '', c.explain].join('\n');
+  },
+};
+
+export const commands = { init, validate, show, apply, add, physicalize, registryAdd, registryLink, registryList, diff, compile, importDdl, importUnityCatalog, merge, schema, explain };

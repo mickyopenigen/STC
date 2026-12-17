@@ -1159,7 +1159,7 @@
       "type": "object",
       "properties": {
         "pattern": {
-          "description": "bridge for M:N; omitted means FK columns.",
+          "description": "Override only; omitted means bridge for M:N, FK columns otherwise (D62).",
           "const": "bridge"
         },
         "params": {

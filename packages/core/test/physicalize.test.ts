@@ -195,6 +195,18 @@ describe('FK references and bridge table names', () => {
     expect([t?.id, t?.name]).toEqual(['tbl_holds', 'customer_account_holding']);
   });
 
+  it('physicalizes M:N with no pattern as the same bridge (D62), and rejects an explicit fk link pattern on M:N', () => {
+    const noPattern = { ...c, relationships: c.relationships.map(({ physicalization, ...r }) => ({ ...r, physicalization: { params: physicalization?.params } })) };
+    const v = view();
+    const linkDoc = (pattern?: 'fk') => ({ ...v.doc, links: v.doc.links.map((l) => ({ ...l, physicalization: { owner: l.physicalization!.owner, ...(pattern && { pattern }), params: l.physicalization!.params } })) });
+    const linkView = (pattern?: 'fk') => createRegistryView(linkDoc(pattern), new Map(v.modelIds().map((id) => [id, v.model(id) as ModelDoc])));
+    const all = (r: ReturnType<typeof physicalize>): string => r.physical.map((t) => table(r.physical, t.id)).join('');
+    const fresh = physicalize(noPattern, linkView());
+    expect(fresh.diagnostics).toEqual([]);
+    expect(all(fresh)).toBe(all(physicalize(c, v)));
+    expect(physicalize(c, linkView('fk')).diagnostics.map((d) => [d.code, d.objectId])).toEqual([['PHYS_PARAM_INVALID', 'lnk_holds']]);
+  });
+
   it('checks a pinned table name against the naming standard and rejects it off a bridge', () => {
     const bad = withRel(c, { tableName: 'Customer-Address' });
     expect(physicalize(bad, view()).diagnostics.map((d) => [d.code, d.path])).toEqual([['NAMING_VIOLATION', '/relationships/0/physicalization/params/tableName']]);
