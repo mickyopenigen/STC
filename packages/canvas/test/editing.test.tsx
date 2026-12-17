@@ -112,10 +112,18 @@ describe('diagrams and auto-layout', () => {
     expectApplies(doc, [ops()[0]!.ops]);
   });
 
-  it('auto-layout and diagram actions are unavailable on the physical layer', () => {
-    expect((setup(withDiagrams('customer'), 'physical').getByText('Auto-layout') as HTMLButtonElement).disabled).toBe(true);
-    expect(screen.queryByText('New diagram')).toBeNull();
-    expect(screen.queryByText('Rename diagram')).toBeNull();
+  it('physical layer: auto-layout saves table positions by tbl_ id (D65), drops stale table nodes, never edits physical', () => {
+    const doc = withDiagrams('customer');
+    doc.diagrams[0]!.nodes.push({ ref: 'tbl_gone', x: 0, y: 400 });
+    const { ops } = setup(doc, 'physical');
+    expect(screen.getByText('New diagram')).toBeTruthy();
+    fireEvent.click(screen.getByText('Auto-layout'));
+    expect(ops()).toHaveLength(1);
+    const [op] = ops()[0]!.ops;
+    expect(op!.op === 'setLayout' && op.nodes.map((n) => n.ref)).toEqual(['obj_customer', 'tbl_address', 'tbl_customer', 'tbl_customer_address', 'tbl_holds']);
+    const r = applyText('model', serialize(doc, modelKind), [op!]);
+    expect(r).toMatchObject({ ok: true, changed: true });
+    expect(r.ok && (JSON.parse(r.text) as ModelDoc).physical).toEqual(doc.physical);
   });
 });
 

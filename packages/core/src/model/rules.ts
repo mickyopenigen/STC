@@ -204,11 +204,13 @@ function checkModel(doc: ModelDoc, ctx: OpContext): Diagnostic[] {
   });
 
   doc.diagrams.forEach((d, i) => {
-    d.nodes.forEach((n, j) =>
+    d.nodes.forEach((n, j) => {
+      // A table node (D65) whose table re-physicalization removed is ignored, not dangling: layout only.
+      if (n.ref.startsWith('tbl_')) return;
       ref(n.ref, `/diagrams/${i}/nodes/${j}/ref`, d.id, objects, 'REF_DANGLING', [
         { title: `Remove the dangling node ${n.ref} from ${d.id}`, ops: [{ op: 'setLayout', diagramId: d.id, nodes: d.nodes.filter((_, k) => k !== j) }] },
-      ]),
-    );
+      ]);
+    });
   });
 
   return out;

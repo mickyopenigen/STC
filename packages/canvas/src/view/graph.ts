@@ -221,8 +221,8 @@ function logicalGraph(
 
 function physicalGraph(doc: ModelDoc, positions: Map<string, { x: number; y: number }>, registry: RegistryDoc | undefined): ViewGraph {
   const height = (t: PhysicalObject): number => nodeHeight(t.columns.length);
-  // A table sits where the object it realizes sits on the diagram; bridges and the rest are placed after.
-  const anchor = (t: PhysicalObject): { x: number; y: number } | undefined => positions.get(t.realizes[0]);
+  // A table sits where the diagram places it (D65), else where the object it realizes sits; the rest are placed after.
+  const anchor = (t: PhysicalObject): { x: number; y: number } | undefined => positions.get(t.id) ?? positions.get(t.realizes[0]);
   const place = placer(doc.physical.flatMap((t) => (anchor(t) ? [{ y: anchor(t)!.y, h: height(t) }] : [])));
 
   const nodes: ViewNode[] = doc.physical.map((t) => {

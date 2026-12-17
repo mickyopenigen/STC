@@ -103,8 +103,8 @@ describe('physical layer', () => {
     const { container } = render(<Canvas state={stateFor(exampleModel('customer'))} layer="physical" onLayerChange={() => {}} host={host} />);
     const tables = [...container.querySelectorAll('.react-flow__node')];
     expect(tables.length).toBe(4);
+    // Tables can be moved (D65: a diagram position, layout.test.ts), but nothing here edits them.
     for (const el of [...tables, ...container.querySelectorAll('.react-flow__edge')]) {
-      expect(el.classList.contains('draggable')).toBe(false);
       fireEvent.click(el);
       fireEvent.doubleClick(el);
       fireEvent.keyDown(el, { key: 'Delete' });
@@ -117,7 +117,7 @@ describe('physical layer', () => {
     for (const id of ['tbl_customer_address', 'tbl_holds']) {
       for (const h of container.querySelectorAll(`.react-flow__node[data-id="${id}"] .react-flow__handle`)) expect(h.classList.contains('connectable')).toBe(false);
     }
-    expect(container.querySelector('.react-flow__nodes .draggable, .react-flow__edge.updatable')).toBeNull();
+    expect(container.querySelector('.react-flow__edge.updatable')).toBeNull();
     expect(container.querySelector('.stc-node-physical input, .stc-node-physical [contenteditable]')).toBeNull();
     expect(posted.filter((m) => m.type === 'ops')).toEqual([]);
   });

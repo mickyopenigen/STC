@@ -1,3 +1,4 @@
+// Nodes must exist, tables included (D65): a new diagram has no stale nodes to keep.
 import { uniqueId } from '../../ids/slug.js';
 import { missingNodes } from './setLayout.js';
 import { diagramIndex, taken, type ModelOpDef } from './util.js';

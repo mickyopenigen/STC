@@ -17,7 +17,7 @@ The diagram webview for `*.model.json` (P1). It renders host state and emits mes
 
 - **Conceptual** shows objects whose `layers` include `conceptual`, without attributes.
 - **Logical** shows objects with attribute rows: a key icon, the type, a required marker and a VVL badge.
-- **Physical** shows the generated tables and is read-only. Hovering over or focusing a table or column shows what drives it (`drivenBy`), with "Go to source" links.
+- **Physical** shows the generated tables and is read-only. Hovering over or focusing a table or column shows what drives it (`drivenBy`), with "Go to source" links. Tables can be moved: the diagram stores their positions by `tbl_` ID (D65), which is presentation only. A table the diagram does not place sits where its object sits.
 
 Edges use crow's-foot ends derived from `cardinality`, plus an inner circle (optional) or bar (mandatory) from `fromOptional` / `toOptional` (D58: `fromOptional` is drawn on the `to` end, `toOptional` on the `from` end; nothing when unspecified). Registry links are drawn between objects on the same diagram.
 
@@ -27,7 +27,7 @@ Every action posts one `ops` batch at the state's `version`; the host applies it
 
 | Action | Ops |
 |---|---|
-| Drag an object (conceptual/logical) | `setLayout` with every shown node, snapped to the 20-unit grid. A drop within half a grid step of the start posts nothing. With no diagram, offers **New diagram** seeded with the dropped layout instead. |
+| Drag an object, ghost or physical table | `setLayout` with every shown node, snapped to the 20-unit grid; tables by `tbl_` ID (D65), never touching the `physical` section. Table nodes whose table no longer exists are dropped. A drop within half a grid step of the start posts nothing. With no diagram, offers **New diagram** seeded with the dropped layout instead. |
 | **Auto-layout** (dagre, left to right) | `setLayout` for the chosen diagram; positions are grid-snapped and deterministic. With no diagram, offers **New diagram** seeded with the auto-layout instead. |
 | **New diagram**, then **Create diagram** | `addDiagram` with the name and every shown node at its drawn place (plus the current diagram's nodes on other layers). Core assigns the `dgm_` id; the canvas switches to the new diagram when the host's state arrives. |
 | **Rename diagram**, then **Rename** | `updateDiagram` `set.name` (nothing when unchanged) |

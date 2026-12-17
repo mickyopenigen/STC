@@ -145,8 +145,9 @@ const SHORTCUTS =
 /**
  * Renders host state for one layer and turns user actions into op batches for the host. Holds no model
  * state and applies nothing (ARCHITECTURE §9): selection, viewport and an in-progress drag are view state.
- * Physical (D23) and ghost nodes are never draggable-for-edit or deletable, and no handler here builds an op
- * for them: shortcuts act only on this model's objects on the conceptual and logical layers. Connecting
+ * Physical (D23) and ghost nodes are never deletable, and no handler here builds an op for them: shortcuts act
+ * only on this model's objects on the conceptual and logical layers. Any node can be moved, since a move only
+ * changes this model's diagram (D65: tables are placed by tbl_ id; the physical section is untouched). Connecting
  * physical tables that realize objects compiles to logical ops on those objects (connectEnd).
  */
 export function Canvas({ state, layer, onLayerChange, host, rejected, landscapeRequest }: CanvasProps) {
@@ -209,6 +210,13 @@ export function Canvas({ state, layer, onLayerChange, host, rejected, landscapeR
     [doc, layer, diagram, registry, ghosts],
   );
   const editable = doc !== null && layer !== 'physical';
+  // Diagram and layout actions work on every layer.
+  const layoutable = doc !== null;
+  // The diagram's nodes, less table nodes whose table re-physicalization removed: the next layout save drops them (D65).
+  const kept = useMemo(
+    () => (diagram?.nodes ?? []).filter((n) => !n.ref.startsWith('tbl_') || doc?.physical.some((t) => t.id === n.ref)),
+    [diagram, doc],
+  );
   const selectedAttr = selection?.kind === 'attribute' ? selection.id : undefined;
   const selected = useMemo(
     () => (selectedAttr ? (doc?.objects.find((o) => o.attributes.some((a) => a.id === selectedAttr))?.id ?? null) : selection?.kind === 'object' ? selection.id : null),
@@ -230,14 +238,14 @@ export function Canvas({ state, layer, onLayerChange, host, rejected, landscapeR
           ...(drag?.id === n.id ? { position: drag.position } : {}),
           ...(sel || problems ? { data: { ...n.data, ...(sel ? { selectedAttr } : {}), ...(problems ? { problems } : {}) } } : {}),
           // Moving a ghost only changes this model's diagram, so ghosts drag like local objects.
-          draggable: editable && n.type !== 'table',
+          draggable: layoutable,
           connectable: (editable && n.type === 'object') || (n.data.kind === 'table' && n.data.object !== undefined),
           deletable: false,
           selectable: true,
           selected: n.id === selected,
         };
       }),
-    [graph, drag, editable, selected, selectedAttr, focus, counts],
+    [graph, drag, editable, layoutable, selected, selectedAttr, focus, counts],
   );
   const edges = useMemo<Edge[]>(
     () =>
@@ -260,7 +268,7 @@ export function Canvas({ state, layer, onLayerChange, host, rejected, landscapeR
   // Ghost (qualified) and physical ids never match: only this model's objects can be edited.
   const localObject = (id: string | null | undefined) => (editable && id ? doc!.objects.find((o) => o.id === id) : undefined);
   const renamingObject = localObject(renaming);
-  const renamingDiagram = editable && renaming && renaming === diagram?.id ? diagram : undefined;
+  const renamingDiagram = layoutable && renaming && renaming === diagram?.id ? diagram : undefined;
   /** Saves layout positions in the shown diagram, or offers to create one when the model has none. */
   const place = (nodes: DiagramNode[] | null) => {
     if (!nodes) setDrag(null);
@@ -351,22 +359,22 @@ export function Canvas({ state, layer, onLayerChange, host, rejected, landscapeR
             </select>
           </label>
         )}
-        {editable && diagram && mode === 'diagram' && (
+        {layoutable && diagram && mode === 'diagram' && (
           <button type="button" onClick={() => setRenaming(diagram.id)}>
             Rename diagram
           </button>
         )}
-        {editable && mode === 'diagram' && (
-          <button type="button" title="Save the current positions as a new diagram" onClick={() => graph && setSeed(shownNodes(diagram?.nodes ?? [], graph))}>
+        {layoutable && mode === 'diagram' && (
+          <button type="button" title="Save the current positions as a new diagram" onClick={() => graph && setSeed(shownNodes(kept, graph))}>
             New diagram
           </button>
         )}
         {doc && (
           <button
             type="button"
-            disabled={!editable || mode !== 'diagram'}
+            disabled={!layoutable || mode !== 'diagram'}
             title={diagram ? 'Arrange this diagram automatically' : 'Arrange automatically and save the layout in a new diagram'}
-            onClick={() => graph && place(autoLayoutNodes(diagram?.nodes ?? [], graph))}
+            onClick={() => graph && place(autoLayoutNodes(kept, graph))}
           >
             Auto-layout
           </button>
@@ -418,7 +426,7 @@ export function Canvas({ state, layer, onLayerChange, host, rejected, landscapeR
           }}
         />
       )}
-      {seed && editable && (
+      {seed && layoutable && (
         <NameForm
           label="New diagram name"
           initial={diagram ? `Diagram ${doc!.diagrams.length + 1}` : 'Main'}
@@ -477,8 +485,8 @@ export function Canvas({ state, layer, onLayerChange, host, rejected, landscapeR
                 forceColorMode={colorMode}
                 onInit={setFlow}
                 onNodesChange={onNodesChange}
-                onNodeDragStop={(_, node) => place(graph && movedNodes(diagram?.nodes ?? [], graph, node.id, node.position))}
-                nodesDraggable={editable}
+                onNodeDragStop={(_, node) => place(graph && movedNodes(kept, graph, node.id, node.position))}
+                nodesDraggable={layoutable}
                 nodesConnectable
                 onConnectStart={() => void (connectCancelled.current = false)}
                 onConnect={(c) => {
