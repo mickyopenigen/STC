@@ -336,6 +336,17 @@ describe('per-object and per-relationship overrides of settings (#85)', () => {
     expect([...a].filter(([id, t]) => b.get(id) !== t).map(([id]) => id)).toEqual(changed);
   });
 
+  it('merges a partial scd2 override with settings.scd2 field by field', () => {
+    const m = doc(text);
+    const params = m.objects[2]?.physicalization?.params;
+    if (!params) throw new Error('fixture: customer has no params');
+    params.scd2 = { validFrom: 'start_ts' };
+    const merged = { ...m, settings: { ...m.settings, scd2: { validTo: 'end_ts' } } };
+    const cols = physicalize(merged).physical.find((t) => t.id === 'tbl_customer')?.columns ?? [];
+    expect(['validFrom', 'validTo', 'isCurrent'].map((r) => cols.find((c) => c.role === r)?.name)).toEqual(['start_ts', 'end_ts', 'is_current']);
+    expect(physicalize(merged).diagnostics).toEqual([]);
+  });
+
   it('lets a registry link override audit columns on its bridge', () => {
     const v = view();
     const reg = { ...v.doc, links: v.doc.links.map((l) => ({ ...l, physicalization: { owner: 'customer', pattern: 'bridge' as const, params: { auditColumns: [] } } })) };

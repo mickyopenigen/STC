@@ -87,8 +87,11 @@ export function objectTable(o: ModelObject, path: string, ctx: PhysCtx, pattern:
           },
         ];
 
-  const names = ctx.setting('scd2', params, paramsPath);
+  // scd2 column names merge field by field: the object's override, then settings.scd2, then the built-in name.
+  const own = ctx.setting('scd2', params, paramsPath);
+  const fallback = ctx.setting('scd2', undefined, paramsPath);
   const role = (key: 'validFrom' | 'validTo' | 'isCurrent', words: string, logicalType: LogicalType, nullable: boolean): PhysicalColumn => {
+    const names = own.value?.[key] !== undefined ? own : fallback;
     const pinned = names.value?.[key];
     return {
       id: columnId(id, slugify(words), taken),
