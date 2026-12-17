@@ -396,9 +396,9 @@ export interface CommandSpec<I, O> {
 
 The P2 signatures below are given for shape only and should not be built in P0:
 
-- `dq.seed(model, view): DqOp[]`
-- `dq.checkSatisfiable(model, dq, view): Diagnostic[]`
-- `dq.toSql(e, 'duckdb'): string`
+- `dq.seed(model, view?): DqOp[]`
+- `dq.checkSatisfiable(model, dq, view?): Diagnostic[]`
+- `dq.toSql(e, 'duckdb', model, view?): string` (built in #25: the model and view resolve physical tables, columns and VVL codes)
 - `cogitator.generate(input: { registry: RegistryView; dq: ReadonlyMap<ModelId, DqDoc> }, opts: { rows; seed: string; includeViolations }): { ok: true; tables; ledger; manifest } | { ok: false; errors }`
 - `noosphere.seed(model, view)`
 - `noosphere.validate(ontology, model, view, answers)`

@@ -1,0 +1,413 @@
+{
+  "$schema": "https://schemas.stc.invalid/model.schema.v1.json",
+  "formatVersion": "1.5",
+  "model": {
+    "id": "lending",
+    "name": "Lending"
+  },
+  "settings": {},
+  "imports": [],
+  "vvls": [
+    {
+      "id": "vvl_facility_type",
+      "name": "Facility type",
+      "values": [
+        {
+          "code": "TERM_LOAN",
+          "label": "Term loan"
+        },
+        {
+          "code": "SWAP",
+          "label": "Interest rate swap"
+        },
+        {
+          "code": "LEGACY",
+          "label": "Legacy facility",
+          "status": "deprecated"
+        }
+      ]
+    }
+  ],
+  "objects": [
+    {
+      "attributes": [
+        {
+          "id": "att_account_number",
+          "keyRole": "primary",
+          "logicalType": "string",
+          "name": "Account number",
+          "nullable": false,
+          "pattern": "AC[0-9]{6}"
+        },
+        {
+          "id": "att_opened_on",
+          "logicalType": "date",
+          "name": "Opened on"
+        }
+      ],
+      "id": "obj_account",
+      "layers": [
+        "logical"
+      ],
+      "name": "Account"
+    },
+    {
+      "attributes": [
+        {
+          "id": "att_borrower_number",
+          "logicalType": "string",
+          "name": "Borrower number",
+          "nullable": false
+        },
+        {
+          "id": "att_segment",
+          "logicalType": "string",
+          "name": "Segment"
+        }
+      ],
+      "businessKey": [
+        "att_borrower_number"
+      ],
+      "id": "obj_borrower",
+      "layers": [
+        "logical"
+      ],
+      "name": "Borrower",
+      "physicalization": {
+        "pattern": "scd2"
+      },
+      "temporalPattern": "scd2"
+    },
+    {
+      "attributes": [
+        {
+          "id": "att_facility_id",
+          "keyRole": "primary",
+          "logicalType": "uuid",
+          "name": "Facility id",
+          "nullable": false
+        },
+        {
+          "id": "att_facility_type",
+          "logicalType": "string",
+          "name": "Facility type",
+          "nullable": false,
+          "vvlRef": "vvl_facility_type"
+        },
+        {
+          "id": "att_balance",
+          "logicalType": "decimal",
+          "max": 1000000,
+          "min": 0,
+          "name": "Balance",
+          "nullable": false,
+          "precision": 18,
+          "scale": 2
+        },
+        {
+          "applicableWhen": {
+            "left": {
+              "attr": "att_facility_type"
+            },
+            "op": "eq",
+            "right": {
+              "value": "SWAP"
+            }
+          },
+          "id": "att_notional",
+          "logicalType": "decimal",
+          "name": "Notional",
+          "nullable": false,
+          "precision": 18,
+          "scale": 2
+        },
+        {
+          "id": "att_start_date",
+          "logicalType": "date",
+          "name": "Start date",
+          "nullable": false
+        },
+        {
+          "id": "att_maturity_date",
+          "logicalType": "date",
+          "name": "Maturity date"
+        },
+        {
+          "id": "att_reference",
+          "logicalType": "string",
+          "name": "Reference",
+          "unique": true
+        }
+      ],
+      "id": "obj_facility",
+      "layers": [
+        "logical"
+      ],
+      "name": "Facility",
+      "rules": [
+        {
+          "expr": {
+            "left": {
+              "attr": "att_maturity_date"
+            },
+            "op": "gt",
+            "right": {
+              "attr": "att_start_date"
+            }
+          },
+          "name": "Matures after start"
+        }
+      ]
+    }
+  ],
+  "relationships": [
+    {
+      "cardinality": "1:N",
+      "from": "obj_account",
+      "id": "rel_account_facilities",
+      "name": "Account facilities",
+      "to": "obj_facility"
+    },
+    {
+      "cardinality": "M:N",
+      "from": "obj_borrower",
+      "id": "rel_borrower_accounts",
+      "name": "Borrower accounts",
+      "to": "obj_account"
+    }
+  ],
+  "physical": [
+    {
+      "columns": [
+        {
+          "id": "col_account__account_number",
+          "name": "account_number",
+          "nullable": false,
+          "physicalType": "STRING",
+          "realizes": "att_account_number"
+        },
+        {
+          "id": "col_account__opened_on",
+          "name": "opened_on",
+          "nullable": true,
+          "physicalType": "DATE",
+          "realizes": "att_opened_on"
+        }
+      ],
+      "generatedBy": {
+        "engineVersion": "0.0.0",
+        "pattern": "1:1"
+      },
+      "id": "tbl_account",
+      "name": "account",
+      "primaryKey": [
+        "col_account__account_number"
+      ],
+      "realizes": [
+        "obj_account"
+      ]
+    },
+    {
+      "columns": [
+        {
+          "id": "col_borrower__surrogate_key",
+          "name": "borrower_sk",
+          "nullable": false,
+          "physicalType": "BIGINT",
+          "role": "surrogateKey"
+        },
+        {
+          "id": "col_borrower__borrower_number",
+          "name": "borrower_number",
+          "nullable": false,
+          "physicalType": "STRING",
+          "realizes": "att_borrower_number"
+        },
+        {
+          "id": "col_borrower__segment",
+          "name": "segment",
+          "nullable": true,
+          "physicalType": "STRING",
+          "realizes": "att_segment"
+        },
+        {
+          "id": "col_borrower__valid_from",
+          "name": "valid_from",
+          "nullable": false,
+          "physicalType": "TIMESTAMP",
+          "role": "validFrom"
+        },
+        {
+          "id": "col_borrower__valid_to",
+          "name": "valid_to",
+          "nullable": true,
+          "physicalType": "TIMESTAMP",
+          "role": "validTo"
+        },
+        {
+          "id": "col_borrower__is_current",
+          "name": "is_current",
+          "nullable": false,
+          "physicalType": "BOOLEAN",
+          "role": "isCurrent"
+        }
+      ],
+      "generatedBy": {
+        "engineVersion": "0.0.0",
+        "pattern": "scd2"
+      },
+      "id": "tbl_borrower",
+      "name": "borrower",
+      "primaryKey": [
+        "col_borrower__surrogate_key"
+      ],
+      "realizes": [
+        "obj_borrower"
+      ]
+    },
+    {
+      "columns": [
+        {
+          "id": "col_borrower_accounts__borrower_sk",
+          "name": "borrower_sk",
+          "nullable": false,
+          "physicalType": "BIGINT",
+          "role": "foreignKey"
+        },
+        {
+          "id": "col_borrower_accounts__account_number",
+          "name": "account_number",
+          "nullable": false,
+          "physicalType": "STRING",
+          "role": "foreignKey"
+        }
+      ],
+      "foreignKeys": [
+        {
+          "columns": [
+            "col_borrower_accounts__borrower_sk"
+          ],
+          "realizes": "rel_borrower_accounts",
+          "references": {
+            "columns": [
+              "col_borrower__surrogate_key"
+            ],
+            "table": "tbl_borrower"
+          }
+        },
+        {
+          "columns": [
+            "col_borrower_accounts__account_number"
+          ],
+          "realizes": "rel_borrower_accounts",
+          "references": {
+            "columns": [
+              "col_account__account_number"
+            ],
+            "table": "tbl_account"
+          }
+        }
+      ],
+      "generatedBy": {
+        "engineVersion": "0.0.0",
+        "pattern": "bridge"
+      },
+      "id": "tbl_borrower_accounts",
+      "name": "borrower_accounts",
+      "primaryKey": [
+        "col_borrower_accounts__borrower_sk",
+        "col_borrower_accounts__account_number"
+      ],
+      "realizes": [
+        "rel_borrower_accounts"
+      ]
+    },
+    {
+      "columns": [
+        {
+          "id": "col_facility__facility_id",
+          "name": "facility_id",
+          "nullable": false,
+          "physicalType": "STRING",
+          "realizes": "att_facility_id"
+        },
+        {
+          "id": "col_facility__facility_type",
+          "name": "facility_type",
+          "nullable": false,
+          "physicalType": "STRING",
+          "realizes": "att_facility_type"
+        },
+        {
+          "id": "col_facility__balance",
+          "name": "balance",
+          "nullable": false,
+          "physicalType": "DECIMAL(18,2)",
+          "realizes": "att_balance"
+        },
+        {
+          "id": "col_facility__notional",
+          "name": "notional",
+          "nullable": false,
+          "physicalType": "DECIMAL(18,2)",
+          "realizes": "att_notional"
+        },
+        {
+          "id": "col_facility__start_date",
+          "name": "start_date",
+          "nullable": false,
+          "physicalType": "DATE",
+          "realizes": "att_start_date"
+        },
+        {
+          "id": "col_facility__maturity_date",
+          "name": "maturity_date",
+          "nullable": true,
+          "physicalType": "DATE",
+          "realizes": "att_maturity_date"
+        },
+        {
+          "id": "col_facility__reference",
+          "name": "reference",
+          "nullable": true,
+          "physicalType": "STRING",
+          "realizes": "att_reference"
+        },
+        {
+          "id": "col_facility__account_number",
+          "name": "account_number",
+          "nullable": true,
+          "physicalType": "STRING",
+          "role": "foreignKey"
+        }
+      ],
+      "foreignKeys": [
+        {
+          "columns": [
+            "col_facility__account_number"
+          ],
+          "realizes": "rel_account_facilities",
+          "references": {
+            "columns": [
+              "col_account__account_number"
+            ],
+            "table": "tbl_account"
+          }
+        }
+      ],
+      "generatedBy": {
+        "engineVersion": "0.0.0",
+        "pattern": "1:1"
+      },
+      "id": "tbl_facility",
+      "name": "facility",
+      "primaryKey": [
+        "col_facility__facility_id"
+      ],
+      "realizes": [
+        "obj_facility"
+      ]
+    }
+  ],
+  "diagrams": []
+}

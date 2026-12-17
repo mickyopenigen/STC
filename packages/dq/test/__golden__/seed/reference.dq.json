@@ -1,0 +1,7 @@
+{
+  "$schema": "https://schemas.stc.invalid/dq.schema.v1.json",
+  "formatVersion": "1.0",
+  "model": "reference",
+  "expectations": [],
+  "scenarios": []
+}
