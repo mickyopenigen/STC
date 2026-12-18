@@ -133,6 +133,42 @@ describe('ddl-databricks alter mode', () => {
   });
 });
 
+describe('ddl-databricks FKs that do not reference the primary key (#101)', () => {
+  // Unity Catalog rejects an FK constraint onto non-PK columns, so the FK columns stay plain and a comment says why.
+  const physical = (m: ModelDoc, codes: string[] = []): ModelDoc => {
+    const r = physicalize(m, view);
+    expect(r.diagnostics.map((d) => d.code).sort()).toEqual(codes);
+    return { ...m, physical: r.physical };
+  };
+  const base = docs.get('product')!;
+  // Surrogate-keyed, FK onto the surrogate key (the PK): the deployed version for alter.
+  const product = physical({ ...base, settings: { ...base.settings, surrogateKey: { strategy: 'identity' } } });
+  const businessKey = physical({ ...product, settings: { ...product.settings, fkReferences: 'businessKey' } });
+
+  it('fkReferences businessKey onto a surrogate-keyed table: create omits the constraint', () => {
+    const artifacts = ddlDatabricks.compile(businessKey, view, {});
+    golden('fk-business-key', artifacts);
+    expect(artifacts.map((a) => a.content).join('')).not.toContain('FOREIGN KEY');
+  });
+
+  it('alter drops the deployed constraint and never adds the omitted one', () => {
+    // The FK column itself changes (account_sk -> account_number), which is destructive.
+    const options = { mode: 'alter' as const, from: product, allowDestructive: true };
+    expect(ddlDatabricks.check!(businessKey, view, options)).toEqual([]);
+    golden('fk-business-key-alter', ddlDatabricks.compile(businessKey, view, options));
+    expect(ddlDatabricks.compile(businessKey, view, { mode: 'alter', from: businessKey })[0]!.content).not.toContain('CONSTRAINT');
+  });
+
+  it('scd2 target without a surrogate key (PK = business key + valid-from): create omits the constraint', () => {
+    const fx = load(readFileSync(new URL('../../core/test/fixtures/errors/SCD2_FK_BUSINESS_KEY/input.json', import.meta.url), 'utf8'), modelKind);
+    if (!fx.ok) throw new Error(JSON.stringify(fx.errors));
+    const m = physical({ ...fx.doc, settings: { surrogateKey: { strategy: 'none' } } }, ['SCD2_FK_BUSINESS_KEY', 'SCD2_NO_SURROGATE']);
+    const artifacts = ddlDatabricks.compile(m, undefined, {});
+    golden('fk-scd2-no-surrogate', artifacts);
+    expect(artifacts.map((a) => a.content).join('')).not.toContain('FOREIGN KEY');
+  });
+});
+
 describe('ddl-databricks with subtype patterns', () => {
   const party = (pattern: string): ModelDoc => {
     const r = load(readFileSync(new URL(`../../core/test/__golden__/physical.${pattern}.party.json`, import.meta.url), 'utf8'), modelKind);
