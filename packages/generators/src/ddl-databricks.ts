@@ -59,7 +59,7 @@ export const ddlDatabricks: CompileTarget<DdlDatabricksOptions> = {
       return [sql(model, 'alter.sql', ', alter mode', alter(options.from, model, registry, options).statements)];
     }
     const tables = render(model, registry, options);
-    const fks = (x: Table): string[] => x.fks.map((c) => addCon(x.full, c));
+    const fks = (x: Table): string[] => [...x.fks.map((c) => addCon(x.full, c)), ...x.omitted];
     // FKs last in deploy.sql so every referenced table already exists, whatever the order or cycles.
     return [
       sql(model, 'deploy.sql', '', [...tables.flatMap(createOf), ...tables.flatMap(fks)]),
@@ -103,6 +103,8 @@ interface Table {
   pk: Con | undefined;
   checks: Con[];
   fks: Con[];
+  /** SQL comments for FKs left out because they do not reference the target's primary key (Unity Catalog would reject them). */
+  omitted: string[];
 }
 
 function render(model: ModelDoc, registry: RegistryView | undefined, options: DdlDatabricksOptions): Table[] {
@@ -142,14 +144,21 @@ function render(model: ModelDoc, registry: RegistryView | undefined, options: Dd
         if (a.max !== undefined) conds.push(`${q(c.name)} <= ${value(a.max)}`);
         if (conds.length) checks.push({ name: `${t.name}_${c.name}_ck`, body: `CHECK (${conds.join(' AND ')})` });
       }
-    const fks = (t.foreignKeys ?? []).map((fk) => {
+    const fks: Con[] = [];
+    const omitted: string[] = [];
+    for (const fk of t.foreignKeys ?? []) {
       const target = resolve(fk.references.table) as PhysicalObject;
-      const refCols = fk.references.columns.map((r) => q(target.columns.find((c) => c.id === parseRef(r).id)!.name)).join(', ');
+      const refIds = fk.references.columns.map((r) => parseRef(r).id);
+      const refCols = refIds.map((id) => q(target.columns.find((c) => c.id === id)!.name)).join(', ');
       const name = `${t.name}_${fk.columns.map((id) => t.columns.find((c) => c.id === id)!.name).join('_')}_fk`;
-      return { name, body: `FOREIGN KEY (${cols(t, fk.columns)}) REFERENCES ${tableName(fk.references.table)} (${refCols})` };
-    });
+      const pk = target.primaryKey ?? [];
+      // e.g. fkReferences: businessKey onto a surrogate-keyed table, or an scd2 table keyed by business key + valid-from.
+      if (refIds.length !== pk.length || !refIds.every((id) => pk.includes(id)))
+        omitted.push(`-- FK ${name} to ${tableName(fk.references.table)} (${refCols}) omitted: referenced columns are not its primary key.`);
+      else fks.push({ name, body: `FOREIGN KEY (${cols(t, fk.columns)}) REFERENCES ${tableName(fk.references.table)} (${refCols})` });
+    }
     const pk = t.primaryKey?.length ? { name: `${t.name}_pk`, body: `PRIMARY KEY (${cols(t, t.primaryKey)})` } : undefined;
-    return { t, full: tableName(t.id), comment: description(t.realizes[0]), defs, comments, pk, checks, fks };
+    return { t, full: tableName(t.id), comment: description(t.realizes[0]), defs, comments, pk, checks, fks, omitted };
   });
 }
 
@@ -230,7 +239,7 @@ function alter(from: ModelDoc, model: ModelDoc, registry: RegistryView | undefin
       }
       if (b && !surviving(c.id)) {
         creates.push(...createOf(b));
-        addFks.push(...b.fks.map((f) => addCon(b.full, f)));
+        addFks.push(...b.fks.map((f) => addCon(b.full, f)), ...b.omitted);
       }
       if (!a || !b || !surviving(c.id) || c.kind !== 'changed') continue;
       for (const f of c.fields ?? []) {
