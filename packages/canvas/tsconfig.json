@@ -11,5 +11,5 @@
     "outDir": "dist/lib"
   },
   "include": ["src"],
-  "exclude": ["src/main.tsx", "src/harness.tsx"]
+  "exclude": ["src/main.tsx", "src/harness.tsx", "src/live.tsx"]
 }

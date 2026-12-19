@@ -63,3 +63,13 @@ Panel text fields commit on blur or Enter and only when the value changed; inval
 ## Harness
 
 `pnpm --filter @stc/canvas dev` serves `index.html`, which renders every model under `examples/` through a fake host and shows the last message the canvas posted.
+
+The same server serves `live.html`: the canvas on an empty model (the one `STC: New Model` writes; `?name=` sets its name) behind a live host. That host is the extension's own `Session` (`packages/vscode/src/session.ts`) over an in-memory document, so batches are applied, version-checked, rejected and re-physicalized exactly as in VS Code. Ctrl+Z outside a text field stands in for VS Code's undo. `window.stcLive` exposes the current text and the message log.
+
+### UI walkthrough
+
+```sh
+pnpm --filter @stc/canvas walkthrough --out /tmp/stc-walkthrough
+```
+
+Playwright (`playwright-core`, no browser download) drives `live.html` in Chromium through every checkpoint in `walkthrough/steps.json`, building the Lending Starter model with real clicks, typing, shortcuts and mouse drags. It writes `results.json` (`{ id, step, status, observed, screenshot }` per checkpoint; status is `pass`, `fail`, `differs`, `vscode-only` or `unreachable`), one 1280x800 PNG per checkpoint and the final `model.json` to the output directory. A failing checkpoint is recorded and the run continues with the workaround a user would take. It uses `/usr/bin/chromium`; set `STC_CHROMIUM` to another Chromium or Chrome binary. Not run in CI.
