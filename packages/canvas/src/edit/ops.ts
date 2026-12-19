@@ -3,7 +3,7 @@
 // model to name targets; core validates and applies. There are deliberately no builders for physical
 // elements (D23): nothing here takes a tbl_/col_ id or writes the `physical` section.
 import { uniqueId } from '@stc/core/query';
-import type { DiagramNode, Layer, LogicalType, ModelDoc, ModelOp, ModelOpBatch, ObjectPhysicalization, RelationshipPhysicalization } from '@stc/schema';
+import type { Attribute, DiagramNode, Layer, LogicalType, ModelDoc, ModelOp, ModelOpBatch, ObjectPhysicalization, RelationshipPhysicalization } from '@stc/schema';
 
 export type ElementKind = 'object' | 'attribute' | 'relationship';
 
@@ -25,7 +25,24 @@ export function removeObject(doc: ModelDoc, id: string): ModelOpBatch {
   ];
 }
 
-export const addAttribute = (objectId: string, name: string, logicalType: LogicalType): ModelOpBatch => [{ op: 'addAttribute', objectId, name, logicalType }];
+export const addAttribute = (objectId: string, name: string, logicalType: LogicalType, fields?: { precision: number; scale: number }): ModelOpBatch => [
+  { op: 'addAttribute', objectId, name, logicalType, ...(fields ? { fields } : {}) },
+];
+
+/** The decimal(precision, scale) a new decimal gets unless the user says otherwise. */
+export const DECIMAL_DEFAULT = { precision: 18, scale: 2 } as const;
+
+/**
+ * A type change as one op that keeps the attribute schema-valid: decimal requires precision and scale (kept
+ * if present, else DECIMAL_DEFAULT); other types forbid them, and only string allows length.
+ */
+export function setType(a: Pick<Attribute, 'id' | 'length' | 'precision' | 'scale'>, logicalType: LogicalType): ModelOpBatch {
+  const decimal = logicalType === 'decimal';
+  const set = decimal ? { logicalType, precision: a.precision ?? DECIMAL_DEFAULT.precision, scale: a.scale ?? DECIMAL_DEFAULT.scale } : { logicalType };
+  const unset = (['precision', 'scale', 'length'] as const).filter((k) => a[k] !== undefined && (k === 'length' ? logicalType !== 'string' : !decimal));
+  const [first, ...rest] = unset;
+  return [{ op: 'updateAttribute', id: a.id, set, ...(first ? { unset: [first, ...rest] } : {}) }];
+}
 export const removeAttribute = (id: string): ModelOpBatch => [{ op: 'removeAttribute', id }];
 export const moveAttribute = (id: string, objectId: string, index: number): ModelOpBatch => [{ op: 'moveAttribute', id, toObjectId: objectId, index }];
 

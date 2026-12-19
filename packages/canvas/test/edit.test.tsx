@@ -104,6 +104,47 @@ describe('canvas actions emit one op batch each', () => {
     expect(batch()).toEqual([{ op: 'updateAttribute', id: 'att_birth_date', set: { applicableWhen: { op: 'isNull', arg: { attr: 'att_birth_date' } } } }]);
   });
 
+  // #114: decimal needs precision and scale, other types forbid them, and only string allows length (model schema).
+  it('adds a decimal with precision and scale in the same op, prefilled 18,2', () => {
+    const { batch } = setup();
+    selectObject('Customer');
+    expect(screen.queryByLabelText('New attribute precision')).toBeNull();
+    fireEvent.change(field('New attribute name'), { target: { value: 'Balance' } });
+    fireEvent.change(field('New attribute type'), { target: { value: 'decimal' } });
+    expect([field('New attribute precision').value, field('New attribute scale').value]).toEqual(['18', '2']);
+    fireEvent.change(field('New attribute scale'), { target: { value: '4' } });
+    fireEvent.click(button('Add attribute'));
+    expect(batch()).toEqual([{ op: 'addAttribute', objectId: 'obj_customer', name: 'Balance', logicalType: 'decimal', fields: { precision: 18, scale: 4 } }]);
+  });
+
+  it('a type change sets or unsets length, precision and scale in one op, and shows only the fields that apply', () => {
+    const { batch } = setup();
+    fireEvent.doubleClick(screen.getByText('Email', { selector: '.stc-row-name' }).closest('button')!);
+    expect([screen.queryByLabelText('Length'), screen.queryByLabelText('Precision'), screen.queryByLabelText('Scale')].map(Boolean)).toEqual([true, false, false]);
+    fireEvent.change(field('Type'), { target: { value: 'decimal' } });
+    expect(batch()).toEqual([{ op: 'updateAttribute', id: 'att_email', set: { logicalType: 'decimal', precision: 18, scale: 2 }, unset: ['length'] }]);
+    fireEvent.change(field('Type'), { target: { value: 'binary' } });
+    expect(batch()).toEqual([{ op: 'updateAttribute', id: 'att_email', set: { logicalType: 'binary' }, unset: ['length'] }]);
+  });
+
+  it('setType keeps existing precision and scale, and leaving decimal unsets them', () => {
+    const a = { id: 'att_x', precision: 10, scale: 3 };
+    expect(edit.setType({ id: 'att_x' }, 'decimal')).toEqual([{ op: 'updateAttribute', id: 'att_x', set: { logicalType: 'decimal', precision: 18, scale: 2 } }]);
+    expect(edit.setType(a, 'decimal')).toEqual([{ op: 'updateAttribute', id: 'att_x', set: { logicalType: 'decimal', precision: 10, scale: 3 } }]);
+    expect(edit.setType(a, 'string')).toEqual([{ op: 'updateAttribute', id: 'att_x', set: { logicalType: 'string' }, unset: ['precision', 'scale'] }]);
+  });
+
+  it('a SCHEMA_INVALID rejection names the element and field in plain words, keeping the code', () => {
+    const doc = exampleModel('customer');
+    const posted: CanvasToHost[] = [];
+    const state: StateMessage = { type: 'state', version: 7, doc, diagnostics: [], registry: exampleRegistry, physicalStale: false };
+    const rejected = [{ code: 'SCHEMA_INVALID' as const, severity: 'error' as const, path: '/objects/1/attributes/3', objectId: 'att_email', message: "must have required property 'precision'" }];
+    render(<Canvas state={state} layer="logical" onLayerChange={() => {}} host={{ post: (m) => void posted.push(m) }} rejected={rejected} />);
+    const text = screen.getByRole('alert').textContent;
+    expect(text).toContain('SCHEMA_INVALID');
+    expect(text).toContain('Email (in Customer): set Precision.');
+  });
+
   it('offers local and imported VVLs in the picker', () => {
     const doc = structuredClone(exampleModel('customer'));
     doc.vvls = [{ id: 'vvl_segment', name: 'Segment', values: [] }];
@@ -182,6 +223,8 @@ describe('op builders', () => {
       edit.addObject('X', 'logical'),
       edit.removeObject(d, 'obj_customer'),
       edit.addAttribute('obj_customer', 'X', 'string'),
+      edit.addAttribute('obj_customer', 'X', 'decimal', edit.DECIMAL_DEFAULT),
+      edit.setType({ id: 'att_email', length: 254 }, 'decimal'),
       edit.removeAttribute('att_country'),
       edit.moveAttribute('att_country', 'obj_customer', 0),
       edit.setField('attribute', 'att_country', 'vvlRef', undefined),
