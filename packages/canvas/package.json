@@ -19,7 +19,8 @@
     "build": "tsc -p tsconfig.json && vite build",
     "dev": "vite",
     "test": "vitest run",
-    "lint": "eslint ."
+    "lint": "eslint .",
+    "walkthrough": "node --experimental-strip-types walkthrough/run.ts"
   },
   "dependencies": {
     "@dagrejs/dagre": "^3.1.5",
@@ -35,6 +36,7 @@
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^6.3.1",
     "jsdom": "^31.3.0",
+    "playwright-core": "^1.66.1",
     "vite": "^8.4.3"
   }
 }

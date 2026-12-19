@@ -1,0 +1,671 @@
+[
+  {
+    "step": "01",
+    "title": "Create the model",
+    "items": [
+      {
+        "id": "cmd-new",
+        "t": "Command Palette → STC: New Model. Type Lending Starter in the Model name box.",
+        "e": "lending_starter.model.json is created and opens in the STC Canvas.",
+        "s": "With no folder open you get “Open a folder first.” A name that already exists gives “lending_starter.model.json already exists.”"
+      },
+      {
+        "id": "empty-state",
+        "t": "Look at the empty canvas.",
+        "e": "“No conceptual elements in this model.”"
+      },
+      {
+        "id": "toolbar-title",
+        "t": "Find the model name at the end of the toolbar.",
+        "e": "“Lending Starter” as plain text."
+      },
+      {
+        "id": "layer-toggle",
+        "t": "Find the Conceptual / Logical / Physical layer switch.",
+        "e": "Opens on Conceptual."
+      }
+    ]
+  },
+  {
+    "step": "02",
+    "title": "Sketch the concepts",
+    "items": [
+      {
+        "id": "add-object",
+        "t": "Type Customer in Object name, press Add object. Repeat for Loan and Repayment.",
+        "e": "Three boxes with names only.",
+        "s": "Objects are added to the layer you are on: an object made here exists only on the conceptual layer and will not show on Logical until you tick it there (step 04)."
+      },
+      {
+        "id": "drag-first",
+        "t": "Drag one box to a new spot.",
+        "e": "Because the model has no diagram yet, a bar appears: “Positions are saved in a diagram, and this model has none yet…” with New diagram name (pre-filled “Main”), Create diagram and Cancel."
+      },
+      {
+        "id": "create-diagram",
+        "t": "Press Create diagram.",
+        "e": "A Diagram dropdown appears in the toolbar, showing “Main”."
+      },
+      {
+        "id": "node-header",
+        "t": "Click the name bar of Customer.",
+        "e": "The box is selected."
+      },
+      {
+        "id": "node-dots",
+        "t": "Press the ⋯ button on the right of the name bar.",
+        "e": "The properties popover opens beside the box."
+      },
+      {
+        "id": "pop-close",
+        "t": "Close it with Close, then reopen with a double-click on the box, then with Enter on the focused box, closing with Esc.",
+        "e": "Three ways in, two ways out; focus returns to the box."
+      }
+    ]
+  },
+  {
+    "step": "03",
+    "title": "Describe each object",
+    "items": [
+      {
+        "id": "obj-name",
+        "t": "Field Name: leave as is; try clearing it and tabbing away.",
+        "e": "“Name is required.”"
+      },
+      {
+        "id": "obj-desc",
+        "t": "Description: “A person or business that borrows from us.”"
+      },
+      {
+        "id": "obj-grain",
+        "t": "Grain: “One row per customer version.”"
+      },
+      {
+        "id": "obj-volume",
+        "t": "Volume estimate: 50000. Try typing “lots”.",
+        "e": "“Enter a number.”"
+      },
+      {
+        "id": "obj-temporal",
+        "t": "Temporal pattern: choose scd2.",
+        "e": "Options: (not set), snapshot, scd2, event."
+      },
+      {
+        "id": "obj-bk",
+        "t": "Business key (attribute ids): skip for now, you will fill it in step 05.",
+        "s": "This takes raw attribute IDs typed as comma-separated text (e.g. att_customer_number), not a picker."
+      },
+      {
+        "id": "obj-realizes",
+        "t": "Realizes (object refs): look at it, leave empty.",
+        "s": "Raw object IDs as comma-separated text."
+      },
+      {
+        "id": "obj-rules",
+        "t": "Rules (JSON): look at it, leave empty.",
+        "s": "Free JSON textarea; invalid JSON shows “Enter valid JSON.”"
+      },
+      {
+        "id": "obj-delete-btn",
+        "t": "Notice Delete object at the top of the popover (don't press it).",
+        "s": "Deletes immediately with no confirmation, together with the object's relationships. Undo is VS Code's Ctrl+Z."
+      }
+    ]
+  },
+  {
+    "step": "04",
+    "title": "Move to the logical layer",
+    "items": [
+      {
+        "id": "logical-empty",
+        "t": "Switch to Logical.",
+        "e": "The three objects are gone: “No logical elements in this model.”"
+      },
+      {
+        "id": "layers-box",
+        "t": "Switch back to Conceptual, open each object's popover and tick logical under Layers.",
+        "e": "You can't untick both boxes."
+      },
+      {
+        "id": "logical-shown",
+        "t": "Switch to Logical again.",
+        "e": "Three boxes, now with room for attribute rows."
+      }
+    ]
+  },
+  {
+    "step": "05",
+    "title": "Add attributes",
+    "items": [
+      {
+        "id": "attr-form",
+        "t": "In Customer's popover, under Attributes, type Customer Number, pick string from the type dropdown, press Add attribute. Add Full Name (string) and Date Of Birth (date).",
+        "e": "Rows appear on the box with name and type."
+      },
+      {
+        "id": "attr-types",
+        "t": "Open the type dropdown and read the list.",
+        "e": "string, integer, bigint, decimal, boolean, date, timestamp, timestamp_tz, binary, uuid."
+      },
+      {
+        "id": "attr-a-key",
+        "t": "Close the popover, select Loan, press A.",
+        "e": "A row “New attribute” (string) is added.",
+        "s": "Only on the Logical layer. The new row is not selected or opened for renaming."
+      },
+      {
+        "id": "attr-row-click",
+        "t": "Click the “New attribute” row.",
+        "e": "The row is highlighted (and the popover shows the attribute if it is open)."
+      },
+      {
+        "id": "attr-up-down",
+        "t": "In Loan's popover add Loan Number, Principal (decimal) and Opened On (date). Use Up / Down to put Loan Number first."
+      },
+      {
+        "id": "attr-delete",
+        "t": "Delete “New attribute” with its Delete button in the list.",
+        "s": "Also possible with Delete/Backspace on a focused row. No confirmation either way."
+      },
+      {
+        "id": "attr-repay",
+        "t": "Repayment: add Repayment Id (bigint), Amount (decimal), Paid On (date)."
+      },
+      {
+        "id": "obj-bk-fill",
+        "t": "Back on Customer: set Business key (attribute ids) to att_customer_number.",
+        "s": "You have to know the ID. Hovering an attribute row shows its ID as a tooltip."
+      }
+    ]
+  },
+  {
+    "step": "06",
+    "title": "Shape one attribute fully",
+    "items": [
+      {
+        "id": "a-back",
+        "t": "At the top of the attribute panel there are two buttons: Back to Loan returns the popover to the Loan object, and Delete attribute removes Principal. Press Back to Loan, then click Principal again to return.",
+        "e": "The popover switches between the object and the attribute without closing."
+      },
+      {
+        "id": "a-name",
+        "t": "Name: keep “Principal”."
+      },
+      {
+        "id": "a-type",
+        "t": "Type: decimal."
+      },
+      {
+        "id": "a-len-prec",
+        "t": "Length, Precision, Scale: set precision 18, scale 2.",
+        "s": "All three show for every type, including where they don't apply (length on a decimal, scale on a string)."
+      },
+      {
+        "id": "a-nullable",
+        "t": "Nullable: No.",
+        "e": "The row on the box gets a * after the name."
+      },
+      {
+        "id": "a-key",
+        "t": "Key: on Loan Number (not Principal) choose primary.",
+        "e": "Options (none), primary, alternate. A key icon appears on the row."
+      },
+      {
+        "id": "a-vvl",
+        "t": "Valid value list: look at it now; you will set it in step 07."
+      },
+      {
+        "id": "a-bizname",
+        "t": "Business name: “Original loan amount”."
+      },
+      {
+        "id": "a-desc",
+        "t": "Description."
+      },
+      {
+        "id": "a-syn",
+        "t": "Synonyms: “amount financed, face value”.",
+        "e": "Comma-separated."
+      },
+      {
+        "id": "a-minmax",
+        "t": "Min 1000, Max 5000000."
+      },
+      {
+        "id": "a-pattern",
+        "t": "Pattern (regex): on Loan Number, ^LN-[0-9]{6}$."
+      },
+      {
+        "id": "a-unique",
+        "t": "Unique: Yes on Loan Number."
+      },
+      {
+        "id": "a-default",
+        "t": "Default: look at it.",
+        "s": "Typed text becomes a number or true/false when it looks like one, otherwise a string."
+      },
+      {
+        "id": "a-dist",
+        "t": "Distribution hints (JSON).",
+        "s": "Free JSON. Used later by synthetic data, which is not in the launch scope."
+      },
+      {
+        "id": "a-applicable",
+        "t": "Applicable when (JSON).",
+        "s": "Free JSON expression."
+      },
+      {
+        "id": "a-derivation",
+        "t": "Derivation (JSON).",
+        "s": "Free JSON expression."
+      },
+      {
+        "id": "a-class",
+        "t": "Classification: on Full Name, “PII”.",
+        "s": "Free text, no list of allowed values."
+      },
+      {
+        "id": "a-owner",
+        "t": "Owner and Steward."
+      },
+      {
+        "id": "a-lineage",
+        "t": "Source lineage.",
+        "e": "Comma-separated text."
+      },
+      {
+        "id": "a-count",
+        "t": "Step back: the attribute panel has 23 fields in one flat list.",
+        "s": "No grouping or collapsing; the most-used fields (type, nullable, key) sit among rarely-used ones."
+      }
+    ]
+  },
+  {
+    "step": "07",
+    "title": "Valid value lists",
+    "items": [
+      {
+        "id": "vvl-toggle",
+        "t": "Press Valid value lists in the toolbar.",
+        "e": "A side panel: “This model defines no valid value lists.”"
+      },
+      {
+        "id": "vvl-add",
+        "t": "Type Loan Status in New VVL name, press Add VVL.",
+        "e": "A section with its name, its ID (vvl_loan_status) and an empty table."
+      },
+      {
+        "id": "vvl-values",
+        "t": "Add codes ACTIVE, CLOSED, DEFAULTED with labels, using Code, Label, Add value."
+      },
+      {
+        "id": "vvl-label-edit",
+        "t": "Change a label in the table; press Esc mid-edit once to see it restore."
+      },
+      {
+        "id": "vvl-rename",
+        "t": "Rename the list by editing its name in the heading.",
+        "s": "The name is an always-editable input that doesn't look like one."
+      },
+      {
+        "id": "vvl-assign",
+        "t": "Add attribute Status (string) to Loan, open it, set Valid value list to Loan Status.",
+        "e": "A badge with the list name appears on the row."
+      },
+      {
+        "id": "vvl-usedby",
+        "t": "In the VVL panel, under Used by, click “Loan › Status”.",
+        "e": "Jumps to that attribute in the JSON text."
+      },
+      {
+        "id": "vvl-deprecate",
+        "t": "Press Deprecate on DEFAULTED.",
+        "e": "Status column shows “deprecated”; the row is styled as deprecated.",
+        "s": "There is no way to delete a code or undo a deprecation from here."
+      },
+      {
+        "id": "vvl-imported",
+        "t": "Note the Imported (read-only) section.",
+        "s": "Only appears when the model imports lists from another model (needs a registry; not reachable in this walkthrough)."
+      },
+      {
+        "id": "vvl-close",
+        "t": "Press Valid value lists again to close the panel."
+      }
+    ]
+  },
+  {
+    "step": "08",
+    "title": "Relate the objects",
+    "items": [
+      {
+        "id": "rel-drag-box",
+        "t": "Hover Repayment: drag from its right-edge dot onto Loan.",
+        "e": "A 1:N relationship “Repayment Loan” with crow's-foot ends. Repayment is the many side and will get the FK.",
+        "s": "The relationship name is generated from the two object names."
+      },
+      {
+        "id": "rel-esc",
+        "t": "Start another drag and press Esc before dropping.",
+        "e": "The line disappears and nothing is created."
+      },
+      {
+        "id": "rel-drag-row",
+        "t": "Add a Loan Number attribute to Repayment, delete the relationship you just made (step 09), then drag from Repayment's Loan Number row onto Loan's Loan Number row.",
+        "e": "Same relationship, and Repayment.Loan Number is now the declared FK column.",
+        "s": "Row handles only show on hover, and only key rows accept a drop."
+      },
+      {
+        "id": "rel-form",
+        "t": "In Loan's popover, under Relationships, pick Customer in the dropdown and press Add relationship.",
+        "e": "“Loan Customer”, 1:N.",
+        "s": "The dropdown is labelled for screen readers as “Object Loan references”, but visually has no label, and lists the object itself too."
+      },
+      {
+        "id": "rel-list",
+        "t": "Click a relationship name in the popover's Relationships list.",
+        "e": "Switches the popover to that relationship."
+      },
+      {
+        "id": "edge-label",
+        "t": "Look at the edge labels and end symbols on the canvas.",
+        "e": "Name on the line; bar for one, crow's foot for many, circle for optional."
+      }
+    ]
+  },
+  {
+    "step": "09",
+    "title": "Edit a relationship",
+    "items": [
+      {
+        "id": "edge-click",
+        "t": "Click the Loan Customer line, then double-click it.",
+        "e": "Click selects; double-click opens its properties."
+      },
+      {
+        "id": "r-name",
+        "t": "Name: “Holds”. Description: “Customers who are parties to a loan.”"
+      },
+      {
+        "id": "r-from-to",
+        "t": "Read From and To.",
+        "s": "From is the parent (the drop target) and To the child. Easy to read backwards."
+      },
+      {
+        "id": "r-card",
+        "t": "Cardinality: M:N."
+      },
+      {
+        "id": "r-optional",
+        "t": "From optional (a from need not have a to) and To optional (a to need not have a from): set From optional = Yes.",
+        "e": "A circle appears on the matching end.",
+        "s": "The labels explain themselves with “a from” / “a to”, which is hard to parse."
+      },
+      {
+        "id": "r-phys",
+        "t": "Under Physicalization, read Pattern: “default (bridge for M:N, FK otherwise)” or bridge; and Parameters (JSON).",
+        "s": "Parameters are free JSON: table name, audit columns and FK references are all typed by hand with no hints."
+      },
+      {
+        "id": "r-delete",
+        "t": "Find Delete relationship.",
+        "s": "No confirmation."
+      }
+    ]
+  },
+  {
+    "step": "10",
+    "title": "Choose how Customer is stored",
+    "items": [
+      {
+        "id": "o-phys-pattern",
+        "t": "Customer popover → Physicalization → Pattern: scd2.",
+        "e": "Options (none), 1:1, scd2.",
+        "s": "“1:1” here means one table per object, which reads like a cardinality."
+      },
+      {
+        "id": "o-phys-params",
+        "t": "Parameters (JSON): try {\"surrogateKey\": {\"strategy\": \"none\"}}, then remove it.",
+        "e": "With no surrogate key you should see a warning appear in Problems (step 12)."
+      },
+      {
+        "id": "o-phys-none",
+        "t": "Set Loan and Repayment to 1:1.",
+        "s": "Is “(none)” a valid choice for a pattern that is required?"
+      }
+    ]
+  },
+  {
+    "step": "11",
+    "title": "See the generated tables",
+    "items": [
+      {
+        "id": "p-tables",
+        "t": "Look at the tables.",
+        "e": "customer (with valid_from/valid_to style scd2 columns), loan, repayment, and a bridge table for Holds. Each header carries a pattern chip."
+      },
+      {
+        "id": "p-keys",
+        "t": "Find the primary-key and foreign-key icons and the * on NOT NULL columns."
+      },
+      {
+        "id": "p-hover",
+        "t": "Hover a table header, then a column.",
+        "e": "A “Generated by pattern … Read-only: edit the source instead.” note with Driven by and Parameters links."
+      },
+      {
+        "id": "p-goto",
+        "t": "Click a Driven by link.",
+        "e": "Jumps to the source element in the JSON text."
+      },
+      {
+        "id": "p-drag",
+        "t": "Drag a table to a new position.",
+        "e": "It stays put (positions are saved per table)."
+      },
+      {
+        "id": "p-connect",
+        "t": "Drag from loan's right dot onto customer.",
+        "e": "Creates a logical relationship, the same as on Logical."
+      },
+      {
+        "id": "p-bridge-tip",
+        "t": "Hover the bridge table.",
+        "e": "Tooltip: “Not a drop target: this table is generated for a relationship or registry link…”"
+      },
+      {
+        "id": "p-stale",
+        "t": "If you ever see “The physical layer is out of date with the logical model. Run STC: Physicalize…”, note when.",
+        "s": "The editor regenerates tables after every edit, so you should only see this after hand-editing the JSON."
+      }
+    ]
+  },
+  {
+    "step": "12",
+    "title": "Problems and quick fixes",
+    "items": [
+      {
+        "id": "prob-badge",
+        "t": "Look at Customer's name bar.",
+        "e": "A red count badge (errors) or amber one (warnings). Edges can carry badges too."
+      },
+      {
+        "id": "prob-drawer",
+        "t": "Find the Problems drawer and open/close it.",
+        "e": "Opens by itself while there are errors. Grouped by object; model-level problems last."
+      },
+      {
+        "id": "prob-row",
+        "t": "Read a problem row.",
+        "e": "“error CODE_NAME: message” then “Fix: …”.",
+        "s": "The raw code (e.g. BUSINESS_KEY_UNKNOWN) and the word “error” are shown before the message."
+      },
+      {
+        "id": "prob-reveal",
+        "t": "Click the problem.",
+        "e": "Switches to the diagram, selects and centres the object, opens its properties."
+      },
+      {
+        "id": "prob-fix",
+        "t": "Press a quick-fix button if the row has one."
+      },
+      {
+        "id": "prob-vscode",
+        "t": "Open VS Code's own Problems panel and the JSON text (step 14); hover the squiggle, use the lightbulb.",
+        "e": "Same problems; same quick fixes; sometimes “Run STC: Physicalize”."
+      },
+      {
+        "id": "prob-rejected",
+        "t": "If an edit is ever refused, note what you did.",
+        "e": "A red banner: “The last change was rejected.” with codes and paths.",
+        "s": "Most mistakes become Problems rather than refusals, so you may not see this banner at all."
+      },
+      {
+        "id": "prob-clean",
+        "t": "Undo your mistakes until Problems disappears.",
+        "e": "The drawer is hidden when there are no problems."
+      }
+    ]
+  },
+  {
+    "step": "13",
+    "title": "Find your way around",
+    "items": [
+      {
+        "id": "nav-search",
+        "t": "Press / (or Ctrl+F), type “rep”, press Enter.",
+        "e": "Suggestions from object names; jumps to Repayment and says “Showing Repayment.” A miss says “No object matches …”."
+      },
+      {
+        "id": "nav-focus",
+        "t": "Select Loan.",
+        "e": "Its neighbours stay bright, the rest dims."
+      },
+      {
+        "id": "nav-depth",
+        "t": "Change Connection depth in the toolbar (appears only while something is selected).",
+        "s": "Shows and hides as you select, which shifts the toolbar."
+      },
+      {
+        "id": "nav-pane",
+        "t": "Click empty canvas.",
+        "e": "Selection clears and the dimming goes away."
+      },
+      {
+        "id": "nav-f2",
+        "t": "Select Repayment, press F2.",
+        "e": "A “Rename Repayment” bar with Rename and Cancel."
+      },
+      {
+        "id": "nav-delete",
+        "t": "Note that Delete/Backspace on a selected object deletes it (try, then undo with Ctrl+Z)."
+      },
+      {
+        "id": "nav-controls",
+        "t": "Use the zoom controls in the bottom-left corner (zoom in, zoom out, fit view)."
+      },
+      {
+        "id": "dg-auto",
+        "t": "Press Auto-layout.",
+        "e": "Arranges the diagram and saves positions."
+      },
+      {
+        "id": "dg-new",
+        "t": "Press New diagram, name it “Repayments only”, press Create diagram.",
+        "e": "Switches to the new diagram (a copy of current positions)."
+      },
+      {
+        "id": "dg-switch",
+        "t": "Switch diagrams with the Diagram dropdown.",
+        "s": "Check whether you can hide an object from one diagram only. I found no control for it."
+      },
+      {
+        "id": "dg-rename",
+        "t": "Press Rename diagram."
+      },
+      {
+        "id": "dg-delete",
+        "t": "Look for a way to delete a diagram.",
+        "s": "There isn't one in the UI."
+      }
+    ]
+  },
+  {
+    "step": "14",
+    "title": "Commands and other views",
+    "items": [
+      {
+        "id": "cmd-text",
+        "t": "Press the editor-title button STC: Reopen as Text.",
+        "e": "The same file as JSON. Edits there update the canvas."
+      },
+      {
+        "id": "cmd-broken",
+        "t": "In the text, break the JSON (delete a brace), then reopen in the canvas.",
+        "e": "“The model cannot be shown until these problems are fixed.” Fix the brace afterwards."
+      },
+      {
+        "id": "cmd-validate",
+        "t": "Command Palette → STC: Validate.",
+        "e": "“The model is valid.” or “N error(s); see the Problems panel.”"
+      },
+      {
+        "id": "cmd-phys",
+        "t": "STC: Physicalize.",
+        "e": "“The physical layer is up to date.”",
+        "s": "Since the editor already regenerates after every edit, is this command still needed in the palette?"
+      },
+      {
+        "id": "cmd-landscape",
+        "t": "STC: Open Registry Landscape, and the toolbar's Landscape button.",
+        "e": "Without a registry.json: “No registry was found for this workspace, so there is no landscape to show.”",
+        "s": "The Landscape button shows even when there is no registry."
+      },
+      {
+        "id": "ghost",
+        "t": "Imported objects from another model (grey, with an Open source model link).",
+        "s": "Needs a registry with two models; not reachable in this walkthrough."
+      },
+      {
+        "id": "loading",
+        "t": "While a big file opens you may see “Waiting for the model…”."
+      }
+    ]
+  },
+  {
+    "step": "15",
+    "title": "Things you can only do outside the editor",
+    "items": [
+      {
+        "id": "x-settings",
+        "t": "Model settings (naming standard, surrogate keys, audit columns, scd2 column names, foreign-key style, which warnings are on).",
+        "s": "JSON or `stc apply` only. No settings screen."
+      },
+      {
+        "id": "x-import",
+        "t": "Import from DDL / Unity Catalog (`stc import ddl`, `stc import unity-catalog`).",
+        "s": "CLI only. The brownfield demo starts here."
+      },
+      {
+        "id": "x-compile",
+        "t": "Compile to Databricks DDL (`stc compile ddl-databricks`).",
+        "s": "CLI only. No “Generate DDL” button or preview."
+      },
+      {
+        "id": "x-diff",
+        "t": "Semantic diff between two versions (`stc diff`).",
+        "s": "CLI only."
+      },
+      {
+        "id": "x-registry",
+        "t": "Registry and cross-model links (`stc registry add/link`), model imports.",
+        "s": "CLI or JSON only."
+      },
+      {
+        "id": "x-explain",
+        "t": "Explain a problem code (`stc explain CODE`).",
+        "s": "The canvas shows the code but can't explain it further."
+      }
+    ]
+  }
+]
