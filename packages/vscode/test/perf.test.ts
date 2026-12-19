@@ -90,12 +90,17 @@ describe('P1 performance budget (500 objects, 10,000 attributes)', () => {
       expect(nodes).toBeGreaterThan(0);
       record('canvas.render', first, 3000, { nodes, rows });
 
-      // An edit's state: host sync plus this re-render is the edit-to-canvas time (500 ms budget, spec AC3).
+      // An edit's state: host sync plus the re-render is the edit-to-canvas time (500 ms budget, spec AC3).
       const { s, posted } = session(text);
       await s.receive({ type: 'ops', baseVersion: 1, ops: [{ op: 'addAttribute', objectId: 'obj_entity_0', name: 'Extra', logicalType: 'string' }] as never });
-      const update = await time(() => act(() => send(posted[0]!)));
-      expect(view.container.querySelectorAll('.stc-row').length).toBe(rows + 1);
-      record('canvas.update', update, 500);
+      // The median of five updates, alternating the edited and the original state (adding, then removing, the row),
+      // so one slow tick on a shared runner does not decide it.
+      const updates: number[] = [];
+      for (let i = 0; i < 5; i++) {
+        updates.push(await time(() => act(() => send(i % 2 ? state : posted[0]!))));
+        expect(view.container.querySelectorAll('.stc-row').length).toBe(i % 2 ? rows : rows + 1);
+      }
+      record('canvas.update', updates.sort((a, b) => a - b)[2]!, 500);
 
       // Pan: a pane drag through d3-zoom's mouse events, ten steps; the budget is per step (~20 frames/s).
       const pane = view.container.querySelector<HTMLElement>('.react-flow__pane')!;

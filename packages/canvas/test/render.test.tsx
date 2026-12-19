@@ -1,8 +1,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, renderHook, screen } from '@testing-library/react';
 import type { ModelDoc } from '@stc/schema';
 import { App } from '../src/App.js';
-import { Canvas } from '../src/components/Canvas.js';
+import { Canvas, useStable } from '../src/components/Canvas.js';
 import type { CanvasToHost, HostToCanvas, StateMessage } from '../src/protocol.js';
 import { VIEW_LAYERS } from '../src/view/graph.js';
 import { exampleModel, exampleModels, exampleRegistry } from './examples.js';
@@ -120,6 +120,17 @@ describe('physical layer', () => {
     expect(container.querySelector('.react-flow__edge.updatable')).toBeNull();
     expect(container.querySelector('.stc-node-physical input, .stc-node-physical [contenteditable]')).toBeNull();
     expect(posted.filter((m) => m.type === 'ops')).toEqual([]);
+  });
+});
+
+describe('useStable', () => {
+  it('keeps the previous object for an unchanged item, so React Flow does not re-render or re-measure it', () => {
+    const a = { id: 'a', data: { name: 'A' } };
+    const { result, rerender } = renderHook(({ items }) => useStable(items), { initialProps: { items: [a, { id: 'b', data: { name: 'B' } }] } });
+    const changed = { id: 'b', data: { name: 'B2' } };
+    rerender({ items: [{ id: 'a', data: { name: 'A' } }, changed] });
+    expect(result.current[0]).toBe(a);
+    expect(result.current[1]).toBe(changed);
   });
 });
 

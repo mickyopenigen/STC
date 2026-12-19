@@ -86,6 +86,27 @@ function useColorMode(): ColorMode | undefined {
   return mode;
 }
 
+/**
+ * Keeps the previous object for an item whose content is unchanged, so after an edit React Flow neither
+ * re-renders nor re-measures the nodes the edit did not touch (a new node object resets its measurement).
+ */
+export function useStable<T extends { id: string }>(items: T[]): T[] {
+  const prev = useRef(new Map<string, [key: string, item: T]>());
+  return useMemo(() => {
+    const next = new Map<string, [string, T]>();
+    const out = items.map((item) => {
+      // shortcut: JSON keys compare by content (graph.ts builds every node the same way, so key order is stable); ~1 MB per edit at 10,000 rows.
+      const key = JSON.stringify(item);
+      const old = prev.current.get(item.id);
+      const kept = old?.[0] === key ? old[1] : item;
+      next.set(item.id, [key, kept]);
+      return kept;
+    });
+    prev.current = next;
+    return out;
+  }, [items]);
+}
+
 export interface CanvasProps {
   state: StateMessage | null;
   layer: ViewLayer;
@@ -226,26 +247,28 @@ export function Canvas({ state, layer, onLayerChange, host, rejected, landscapeR
   // Badge counts ride in node/edge data only where non-zero, so nodes without problems keep their data and skip re-rendering.
   const counts = useMemo(() => (doc && state ? problemCounts(doc, state.diagnostics) : new Map<string, ProblemCounts>()), [doc, state]);
   const focusClass = (set: Set<string> | undefined, id: string) => (set ? (set.has(id) ? 'stc-focus' : 'stc-dim') : '');
-  const nodes = useMemo<Node[]>(
-    () =>
-      (graph?.nodes ?? []).map((n) => {
-        const sel = selectedAttr && n.id === selected;
-        const problems = counts.get(n.id);
-        return {
-          ...n,
-          // nopan: a double-click on an object opens its properties instead of zooming.
-          className: `${focusClass(focus?.nodes, n.id)}${editable && n.type === 'object' ? ' nopan' : ''}`,
-          ...(drag?.id === n.id ? { position: drag.position } : {}),
-          ...(sel || problems ? { data: { ...n.data, ...(sel ? { selectedAttr } : {}), ...(problems ? { problems } : {}) } } : {}),
-          // Moving a ghost only changes this model's diagram, so ghosts drag like local objects.
-          draggable: layoutable,
-          connectable: (editable && n.type === 'object') || (n.data.kind === 'table' && n.data.object !== undefined),
-          deletable: false,
-          selectable: true,
-          selected: n.id === selected,
-        };
-      }),
-    [graph, drag, editable, layoutable, selected, selectedAttr, focus, counts],
+  const nodes = useStable(
+    useMemo<Node[]>(
+      () =>
+        (graph?.nodes ?? []).map((n) => {
+          const sel = selectedAttr && n.id === selected;
+          const problems = counts.get(n.id);
+          return {
+            ...n,
+            // nopan: a double-click on an object opens its properties instead of zooming.
+            className: `${focusClass(focus?.nodes, n.id)}${editable && n.type === 'object' ? ' nopan' : ''}`,
+            ...(drag?.id === n.id ? { position: drag.position } : {}),
+            ...(sel || problems ? { data: { ...n.data, ...(sel ? { selectedAttr } : {}), ...(problems ? { problems } : {}) } } : {}),
+            // Moving a ghost only changes this model's diagram, so ghosts drag like local objects.
+            draggable: layoutable,
+            connectable: (editable && n.type === 'object') || (n.data.kind === 'table' && n.data.object !== undefined),
+            deletable: false,
+            selectable: true,
+            selected: n.id === selected,
+          };
+        }),
+      [graph, drag, editable, layoutable, selected, selectedAttr, focus, counts],
+    ),
   );
   const edges = useMemo<Edge[]>(
     () =>
