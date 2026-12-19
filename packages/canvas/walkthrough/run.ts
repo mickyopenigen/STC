@@ -350,17 +350,9 @@ const steps = {
     const notes = [];
     notes.push(await addAttr('Loan Number', 'string'));
     const rej = await addAttr('Principal', 'decimal');
-    let status = PASS;
-    if (rej || !(await attr('Loan', 'Principal'))) {
-      status = FAIL;
-      notes.push(`Adding Principal (decimal) via the form was refused: ${rej || 'nothing added'}. Workaround: add as string, set Precision 18 and Scale 2, then Type decimal`);
-      await addAttr('Principal', 'string');
-      await row('Loan', 'Principal').click();
-      const w = [await setText('Precision', '18'), await setText('Scale', '2'), await choose('Type', 'decimal')].filter(Boolean);
-      const a = await attr('Loan', 'Principal');
-      notes.push(`workaround -> ${a?.logicalType}(${a?.precision},${a?.scale})${w.length ? ` rejected ${w.join('; ')}` : ''}`);
-      await pop().getByRole('button', { name: 'Back to Loan' }).click();
-    }
+    const p = await attr('Loan', 'Principal');
+    let status = !rej && p?.logicalType === 'decimal' && p.precision === 18 && p.scale === 2 ? PASS : FAIL;
+    notes.push(`Principal via the form (Precision/Scale prefilled) -> ${p ? `${p.logicalType}(${p.precision},${p.scale})` : 'nothing added'}${rej ? `; rejected ${rej}` : ''}`);
     notes.push(await addAttr('Opened On', 'date'));
     const before = (await obj('Loan')).attributes.map((a) => a.name).join(', ');
     await act(() => pop().getByRole('button', { name: 'Move Loan Number up' }).click());
@@ -376,18 +368,10 @@ const steps = {
   'attr-repay': async () => {
     await openProps('Repayment');
     const notes = [await addAttr('Repayment Id', 'bigint')];
-    let status = PASS;
     const rej = await addAttr('Amount', 'decimal');
-    if (rej || !(await attr('Repayment', 'Amount'))) {
-      status = FAIL;
-      notes.push(`Amount (decimal) refused: ${rej}. Workaround as for Principal`);
-      await addAttr('Amount', 'string');
-      await row('Repayment', 'Amount').click();
-      await setText('Precision', '18');
-      await setText('Scale', '2');
-      await choose('Type', 'decimal');
-      await pop().getByRole('button', { name: 'Back to Repayment' }).click();
-    }
+    const am = await attr('Repayment', 'Amount');
+    const status = !rej && am?.logicalType === 'decimal' ? PASS : FAIL;
+    if (rej) notes.push(`Amount (decimal) rejected: ${rej}`);
     notes.push(await addAttr('Paid On', 'date'));
     const a = (await obj('Repayment')).attributes.map((x) => `${x.name}:${x.logicalType}${x.precision ? `(${x.precision},${x.scale})` : ''}`);
     return status(`${notes.filter(Boolean).join('; ')}. Repayment: ${a.join(', ')}.`);
@@ -415,15 +399,20 @@ const steps = {
   },
   'a-name': async () => PASS(`Name = "${await field('Name').inputValue()}".`),
   'a-type': async () => {
-    const rej = await choose('Type', 'decimal');
+    // Principal is already decimal(18,2) from the add form; round-trip through string to exercise the type change.
+    const r1 = await choose('Type', 'string');
+    const s = await attr('Loan', 'Principal');
+    const r2 = await choose('Type', 'decimal');
     const a = await attr('Loan', 'Principal');
-    return (a.logicalType === 'decimal' ? PASS : FAIL)(`Type -> decimal: ${rej ? `rejected ${rej}` : 'accepted'}; Principal is ${a.logicalType}. Precision/scale cannot be set first either (refused on a string), so there is no UI path to a decimal; Principal stays a string.`);
+    const ok = !r1 && !r2 && s.precision === undefined && a.logicalType === 'decimal' && a.precision === 18 && a.scale === 2;
+    return (ok ? PASS : FAIL)(`Type -> string: ${r1 ? `rejected ${r1}` : `string, precision ${s.precision ?? 'unset'}`}; Type -> decimal: ${r2 ? `rejected ${r2}` : `${a.logicalType}(${a.precision},${a.scale})`}. Each change is one op that sets or unsets precision/scale.`);
   },
   'a-len-prec': async () => {
-    const rej = await setText('Precision', '18');
+    const rej = [await setText('Precision', '18'), await setText('Scale', '2')].filter(Boolean).join('; ');
     const a = await attr('Loan', 'Principal');
-    const shown = await Promise.all(['Length', 'Precision', 'Scale'].map((l) => field(l).isVisible()));
-    return (a.precision === 18 ? PASS : FAIL)(`Precision 18 on the ${a.logicalType}: ${rej ? `rejected ${rej}` : 'accepted'}. Length/Precision/Scale visible: ${shown.join('/')} (all shown whatever the type).`);
+    const shown = await Promise.all(['Length', 'Precision', 'Scale'].map(async (l) => (await field(l).count()) > 0 && field(l).isVisible()));
+    const ok = !rej && a.precision === 18 && a.scale === 2 && shown.join() === 'false,true,true';
+    return (ok ? PASS : FAIL)(`Precision ${a.precision}, scale ${a.scale} on the ${a.logicalType}${rej ? `; rejected ${rej}` : ''}. Length/Precision/Scale visible: ${shown.join('/')} (Length only for string, Precision/Scale only for decimal).`);
   },
   'a-nullable': async () => {
     const rej = await choose('Nullable', 'false');

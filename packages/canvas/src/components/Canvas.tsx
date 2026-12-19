@@ -1,14 +1,14 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { Background, Controls, ReactFlow, useConnection, useOptionsStore, type ColorMode, type Edge, type Node, type NodeChange, type ReactFlowInstance } from '@xyflow/react';
 import type { Diagnostic } from '@stc/core';
-import type { DiagramNode, ModelOp } from '@stc/schema';
+import type { DiagramNode, ModelDoc, ModelOp } from '@stc/schema';
 import { addDiagram, addObject, connect, removeAttribute, removeObject, renameDiagram } from '../edit/ops.js';
 import type { HostPort, StateMessage } from '../protocol.js';
 import { buildGraph, connectEnd, GRID, neighbourhood, pickDiagram, VIEW_LAYERS, type ViewLayer } from '../view/graph.js';
-import { problemCounts, type ProblemCounts, type ProblemTarget } from '../view/problems.js';
+import { problemCounts, problemTarget, type ProblemCounts, type ProblemTarget } from '../view/problems.js';
 import { autoLayoutNodes, movedNodes, shownNodes } from '../view/layout.js';
 import { CanvasEnvContext, SelectContext, type CanvasEnv, type Selection } from './context.js';
-import { PropertiesPanel } from './PropertiesPanel.js';
+import { FIELD_LABELS, PropertiesPanel } from './PropertiesPanel.js';
 import { PropertiesPopover } from './Popover.js';
 import { ProblemsDrawer } from './Problems.js';
 import { CrowsFootEdge, CrowsFootMarkers } from './CrowsFootEdge.js';
@@ -37,14 +37,29 @@ export function LayerToggle({ value, onChange }: { value: ViewLayer; onChange(la
   );
 }
 
-export function DiagnosticsBanner({ title, diagnostics }: { title: string; diagnostics: readonly Diagnostic[] }) {
+/** A SCHEMA_INVALID from a canvas edit in plain words: which element, and which field to add, remove or fix. */
+export function schemaFixText(doc: ModelDoc, d: Diagnostic): string | undefined {
+  if (d.code !== 'SCHEMA_INVALID') return undefined;
+  const o = doc.objects.find((x) => x.attributes.some((a) => a.id === d.objectId));
+  const where = o ? `${o.attributes.find((a) => a.id === d.objectId)!.name} (in ${o.name})` : problemTarget(doc, d).group;
+  // Ajv's wording: "must have required property 'x'", "must NOT have additional properties (x)"; else the path's last key.
+  const [, missing] = /property '(\w+)'/.exec(d.message) ?? [];
+  const [, extra] = /\((\w+)\)$/.exec(d.message) ?? [];
+  const tail = d.path.split('/').pop() ?? '';
+  const key = missing ?? extra ?? (/^[a-zA-Z]+$/.test(tail) ? tail : undefined);
+  if (!key) return `${where}: check its fields.`;
+  const label = FIELD_LABELS[key] ?? key;
+  return `${where}: ${missing ? `set ${label}` : extra ? `remove ${label}` : `fix ${label}`}.`;
+}
+
+export function DiagnosticsBanner({ title, diagnostics, doc }: { title: string; diagnostics: readonly Diagnostic[]; doc?: ModelDoc }) {
   return (
     <div className="stc-banner stc-banner-error" role="alert">
       <strong>{title}</strong>
       <ul>
         {diagnostics.map((d, i) => (
           <li key={i}>
-            <code>{d.code}</code> {d.path && <code>{d.path}</code>} {d.message}
+            <code>{d.code}</code> {(doc && schemaFixText(doc, d)) ?? (d.path && <code>{d.path}</code>)} {d.message}
           </li>
         ))}
       </ul>
@@ -455,7 +470,7 @@ export function Canvas({ state, layer, onLayerChange, host, rejected, landscapeR
           applyFix={(f) => host.post({ type: 'ops', baseVersion: state.version, ops: f.ops as ModelOp[], ...(f.physicalize ? { physicalize: true } : {}) })}
         />
       )}
-      {rejected && rejected.length > 0 && <DiagnosticsBanner title="The last change was rejected." diagnostics={rejected} />}
+      {rejected && rejected.length > 0 && <DiagnosticsBanner title="The last change was rejected." diagnostics={rejected} doc={doc ?? undefined} />}
       {doc && mode === 'diagram' && layer === 'physical' && state.physicalStale && (
         <div className="stc-banner stc-banner-warn" role="status">
           The physical layer is out of date with the logical model. Run <strong>STC: Physicalize</strong> to regenerate it.

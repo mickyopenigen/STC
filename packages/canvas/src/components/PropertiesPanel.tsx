@@ -67,6 +67,14 @@ const relationshipFields = (objects: Options): FieldDef[] => [
   { key: 'toOptional', label: 'To optional (a to need not have a from)', kind: 'bool', unsetLabel: '(unspecified)' },
 ];
 
+/** Field key -> its label in this panel, for naming a field in plain words (rejected-change banner). */
+export const FIELD_LABELS: Readonly<Record<string, string>> = Object.fromEntries(
+  [...OBJECT_FIELDS, ...attributeFields([]), ...relationshipFields([])].map((d) => [d.key, d.label.replace(/ \(.*\)$/, '')]),
+);
+
+/** Length applies only to string, precision and scale only to decimal (model schema); other types hide them. */
+const appliesTo = (key: string, t: LogicalType) => (key === 'length' ? t === 'string' : key === 'precision' || key === 'scale' ? t === 'decimal' : true);
+
 function format(kind: FieldKind, v: unknown): string {
   if (v === undefined) return '';
   if (kind === 'list') return (v as string[]).join(', ');
@@ -194,6 +202,8 @@ export interface PropertiesPanelProps {
 export function PropertiesPanel({ doc, selection, select, emit }: PropertiesPanelProps) {
   const [newName, setNewName] = useState('');
   const [newType, setNewType] = useState<LogicalType>('string');
+  const [newPrecision, setNewPrecision] = useState(String(edit.DECIMAL_DEFAULT.precision));
+  const [newScale, setNewScale] = useState(String(edit.DECIMAL_DEFAULT.scale));
   const object = selection?.kind === 'object' ? doc.objects.find((o) => o.id === selection.id) : undefined;
   const owner = selection?.kind === 'attribute' ? doc.objects.find((o) => o.attributes.some((a) => a.id === selection.id)) : undefined;
   const attribute = owner?.attributes.find((a) => a.id === selection!.id);
@@ -203,7 +213,8 @@ export function PropertiesPanel({ doc, selection, select, emit }: PropertiesPane
     const addAttribute = (e: FormEvent) => {
       e.preventDefault();
       if (!newName.trim()) return;
-      emit(edit.addAttribute(object.id, newName.trim(), newType));
+      // Bad numbers go through as-is: core rejects them and the banner names the field.
+      emit(edit.addAttribute(object.id, newName.trim(), newType, newType === 'decimal' ? { precision: Number(newPrecision), scale: Number(newScale) } : undefined));
       setNewName('');
     };
     const toggleLayer = (l: Layer, on: boolean) => {
@@ -259,6 +270,12 @@ export function PropertiesPanel({ doc, selection, select, emit }: PropertiesPane
                 <option key={t}>{t}</option>
               ))}
             </select>
+            {newType === 'decimal' && (
+              <>
+                <input aria-label="New attribute precision" type="number" min={1} value={newPrecision} onChange={(e) => setNewPrecision(e.target.value)} />
+                <input aria-label="New attribute scale" type="number" min={0} value={newScale} onChange={(e) => setNewScale(e.target.value)} />
+              </>
+            )}
             <button type="submit">Add attribute</button>
           </form>
         </section>
@@ -319,7 +336,11 @@ export function PropertiesPanel({ doc, selection, select, emit }: PropertiesPane
         >
           Delete attribute
         </button>
-        <Fields defs={attributeFields(vvls)} values={attribute} onCommit={(k, v) => emit(edit.setField('attribute', attribute.id, k, v))} />
+        <Fields
+          defs={attributeFields(vvls).filter((d) => appliesTo(d.key, attribute.logicalType))}
+          values={attribute}
+          onCommit={(k, v) => emit(k === 'logicalType' ? edit.setType(attribute, v as LogicalType) : edit.setField('attribute', attribute.id, k, v))}
+        />
       </aside>
     );
   }

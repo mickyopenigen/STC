@@ -198,7 +198,7 @@
       {
         "id": "a-len-prec",
         "t": "Length, Precision, Scale: set precision 18, scale 2.",
-        "s": "All three show for every type, including where they don't apply (length on a decimal, scale on a string)."
+        "e": "Length shows only for string, Precision and Scale only for decimal."
       },
       {
         "id": "a-nullable",
