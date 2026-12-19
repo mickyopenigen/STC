@@ -257,7 +257,7 @@ export function PropertiesPanel({ doc, selection, select, emit }: PropertiesPane
                 <button type="button" aria-label={`Move ${a.name} down`} disabled={i === n - 1} onClick={() => emit(edit.moveAttribute(a.id, object.id, i + 1))}>
                   Down
                 </button>
-                <button type="button" aria-label={`Delete ${a.name}`} onClick={() => emit(edit.removeAttribute(a.id))}>
+                <button type="button" aria-label={`Delete ${a.name}`} onClick={() => emit(edit.removeAttribute(doc, a.id))}>
                   Delete
                 </button>
               </li>
@@ -330,7 +330,7 @@ export function PropertiesPanel({ doc, selection, select, emit }: PropertiesPane
         <button
           type="button"
           onClick={() => {
-            emit(edit.removeAttribute(attribute.id));
+            emit(edit.removeAttribute(doc, attribute.id));
             select({ kind: 'object', id: owner.id });
           }}
         >
@@ -353,7 +353,7 @@ export function PropertiesPanel({ doc, selection, select, emit }: PropertiesPane
         <button
           type="button"
           onClick={() => {
-            emit(edit.removeRelationship(rel.id));
+            emit(edit.removeRelationship(doc, rel.id));
             select(null);
           }}
         >
