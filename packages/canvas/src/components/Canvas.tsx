@@ -345,7 +345,7 @@ export function Canvas({ state, layer, onLayerChange, host, rejected, landscapeR
     const obj = localObject(target.closest<HTMLElement>('.react-flow__node')?.dataset.id ?? selected);
     if (!obj) return;
     const attr = target.closest<HTMLElement>('[data-attr]')?.dataset.attr;
-    if ((e.key === 'Delete' || e.key === 'Backspace') && attr) emit(removeAttribute(attr));
+    if ((e.key === 'Delete' || e.key === 'Backspace') && attr) emit(removeAttribute(doc!, attr));
     else if (e.key === 'Delete' || e.key === 'Backspace') emit(removeObject(doc!, obj.id));
     else if (e.key === 'F2') setRenaming(obj.id);
     // preventDefault below stops Enter from also clicking the focused header button.

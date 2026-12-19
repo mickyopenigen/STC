@@ -225,16 +225,68 @@ describe('op builders', () => {
       edit.addAttribute('obj_customer', 'X', 'string'),
       edit.addAttribute('obj_customer', 'X', 'decimal', edit.DECIMAL_DEFAULT),
       edit.setType({ id: 'att_email', length: 254 }, 'decimal'),
-      edit.removeAttribute('att_country'),
+      edit.removeAttribute(d, 'att_country'),
       edit.moveAttribute('att_country', 'obj_customer', 0),
       edit.setField('attribute', 'att_country', 'vvlRef', undefined),
       edit.setLayers('obj_customer', ['logical']),
       edit.connect(d, { object: 'obj_customer' }, { object: 'obj_address' }),
       edit.connect(d, { object: 'obj_customer', attr: 'att_email' }, { object: 'obj_address', attr: 'att_address_id' }),
-      edit.removeRelationship('rel_customer_address'),
+      edit.removeRelationship(d, 'rel_customer_address'),
       edit.setPhysicalization('obj_customer', null),
     ];
     expect(JSON.stringify(all)).not.toMatch(/"(tbl|col)_/);
+  });
+});
+
+// #115: a declared FK (fkOf) or business key must not block a delete; one batch, and its inverse restores the file.
+describe('deletes clear the references that would block them', () => {
+  const fkDoc = (): ModelDoc => {
+    const d = structuredClone(exampleModel('customer'));
+    d.relationships = [{ id: 'rel_customer_address', name: 'Customer address', from: 'obj_customer', to: 'obj_address', cardinality: '1:N' }];
+    d.objects.find((o) => o.id === 'obj_address')!.attributes.push({
+      id: 'att_customer_number_fk',
+      name: 'Customer Number',
+      logicalType: 'string',
+      fkOf: { relationship: 'rel_customer_address', attr: 'att_customer_number' },
+    });
+    return apply(d, []);
+  };
+  /** Applies `ops`, then the inverse core returns for the batch (what undo replays): the file must come back byte-identical. */
+  const roundTrip = (d: ModelDoc, ops: ModelOpBatch): ModelDoc => {
+    const r = applyText('model', JSON.stringify(d), ops);
+    if (!r.ok) throw new Error(JSON.stringify(r.errors));
+    const back = applyText('model', r.text, r.inverse);
+    if (!back.ok) throw new Error(JSON.stringify(back.errors));
+    expect(JSON.parse(back.text)).toEqual(d);
+    return JSON.parse(r.text) as ModelDoc;
+  };
+
+  it('removeRelationship unsets the fkOf pointing at it first', () => {
+    const d = fkDoc();
+    const ops = edit.removeRelationship(d, 'rel_customer_address');
+    expect(ops).toEqual([
+      { op: 'updateAttribute', id: 'att_customer_number_fk', unset: ['fkOf'] },
+      { op: 'removeRelationship', id: 'rel_customer_address' },
+    ]);
+    expect(roundTrip(d, ops).relationships).toHaveLength(0);
+  });
+
+  it('removeObject clears fkOf through removeRelationship, on either end', () => {
+    for (const id of ['obj_address', 'obj_customer']) {
+      const after = roundTrip(fkDoc(), edit.removeObject(fkDoc(), id));
+      expect(after.objects.map((o) => o.id)).not.toContain(id);
+    }
+  });
+
+  it('removeAttribute drops it from fkOf.attr and the business key', () => {
+    const d = fkDoc();
+    const ops = edit.removeAttribute(d, 'att_customer_number');
+    expect(ops).toEqual([
+      { op: 'updateAttribute', id: 'att_customer_number_fk', set: { fkOf: { relationship: 'rel_customer_address' } } },
+      { op: 'updateObject', id: 'obj_customer', unset: ['businessKey'] },
+      { op: 'removeAttribute', id: 'att_customer_number' },
+    ]);
+    roundTrip(d, ops);
   });
 });
 
