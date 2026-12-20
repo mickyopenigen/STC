@@ -512,7 +512,7 @@
       {
         "id": "prob-vscode",
         "t": "Open VS Code's own Problems panel and the JSON text (step 14); hover the squiggle, use the lightbulb.",
-        "e": "Same problems; same quick fixes; sometimes “Run STC: Physicalize”."
+        "e": "Same problems; same quick fixes, including “Run stc physicalize” on drift when physicalize can run."
       },
       {
         "id": "prob-rejected",

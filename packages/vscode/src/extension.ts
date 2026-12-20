@@ -81,9 +81,10 @@ function setProblems(uri: vscode.Uri, text: string, diags: Diagnostic[]): vscode
 const coreDiagnostic = (uri: vscode.Uri, v: vscode.Diagnostic): Diagnostic | undefined =>
   reported.get(uri.toString())?.find(([r]) => r.code === v.code && r.message === v.message && r.range.isEqual(v.range))?.[1];
 
-const isPhysicalizeOnly = (f: Fix): boolean => !!f.physicalize && f.ops.length === 0;
-
-/** Quick fixes: each diagnostic's machine-applicable `fixes`, plus the generic Physicalize. */
+/**
+ * Quick fixes: each diagnostic's machine-applicable `fixes`. Core attaches "Run stc physicalize" to drift only
+ * when physicalize can run, so no generic Physicalize action is added here (#117).
+ */
 const quickFixes: vscode.CodeActionProvider = {
   provideCodeActions(document, _range, context) {
     const stc = context.diagnostics.filter((v) => v.source === 'stc');
@@ -95,12 +96,6 @@ const quickFixes: vscode.CodeActionProvider = {
         a.command = { command: 'stc.applyFix', title: fix.title, arguments: [document.uri, document.version, fix] };
         actions.set(fix.title, a);
       }
-    }
-    const offered = stc.some((v) => coreDiagnostic(document.uri, v)?.fixes?.some(isPhysicalizeOnly));
-    if (stc.length && !offered) {
-      const a = new vscode.CodeAction('Run STC: Physicalize', vscode.CodeActionKind.QuickFix);
-      a.command = { command: 'stc.physicalize', title: a.title, arguments: [document.uri] };
-      actions.set(a.title, a);
     }
     return [...actions.values()];
   },
