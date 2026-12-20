@@ -191,8 +191,10 @@ export function Canvas({ state, layer, onLayerChange, host, rejected, landscapeR
   const [seed, setSeed] = useState<DiagramNode[] | null>(null);
   // Diagram ids before an addDiagram was posted, to switch to the one core adds (it assigns the id).
   const createdFrom = useRef<Set<string> | null>(null);
-  // Object ids before an Add object was posted, to select, show and rename the one core adds.
+  // Object ids before an addObject was posted, to select and show the one core adds; any next state or rejection clears it.
   const addedFrom = useRef<Set<string> | null>(null);
+  // Whether the "New object name" bar is open (Add object names first, so the id slug comes from the real name).
+  const [adding, setAdding] = useState(false);
   const [query, setQuery] = useState('');
   const [notice, setNotice] = useState('');
   const [flow, setFlow] = useState<ReactFlowInstance | null>(null);
@@ -219,10 +221,12 @@ export function Canvas({ state, layer, onLayerChange, host, rejected, landscapeR
     const obj = objectsBefore && state?.doc?.objects.find((o) => !objectsBefore.has(o.id));
     if (obj) {
       select({ kind: 'object', id: obj.id });
-      setRenaming(obj.id);
       void flow?.fitView({ nodes: [{ id: obj.id }], maxZoom: 1, duration: 200 });
     }
   }, [state]);
+  useEffect(() => {
+    addedFrom.current = null;
+  }, [rejected]);
   // / and Ctrl+F reach search from anywhere, including the body after a click on empty canvas; typing in a field keeps them.
   useEffect(() => {
     const onKey = (e: globalThis.KeyboardEvent) => {
@@ -451,11 +455,8 @@ export function Canvas({ state, layer, onLayerChange, host, rejected, landscapeR
         {editable && mode === 'diagram' && (
           <button
             type="button"
-            title="Add an object named New object on this layer, then rename it"
-            onClick={() => {
-              addedFrom.current = new Set(doc!.objects.map((o) => o.id));
-              emit(addObject(newObjectName(doc!), layer));
-            }}
+            title="Name a new object on this layer"
+            onClick={() => setAdding(true)}
           >
             Add object
           </button>
@@ -465,6 +466,19 @@ export function Canvas({ state, layer, onLayerChange, host, rejected, landscapeR
           {notice}
         </span>
       </div>
+      {adding && editable && (
+        <NameForm
+          label="New object name"
+          initial={newObjectName(doc!)}
+          submit="Create object"
+          onCancel={() => setAdding(false)}
+          onSubmit={(name) => {
+            addedFrom.current = new Set(doc!.objects.map((o) => o.id));
+            emit(addObject(name, layer));
+            setAdding(false);
+          }}
+        />
+      )}
       {(renamingObject ?? renamingDiagram) && (
         <NameForm
           key={renaming}

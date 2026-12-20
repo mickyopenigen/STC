@@ -142,38 +142,32 @@ const steps = {
   'add-object': async () => {
     let rej = '';
     const misses = [];
+    // Escape on the name bar adds nothing.
+    await page.getByRole('button', { name: 'Add object' }).click();
+    const bar = page.getByLabel('New object name');
+    const prefill = await bar.inputValue();
+    rej += await act(() => page.keyboard.press('Escape'));
+    const cancelled = (await doc()).objects.length === 0 && !(await bar.isVisible());
     for (const n of ['Customer', 'Loan', 'Repayment']) {
-      rej += await act(() => page.getByRole('button', { name: 'Add object' }).click());
-      const input = page.getByLabel(/^Rename New object/);
-      const [shown, focused, selected] = [
-        await node('New object').isVisible(),
-        await input.evaluate((e) => e === document.activeElement).catch(() => false),
-        await node('New object').evaluate((e) => e.classList.contains('selected')).catch(() => false),
-      ];
-      if (!shown || !focused || !selected) misses.push(`${n}: in view ${shown}, rename focused ${focused}, selected ${selected}`);
+      await page.getByRole('button', { name: 'Add object' }).click();
       rej += await act(async () => {
-        await page.keyboard.type(n); // the default name is selected, so typing replaces it
+        await page.keyboard.type(n); // the prefilled name is selected, so typing replaces it
         await page.keyboard.press('Enter');
       });
+      const [shown, selected] = [await node(n).isVisible(), await node(n).evaluate((e) => e.classList.contains('selected')).catch(() => false)];
+      if (!shown || !selected) misses.push(`${n}: in view ${shown}, selected ${selected}`);
     }
     const boxes = await page.locator('.react-flow__node').count();
     const rows = await page.locator('.react-flow__node .stc-row').count();
-    const layers = (await doc()).objects.map((o) => `${o.id}=${o.name}:${o.layers.join('+')}`).join(', ');
-    // Escape on a fresh add keeps the default name; undo it again so the later steps see three objects.
-    rej += await act(() => page.getByRole('button', { name: 'Add object' }).click());
-    await page.keyboard.press('Escape');
+    const ids = (await doc()).objects.map((o) => `${o.id}=${o.name}:${o.layers.join('+')}`).join(', ');
+    // Each add centres the new box, which can push the first one off the edge; fit all three for the next steps, as a user would.
+    await page.getByRole('button', { name: 'Fit View' }).click();
     await settle();
-    const kept = !!(await obj('New object')) && !(await page.locator('.stc-rename').isVisible());
-    await page.locator('.react-flow__pane').click({ position: { x: 5, y: 5 } });
-    await page.keyboard.press('Control+z');
-    await settle();
-    const undone = !(await obj('New object'));
-    await fitIfHidden();
-    const ok = boxes === 3 && rows === 0 && !rej && !misses.length && kept && undone;
+    const ok = boxes === 3 && rows === 0 && !rej && !misses.length && cancelled && prefill === 'New object' && ids.includes('obj_customer=Customer');
     const shots = await Promise.all(['Customer', 'Loan', 'Repayment'].map((n) => node(n).boundingBox()));
     const stacked = shots.some((a, i) => shots.some((b, j) => i < j && overlap(a, b))) ? ' NOTE: boxes overlap each other (computed layout).' : '';
     return (ok ? PASS : FAIL)(
-      `${boxes} boxes, ${rows} attribute rows; objects ${layers}. Esc kept "New object": ${kept}; Ctrl+Z removed it: ${undone}.${misses.length ? ` Misses: ${misses.join('; ')}.` : ''}${rej ? ` Rejected: ${rej}` : ''}${stacked}`,
+      `Name bar prefilled "${prefill}"; Esc added nothing: ${cancelled}. ${boxes} boxes, ${rows} attribute rows; objects ${ids}.${misses.length ? ` Misses: ${misses.join('; ')}.` : ''}${rej ? ` Rejected: ${rej}` : ''}${stacked}`,
     );
   },
   'drag-first': async () => {
@@ -190,9 +184,8 @@ const steps = {
     const sel = toolbar().getByLabel('Diagram');
     if (!(await sel.isVisible())) return FAIL(`No Diagram dropdown. ${rej}`);
     const shown = await sel.locator('option:checked').innerText();
-    const d0 = await doc();
-    const d = d0.diagrams;
-    const cust = d[0]?.nodes.find((n) => n.ref === d0.objects.find((o) => o.name === 'Customer')?.id);
+    const d = (await doc()).diagrams;
+    const cust = d[0]?.nodes.find((n) => n.ref === 'obj_customer');
     return (shown === 'Main' ? PASS : DIFFERS)(`Diagram dropdown shows "${shown}"; diagrams: ${d.map((x) => `${x.id} (${x.nodes.length} nodes)`).join(', ')}; Customer at ${JSON.stringify(cust?.x !== undefined ? { x: cust.x, y: cust.y } : cust)}.`);
   },
   'node-header': async () => {

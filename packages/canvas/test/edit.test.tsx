@@ -49,7 +49,10 @@ describe('canvas actions emit one op batch each', () => {
   it('adds an object on the current layer', () => {
     const { batch } = setup();
     fireEvent.click(button('Add object'));
-    expect(batch()).toEqual([{ op: 'addObject', name: 'New object', layers: ['logical'] }]);
+    const input = field('New object name');
+    fireEvent.change(input, { target: { value: 'Branch' } });
+    fireEvent.submit(input.form!);
+    expect(batch()).toEqual([{ op: 'addObject', name: 'Branch', layers: ['logical'] }]);
   });
 
   it('edits object properties, layers and physicalization', () => {

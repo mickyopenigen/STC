@@ -102,8 +102,9 @@ describe('P1 acceptance criteria (canvas + host against examples/retail-lending)
     const ops = async (run: () => void) => (await action(run)).ops;
 
     // Add object, shortcuts (add attribute, rename), properties, physicalization.
-    expect(await ops(() => fireEvent.click(button('Add object')))).toEqual([
-      { op: 'addObject', name: 'New object', layers: ['logical'] },
+    fireEvent.click(button('Add object'));
+    expect(await ops(() => (fireEvent.change(field('New object name'), { target: { value: 'Branch' } }), fireEvent.submit(field('New object name').form!)))).toEqual([
+      { op: 'addObject', name: 'Branch', layers: ['logical'] },
     ]);
     expect(await ops(() => fireEvent.keyDown(node('obj_customer'), { key: 'a' }))).toMatchObject([{ op: 'addAttribute', objectId: 'obj_customer' }]);
     fireEvent.keyDown(node('obj_customer'), { key: 'F2' });
@@ -218,7 +219,8 @@ describe('P1 acceptance criteria (canvas + host against examples/retail-lending)
   it('AC6: undo and redo restore byte-identical files, one step per batch', async () => {
     const { action, doc, external, received } = await mount(CUSTOMER);
     const snapshots = [doc.text];
-    await action(() => fireEvent.click(button('Add object')));
+    fireEvent.click(button('Add object'));
+    await action(() => (fireEvent.change(field('New object name'), { target: { value: 'Branch' } }), fireEvent.submit(field('New object name').form!)));
     snapshots.push(doc.text);
     fireEvent.doubleClick(header('Address'));
     await action(() => fireEvent.click(button('Delete object')));

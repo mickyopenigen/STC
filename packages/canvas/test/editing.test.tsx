@@ -139,24 +139,47 @@ describe('physical layer', () => {
 });
 
 describe('Add object', () => {
-  it('adds a uniquely named New object, then selects it and opens the rename bar; Escape keeps the name', () => {
+  const stateOf = (doc: ModelDoc, version: number): StateMessage => ({ type: 'state', version, doc, diagnostics: [], registry: exampleRegistry, physicalStale: false });
+
+  it('names first (unique default, Escape adds nothing), then selects the object core adds', () => {
     const doc = structuredClone(exampleModel('customer'));
     doc.objects[0]!.name = 'new OBJECT'; // taken, case-insensitively
     const { ops, node, rerender } = setup(doc, 'conceptual');
-    fireEvent.click(screen.getByRole('button', { name: 'Add object' }));
+    const add = () => fireEvent.click(screen.getByRole('button', { name: 'Add object' }));
+    add();
+    let input = screen.getByLabelText('New object name') as HTMLInputElement;
+    expect([input.value, document.activeElement]).toEqual(['New object 2', input]);
+    fireEvent.keyDown(input, { key: 'Escape' });
+    expect(screen.queryByLabelText('New object name')).toBeNull();
+    expect(ops()).toEqual([]);
+    add();
+    input = screen.getByLabelText('New object name') as HTMLInputElement;
+    fireEvent.change(input, { target: { value: 'Branch' } });
+    fireEvent.submit(input.form!);
     const batch = ops()[0]!.ops;
-    expect(batch).toEqual([{ op: 'addObject', name: 'New object 2', layers: ['conceptual'] }]);
+    expect(batch).toEqual([{ op: 'addObject', name: 'Branch', layers: ['conceptual'] }]);
     const r = applyText('model', serialize(doc, modelKind), batch);
     if (!r.ok) throw new Error(JSON.stringify(r.errors));
-    const next = JSON.parse(r.text) as ModelDoc;
-    const id = next.objects.find((o) => o.name === 'New object 2')!.id;
-    rerender(<Canvas state={{ type: 'state', version: 8, doc: next, diagnostics: [], registry: exampleRegistry, physicalStale: false }} layer="conceptual" onLayerChange={() => {}} host={{ post: () => {} }} />);
-    expect(node(id).classList.contains('selected')).toBe(true);
-    const input = screen.getByLabelText('Rename New object 2') as HTMLInputElement;
-    expect(document.activeElement).toBe(input);
-    fireEvent.keyDown(input, { key: 'Escape' });
-    expect(screen.queryByLabelText('Rename New object 2')).toBeNull();
-    expect(ops()).toHaveLength(1);
+    const props = { layer: 'conceptual' as const, onLayerChange: () => {}, host: { post: () => {} } };
+    rerender(<Canvas state={stateOf(JSON.parse(r.text) as ModelDoc, 8)} {...props} />);
+    expect(node('obj_branch').classList.contains('selected')).toBe(true);
+    expect(screen.queryByLabelText('New object name')).toBeNull();
+  });
+
+  it('after a rejected add, a later state adding an unrelated object selects nothing', () => {
+    const doc = exampleModel('customer');
+    const first = stateOf(doc, 7);
+    const props = { layer: 'conceptual' as const, onLayerChange: () => {}, host: { post: () => {} } };
+    const { container, rerender } = render(<Canvas state={first} {...props} />);
+    const node = (id: string) => container.querySelector<HTMLElement>(`.react-flow__node[data-id="${id}"]`)!;
+    fireEvent.click(screen.getByRole('button', { name: 'Add object' }));
+    fireEvent.submit((screen.getByLabelText('New object name') as HTMLInputElement).form!);
+    // A rejection arrives without new state (the host keeps the document as it was).
+    rerender(<Canvas state={first} rejected={[{ code: 'X', severity: 'error', path: '', message: 'no' }]} {...props} />);
+    const r = applyText('model', serialize(doc, modelKind), [{ op: 'addObject', name: 'Other', layers: ['conceptual'] }]);
+    if (!r.ok) throw new Error(JSON.stringify(r.errors));
+    rerender(<Canvas state={stateOf(JSON.parse(r.text) as ModelDoc, 8)} {...props} />);
+    expect(node('obj_other').classList.contains('selected')).toBe(false);
   });
 });
 

@@ -32,8 +32,8 @@
     "items": [
       {
         "id": "add-object",
-        "t": "Press Add object, type Customer in the Rename New object bar, press Enter. Repeat for Loan and Repayment.",
-        "e": "Each new box is selected and in view, with the rename bar open (Esc keeps “New object”). Three boxes with names only.",
+        "t": "Press Add object, type Customer in the New object name bar, press Enter. Repeat for Loan and Repayment.",
+        "e": "The bar is pre-filled “New object” (Esc adds nothing). Each new box is selected and in view. Three boxes with names only, with ids obj_customer, obj_loan, obj_repayment.",
         "s": "Objects are added to the layer you are on: an object made here exists only on the conceptual layer and will not show on Logical until you tick it there (step 04)."
       },
       {
