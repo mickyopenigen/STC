@@ -44,6 +44,8 @@ export interface DocumentKind<D, O extends { op: string }> {
   /** Supported major versions; any minor of a supported major is read (D56). */
   readonly formatVersions: readonly string[];
   validateSchema(v: unknown): Diagnostic[];
+  /** Rewrites an older 1.x shape into the current one before the schema check; errors when it cannot (D56). */
+  upgrade?(v: unknown): { ok: true; value: unknown } | { ok: false; errors: Diagnostic[] };
   /** Top-level keys in this order; other top-level keys follow, sorted. */
   readonly sectionOrder: readonly string[];
   readonly collections: readonly CollectionSpec[];

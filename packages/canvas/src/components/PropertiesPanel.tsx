@@ -15,6 +15,8 @@ export interface FieldDef {
   required?: boolean;
   /** Label of the empty choice in a select; empty unsets the field. */
   unsetLabel?: string;
+  /** One line under the field explaining it. */
+  help?: string;
 }
 
 const opts = (values: readonly string[]): { options: Options } => ({ options: values.map((v) => [v, v] as const) });
@@ -24,7 +26,6 @@ const OBJECT_FIELDS: FieldDef[] = [
   { key: 'name', label: 'Name', kind: 'text', required: true },
   { key: 'description', label: 'Description', kind: 'text' },
   { key: 'grain', label: 'Grain', kind: 'text' },
-  { key: 'businessKey', label: 'Business key (attribute ids)', kind: 'list' },
   { key: 'volumeEstimate', label: 'Volume estimate', kind: 'number' },
   { key: 'temporalPattern', label: 'Temporal pattern', kind: opts(['snapshot', 'scd2', 'event']) },
   { key: 'realizes', label: 'Realizes (object refs)', kind: 'list' },
@@ -38,7 +39,13 @@ const attributeFields = (vvls: Options): FieldDef[] => [
   { key: 'precision', label: 'Precision', kind: 'number' },
   { key: 'scale', label: 'Scale', kind: 'number' },
   { key: 'nullable', label: 'Nullable', kind: 'bool' },
-  { key: 'keyRole', label: 'Key', kind: opts(['primary', 'alternate']), unsetLabel: '(none)' },
+  {
+    key: 'keyRole',
+    label: 'Key',
+    kind: { options: [['primary', 'Primary (business key)'], ['alternate', 'Alternate']] },
+    unsetLabel: '(none)',
+    help: "Primary attributes together form the object's business key; foreign keys reference them unless the object has a surrogate key.",
+  },
   { key: 'vvlRef', label: 'Valid value list', kind: { options: vvls }, unsetLabel: '(none)' },
   { key: 'businessName', label: 'Business name', kind: 'text' },
   { key: 'description', label: 'Description', kind: 'text' },
@@ -110,6 +117,7 @@ export function parseField(kind: FieldKind, text: string): { value: unknown } | 
 /** One labelled field. Selects commit on change; text commits on blur or Enter, and only when the value changed. */
 export function Field({ def, value, onCommit }: { def: FieldDef; value: unknown; onCommit(value: unknown): void }) {
   const id = useId();
+  const helpId = `${id}-help`;
   const [error, setError] = useState<string | null>(null);
   const shown = format(def.kind, value);
   const commit = (text: string) => {
@@ -123,7 +131,7 @@ export function Field({ def, value, onCommit }: { def: FieldDef; value: unknown;
   if (def.kind === 'bool' || typeof def.kind === 'object') {
     const options: Options = def.kind === 'bool' ? [['true', 'Yes'], ['false', 'No']] : def.kind.options;
     input = (
-      <select id={id} value={shown} onChange={(e) => commit(e.target.value)}>
+      <select id={id} aria-describedby={def.help && helpId} value={shown} onChange={(e) => commit(e.target.value)}>
         {!def.required && <option value="">{def.unsetLabel ?? '(not set)'}</option>}
         {options.map(([v, l]) => (
           <option key={v} value={v}>
@@ -142,6 +150,11 @@ export function Field({ def, value, onCommit }: { def: FieldDef; value: unknown;
     <div className="stc-field">
       <label htmlFor={id}>{def.label}</label>
       {input}
+      {def.help && (
+        <div id={helpId} className="stc-muted">
+          {def.help}
+        </div>
+      )}
       {error && (
         <div className="stc-field-error" role="alert">
           {error}
@@ -235,6 +248,10 @@ export function PropertiesPanel({ doc, selection, select, emit }: PropertiesPane
           Delete object
         </button>
         <Fields defs={OBJECT_FIELDS} values={object} onCommit={(k, v) => emit(edit.setField('object', object.id, k, v))} />
+        {/* Read-only: the key is set per attribute (Key: Primary), D67. */}
+        <p className="stc-field">
+          Key: {object.attributes.filter((a) => a.keyRole === 'primary').map((a) => a.name).join(', ') || '(none: set Key to Primary on an attribute)'}
+        </p>
         <fieldset className="stc-field">
           <legend>Layers</legend>
           {(['conceptual', 'logical'] as const).map((l) => (

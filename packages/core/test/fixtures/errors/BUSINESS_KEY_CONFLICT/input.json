@@ -1,0 +1,41 @@
+{
+  "$schema": "https://schemas.stc.invalid/model.schema.v1.json",
+  "formatVersion": "1.6",
+  "model": {
+    "id": "fixture",
+    "name": "Fixture"
+  },
+  "settings": {},
+  "imports": [],
+  "vvls": [],
+  "objects": [
+    {
+      "attributes": [
+        {
+          "id": "att_customer_id",
+          "keyRole": "primary",
+          "logicalType": "string",
+          "name": "Customer id",
+          "nullable": false
+        },
+        {
+          "id": "att_customer_number",
+          "logicalType": "string",
+          "name": "Customer number",
+          "nullable": false
+        }
+      ],
+      "businessKey": [
+        "att_customer_number"
+      ],
+      "id": "obj_customer",
+      "layers": [
+        "logical"
+      ],
+      "name": "Customer"
+    }
+  ],
+  "relationships": [],
+  "physical": [],
+  "diagrams": []
+}

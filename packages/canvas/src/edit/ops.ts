@@ -45,14 +45,12 @@ export function setType(a: Pick<Attribute, 'id' | 'length' | 'precision' | 'scal
 }
 
 /**
- * Removes the attribute after dropping it from its object's businessKey and from fkOf.attr declarations naming it
+ * Removes the attribute after dropping it from fkOf.attr declarations naming it
  * (the fkOf keeps its relationship). Any other reference (rules, physicalization params) still makes core refuse.
  */
 export function removeAttribute(doc: ModelDoc, id: string): ModelOpBatch {
   const ops: ModelOp[] = [];
   for (const o of doc.objects) {
-    const bk = o.businessKey?.filter((a) => a !== id);
-    if (bk && bk.length < o.businessKey!.length) ops.push(...setField('object', o.id, 'businessKey', bk.length ? bk : undefined));
     for (const a of o.attributes)
       if (a.fkOf?.attr === id) ops.push(...setField('attribute', a.id, 'fkOf', { relationship: a.fkOf.relationship }));
   }

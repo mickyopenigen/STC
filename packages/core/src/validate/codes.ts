@@ -79,7 +79,7 @@ export const CODES = {
     description: 'A local reference (attribute, diagram node, VVL parent code) points at nothing.',
     fix: 'Point the reference at an element that exists, or remove it.',
     explain:
-      'A reference inside the model (business key, partition or cluster column, rule attribute, FK column pin, diagram node or VVL parent code) names an ID or code the model does not have, usually because the target was removed or renamed by hand. ' +
+      'A reference inside the model (partition or cluster column, rule attribute, FK column pin, diagram node or VVL parent code) names an ID or code the model does not have, usually because the target was removed or renamed by hand. ' +
       'Restore the target or remove the reference. Removing through ops (`stc apply`) prevents this: remove ops refuse while references remain (OP_STILL_REFERENCED).',
   },
   REF_CROSS_UNRESOLVED: {
@@ -254,23 +254,34 @@ export const CODES = {
       'Some params only mean something for one pattern: tableName and to-end FK pins for bridge, discriminatorColumn for subtype.rollup. With another pattern the engine generates the table without them. ' +
       'Remove the param (setPhysicalization), or switch to the pattern it belongs to.',
   },
+  BUSINESS_KEY_CONFLICT: {
+    severity: 'error',
+    gates: ALL,
+    description: 'A file from before formatVersion 1.8 has an object businessKey that differs from its primary-key attributes, or names an attribute the object does not have (D67).',
+    fix: 'Set Key to primary on exactly the attributes you mean as the key, then delete businessKey.',
+    explain:
+      'Since formatVersion 1.8 an object has one key: its attributes with Key primary are its business (natural) key, and object businessKey is gone (D67). ' +
+      'STC upgrades an older file on load: when the object has no primary-key attributes, the businessKey attributes become primary; when they are the same set, businessKey is just dropped. ' +
+      'Here the two lists disagree (or businessKey names an attribute the object does not have), so STC cannot tell which key you meant and does not guess. ' +
+      'Edit the file: mark the attributes you mean with "keyRole": "primary" and delete businessKey. The next stc write keeps the new form.',
+  },
   SCD2_NO_SURROGATE: {
     severity: 'warning',
     gates: ['validate', 'check'],
-    description: 'An scd2 table has no surrogate key (surrogate-key strategy none), so it is keyed by its business key plus valid-from.',
+    description: 'An scd2 table has no surrogate key (surrogate-key strategy none), so it is keyed by its primary-key attributes plus valid-from.',
     fix: 'Set the surrogate-key strategy to identity or uuid, or set settings.diagnostics.SCD2_NO_SURROGATE to off.',
     explain:
-      'scd2 keeps one row per version, so the business key repeats and cannot be the primary key on its own. Without a surrogate key the table is keyed by business key plus valid-from. ' +
+      'scd2 keeps one row per version, so the primary-key attributes (the business key) repeat and cannot be the table key on their own. Without a surrogate key the table is keyed by them plus valid-from. ' +
       'That works, but FKs into the table then reference a repeating key (see SCD2_FK_BUSINESS_KEY). A surrogate key gives each version a unique key.',
   },
   SCD2_FK_BUSINESS_KEY: {
     severity: 'warning',
     gates: ['validate', 'check'],
-    description: 'An FK references an scd2 table by its business key, which repeats across versions, so the FK is not unique on its own.',
-    fix: 'Give the scd2 table a surrogate key (or set fkReferences to surrogateKey), or join on the business key with bi-temporal filters on both tables.',
+    description: 'An FK references an scd2 table by its primary-key attributes rather than its surrogate key; they repeat across versions, so the FK is not unique on its own.',
+    fix: 'Give the scd2 table a surrogate key (or set fkReferences to surrogateKey), or join on the key attributes with bi-temporal filters on both tables.',
     explain:
-      'An scd2 table holds one row per version, so its business key appears once per version. An FK on that key alone matches every version of the row, and Databricks FK constraints expect the referenced columns to be the primary key. ' +
-      'A surrogate key is the correct fix. A business-key join still returns the right row when both tables apply the valid-from/valid-to filters, so this is a warning (Mike, #86).',
+      'An scd2 table holds one row per version, so its primary-key attributes (its business key) appear once per version. An FK on them alone matches every version of the row, and Databricks FK constraints expect the referenced columns to be the primary key. ' +
+      'A surrogate key is the correct fix. A join on the key attributes still returns the right row when both tables apply the valid-from/valid-to filters, so this is a warning (Mike, #86).',
   },
   PHYSICAL_DRIFT: {
     severity: 'error',

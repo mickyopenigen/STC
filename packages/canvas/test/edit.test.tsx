@@ -57,6 +57,7 @@ describe('canvas actions emit one op batch each', () => {
     const { batch, posted } = setup();
     selectObject('Customer');
     expect(screen.getByRole('complementary', { name: 'Properties of object Customer' })).toBeTruthy();
+    expect(screen.getByText('Key: Customer number')).toBeTruthy(); // read-only, from Key: Primary (D67)
     type('Grain', 'One row per customer');
     expect(batch()).toEqual([{ op: 'updateObject', id: 'obj_customer', set: { grain: 'One row per customer' } }]);
     type('Name', 'Customer'); // unchanged: no op
@@ -94,6 +95,7 @@ describe('canvas actions emit one op batch each', () => {
     expect(screen.getByRole('complementary', { name: 'Properties of attribute Birth date' })).toBeTruthy();
     fireEvent.change(field('Type'), { target: { value: 'timestamp' } });
     expect(batch()).toEqual([{ op: 'updateAttribute', id: 'att_birth_date', set: { logicalType: 'timestamp' } }]);
+    expect([...(field('Key') as HTMLSelectElement).options].map((o) => o.text)).toEqual(['(none)', 'Primary (business key)', 'Alternate']);
     fireEvent.change(field('Key'), { target: { value: 'alternate' } });
     expect(batch()).toEqual([{ op: 'updateAttribute', id: 'att_birth_date', set: { keyRole: 'alternate' } }]);
     fireEvent.change(field('Nullable'), { target: { value: 'false' } });
@@ -238,7 +240,7 @@ describe('op builders', () => {
   });
 });
 
-// #115: a declared FK (fkOf) or business key must not block a delete; one batch, and its inverse restores the file.
+// #115: a declared FK (fkOf) must not block a delete; one batch, and its inverse restores the file.
 describe('deletes clear the references that would block them', () => {
   const fkDoc = (): ModelDoc => {
     const d = structuredClone(exampleModel('customer'));
@@ -278,12 +280,11 @@ describe('deletes clear the references that would block them', () => {
     }
   });
 
-  it('removeAttribute drops it from fkOf.attr and the business key', () => {
+  it('removeAttribute drops it from fkOf.attr', () => {
     const d = fkDoc();
     const ops = edit.removeAttribute(d, 'att_customer_number');
     expect(ops).toEqual([
       { op: 'updateAttribute', id: 'att_customer_number_fk', set: { fkOf: { relationship: 'rel_customer_address' } } },
-      { op: 'updateObject', id: 'obj_customer', unset: ['businessKey'] },
       { op: 'removeAttribute', id: 'att_customer_number' },
     ]);
     roundTrip(d, ops);

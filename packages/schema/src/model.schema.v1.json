@@ -668,6 +668,7 @@
           "type": "boolean"
         },
         "keyRole": {
+          "description": "primary: part of the object's key, its business (natural) key; FKs reference these attributes when there is no surrogate key. An object has one key: the attributes marked primary (D67). alternate: another unique key.",
           "enum": [
             "primary",
             "alternate"
@@ -916,13 +917,6 @@
           "description": "This object is a subtype of that local object (no cycles). The supertype's physicalization pattern subtype.rollup or subtype.split decides the tables.",
           "$ref": "#/$defs/objectId"
         },
-        "businessKey": {
-          "type": "array",
-          "items": {
-            "$ref": "#/$defs/attributeId"
-          },
-          "uniqueItems": true
-        },
         "volumeEstimate": {
           "type": "integer",
           "minimum": 0
@@ -1121,7 +1115,7 @@
     },
     "fkReferences": {
       "title": "FkReferences",
-      "description": "What derived FK columns reference: the target's surrogate key (falls back to its primary key when it has none) or its business/primary key.",
+      "description": "What derived FK columns reference: the target's surrogate key (falls back to its key attributes when it has none) or its key attributes (keyRole primary, its business key; D67).",
       "enum": [
         "surrogateKey",
         "businessKey"

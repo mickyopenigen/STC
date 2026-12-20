@@ -55,6 +55,7 @@
       "attributes": [
         {
           "id": "att_borrower_number",
+          "keyRole": "primary",
           "logicalType": "string",
           "name": "Borrower number",
           "nullable": false
@@ -64,9 +65,6 @@
           "logicalType": "string",
           "name": "Segment"
         }
-      ],
-      "businessKey": [
-        "att_borrower_number"
       ],
       "id": "obj_borrower",
       "layers": [

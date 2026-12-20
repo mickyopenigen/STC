@@ -40,7 +40,7 @@ toSql(expectation, 'duckdb', model, registry?): string // failing-rows query; ne
   so an aggregate over no rows (NULL) fails. **`referential`** checks every FK realizing the relationship,
   skipping FKs with a NULL column (MATCH SIMPLE).
 - **scd2 intervals** are half-open `[valid_from, valid_to)`, `valid_to` NULL on the current version, per
-  business key (`businessKey`, else the primary-key attributes). `noOverlap` fails a version that starts
+  business key (the primary-key attributes, `keyRole: "primary"`). `noOverlap` fails a version that starts
   before an earlier one ends; `noGaps` fails a version whose successor starts after it ends.
 
 ## Data layout for `toSql`

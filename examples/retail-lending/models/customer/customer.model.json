@@ -85,9 +85,6 @@
           "name": "Email"
         }
       ],
-      "businessKey": [
-        "att_customer_number"
-      ],
       "description": "A person who holds accounts with the fictional lender.",
       "id": "obj_customer",
       "layers": [

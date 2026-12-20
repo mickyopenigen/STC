@@ -1,6 +1,6 @@
 import { addAttributeOp, attributeAt, notFound, refersTo, removeAt, stillReferenced, withObject, type ModelOpDef } from './util.js';
 
-/** Rejected while referenced, including by its own object's businessKey or physicalization params. */
+/** Rejected while referenced, including by its own object's physicalization params. */
 export const removeAttribute: ModelOpDef<'removeAttribute'> = {
   op: 'removeAttribute',
   validate(doc, op) {

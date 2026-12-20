@@ -69,7 +69,7 @@ export const subtypeSplit: PatternDef = {
     const subs = subtypes(input, ctx, false);
     const sup = objectTable(o, path, ctx, 'subtype.split');
     const keys = (sup.primaryKey ?? []).flatMap((id) => sup.columns.filter((c) => c.id === id));
-    if (!keys.length) ctx.invalid(path, o.id, `${o.id} uses subtype.split, which needs a primary, business or surrogate key to share with its subtypes.`, `Give ${o.id} a primary or business key, or set settings.surrogateKey.strategy.`);
+    if (!keys.length) ctx.invalid(path, o.id, `${o.id} uses subtype.split, which needs a primary or surrogate key to share with its subtypes.`, `Give ${o.id} a primary key (Key: primary), or set settings.surrogateKey.strategy.`);
     const end: End = {
       end: 'to',
       modelId: ctx.model.model.id,

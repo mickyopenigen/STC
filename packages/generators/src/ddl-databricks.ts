@@ -152,7 +152,7 @@ function render(model: ModelDoc, registry: RegistryView | undefined, options: Dd
       const refCols = refIds.map((id) => q(target.columns.find((c) => c.id === id)!.name)).join(', ');
       const name = `${t.name}_${fk.columns.map((id) => t.columns.find((c) => c.id === id)!.name).join('_')}_fk`;
       const pk = target.primaryKey ?? [];
-      // e.g. fkReferences: businessKey onto a surrogate-keyed table, or an scd2 table keyed by business key + valid-from.
+      // e.g. fkReferences: businessKey onto a surrogate-keyed table, or an scd2 table keyed by its key attributes + valid-from.
       if (refIds.length !== pk.length || !refIds.every((id) => pk.includes(id)))
         omitted.push(`-- FK ${name} to ${tableName(fk.references.table)} (${refCols}) omitted: referenced columns are not its primary key.`);
       else fks.push({ name, body: `FOREIGN KEY (${cols(t, fk.columns)}) REFERENCES ${tableName(fk.references.table)} (${refCols})` });
