@@ -3,7 +3,7 @@
 // model to name targets; core validates and applies. There are deliberately no builders for physical
 // elements (D23): nothing here takes a tbl_/col_ id or writes the `physical` section.
 import { uniqueId } from '@stc/core/query';
-import type { DiagramNode, Layer, LogicalType, ModelDoc, ModelOp, ModelOpBatch, ObjectPhysicalization, RelationshipPhysicalization } from '@stc/schema';
+import type { Attribute, DiagramNode, Layer, LogicalType, ModelDoc, ModelOp, ModelOpBatch, ObjectPhysicalization, RelationshipPhysicalization } from '@stc/schema';
 
 export type ElementKind = 'object' | 'attribute' | 'relationship';
 
@@ -14,10 +14,10 @@ const UPDATE = { object: 'updateObject', attribute: 'updateAttribute', relations
 
 export const addObject = (name: string, layer: Layer): ModelOpBatch => [{ op: 'addObject', name, layers: [layer] }];
 
-/** Removes the object together with its local relationships and diagram placements, which would otherwise block it. */
+/** Removes the object together with its local relationships (and their fkOf declarations) and diagram placements, which would otherwise block it. */
 export function removeObject(doc: ModelDoc, id: string): ModelOpBatch {
   return [
-    ...doc.relationships.filter((r) => r.from === id || r.to === id).map((r): ModelOp => ({ op: 'removeRelationship', id: r.id })),
+    ...doc.relationships.filter((r) => r.from === id || r.to === id).flatMap((r) => removeRelationship(doc, r.id)),
     ...doc.diagrams
       .filter((d) => d.nodes.some((n) => n.ref === id))
       .map((d): ModelOp => ({ op: 'setLayout', diagramId: d.id, nodes: d.nodes.filter((n) => n.ref !== id) })),
@@ -25,8 +25,39 @@ export function removeObject(doc: ModelDoc, id: string): ModelOpBatch {
   ];
 }
 
-export const addAttribute = (objectId: string, name: string, logicalType: LogicalType): ModelOpBatch => [{ op: 'addAttribute', objectId, name, logicalType }];
-export const removeAttribute = (id: string): ModelOpBatch => [{ op: 'removeAttribute', id }];
+export const addAttribute = (objectId: string, name: string, logicalType: LogicalType, fields?: { precision: number; scale: number }): ModelOpBatch => [
+  { op: 'addAttribute', objectId, name, logicalType, ...(fields ? { fields } : {}) },
+];
+
+/** The decimal(precision, scale) a new decimal gets unless the user says otherwise. */
+export const DECIMAL_DEFAULT = { precision: 18, scale: 2 } as const;
+
+/**
+ * A type change as one op that keeps the attribute schema-valid: decimal requires precision and scale (kept
+ * if present, else DECIMAL_DEFAULT); other types forbid them, and only string allows length.
+ */
+export function setType(a: Pick<Attribute, 'id' | 'length' | 'precision' | 'scale'>, logicalType: LogicalType): ModelOpBatch {
+  const decimal = logicalType === 'decimal';
+  const set = decimal ? { logicalType, precision: a.precision ?? DECIMAL_DEFAULT.precision, scale: a.scale ?? DECIMAL_DEFAULT.scale } : { logicalType };
+  const unset = (['precision', 'scale', 'length'] as const).filter((k) => a[k] !== undefined && (k === 'length' ? logicalType !== 'string' : !decimal));
+  const [first, ...rest] = unset;
+  return [{ op: 'updateAttribute', id: a.id, set, ...(first ? { unset: [first, ...rest] } : {}) }];
+}
+
+/**
+ * Removes the attribute after dropping it from its object's businessKey and from fkOf.attr declarations naming it
+ * (the fkOf keeps its relationship). Any other reference (rules, physicalization params) still makes core refuse.
+ */
+export function removeAttribute(doc: ModelDoc, id: string): ModelOpBatch {
+  const ops: ModelOp[] = [];
+  for (const o of doc.objects) {
+    const bk = o.businessKey?.filter((a) => a !== id);
+    if (bk && bk.length < o.businessKey!.length) ops.push(...setField('object', o.id, 'businessKey', bk.length ? bk : undefined));
+    for (const a of o.attributes)
+      if (a.fkOf?.attr === id) ops.push(...setField('attribute', a.id, 'fkOf', { relationship: a.fkOf.relationship }));
+  }
+  return [...ops, { op: 'removeAttribute', id }];
+}
 export const moveAttribute = (id: string, objectId: string, index: number): ModelOpBatch => [{ op: 'moveAttribute', id, toObjectId: objectId, index }];
 
 /** Sets one field, or unsets it when `value` is undefined. A VVL goes through assignVvl. */
@@ -60,7 +91,11 @@ export function connect(doc: ModelDoc, child: ConnectEnd, parent: ConnectEnd): M
   ];
 }
 
-export const removeRelationship = (id: string): ModelOpBatch => [{ op: 'removeRelationship', id }];
+/** Removes the relationship after unsetting every fkOf that declares an attribute as its FK (which would block it). */
+export function removeRelationship(doc: ModelDoc, id: string): ModelOpBatch {
+  const fks = doc.objects.flatMap((o) => o.attributes.filter((a) => a.fkOf?.relationship === id));
+  return [...fks.flatMap((a) => setField('attribute', a.id, 'fkOf', undefined)), { op: 'removeRelationship', id }];
+}
 
 /** A new diagram seeded with `nodes`; core assigns the `dgm_` id from the name. */
 export const addDiagram = (name: string, nodes: DiagramNode[]): ModelOpBatch => [{ op: 'addDiagram', name, nodes }];
