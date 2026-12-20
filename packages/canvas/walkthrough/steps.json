@@ -340,7 +340,7 @@
     "items": [
       {
         "id": "rel-drag-box",
-        "t": "Hover Repayment: drag from its right-edge dot onto Loan.",
+        "t": "Hover Repayment: drag from its right-edge dot onto the middle of the Loan box.",
         "e": "A 1:N relationship “Repayment Loan” with crow's-foot ends. Repayment is the many side and will get the FK.",
         "s": "The relationship name is generated from the two object names."
       },
@@ -465,7 +465,7 @@
       },
       {
         "id": "p-connect",
-        "t": "Drag from loan's right dot onto customer.",
+        "t": "Drag from loan's right dot (on its header) onto the middle of the customer table.",
         "e": "Creates a logical relationship, the same as on Logical."
       },
       {
