@@ -90,6 +90,66 @@ describe('physical gestures', () => {
   });
 });
 
+describe('drop resolution (#116)', () => {
+  /** A real handle drag in jsdom: React Flow resolves the drop through elementFromPoint, stubbed to `under`. */
+  function dragTo(layer: 'logical' | 'physical', from: string, under: (c: HTMLElement) => Element | null): CanvasToHost[] {
+    const posted: CanvasToHost[] = [];
+    // Measure the observed nodes once the flow has mounted, so React Flow knows the handle a drag starts from.
+    const stub = globalThis.ResizeObserver;
+    const measure: (() => void)[] = [];
+    globalThis.ResizeObserver = class {
+      constructor(private cb: ResizeObserverCallback) {}
+      observe(target: Element) {
+        measure.push(() => this.cb([{ target } as ResizeObserverEntry], this as unknown as ResizeObserver));
+      }
+      unobserve() {}
+      disconnect() {}
+    };
+    const { container } = render(
+      <Canvas state={{ type: 'state', version: 1, doc: product, diagnostics: [], physicalStale: false }} layer={layer} onLayerChange={() => {}} host={{ post: (m) => void posted.push(m) }} />,
+    );
+    globalThis.ResizeObserver = stub;
+    // A pane big enough that onlyRenderVisibleElements keeps every node mounted.
+    const size = Object.getOwnPropertyDescriptors(HTMLElement.prototype);
+    Object.defineProperties(HTMLElement.prototype, { offsetHeight: { get: () => 5000, configurable: true }, offsetWidth: { get: () => 5000, configurable: true } });
+    act(() => measure.forEach((m) => m()));
+    Object.defineProperties(HTMLElement.prototype, { offsetHeight: size.offsetHeight!, offsetWidth: size.offsetWidth! });
+    const hit = under(container);
+    const before = document.elementFromPoint;
+    document.elementFromPoint = () => hit;
+    try {
+      fireEvent.mouseDown(container.querySelector(`.react-flow__node[data-id="${from}"] .stc-node > .react-flow__handle-right`)!, { clientX: 0, clientY: 0 });
+      fireEvent.mouseMove(document, { clientX: 50, clientY: 50 });
+      fireEvent.mouseUp(document, { clientX: 50, clientY: 50 });
+    } finally {
+      document.elementFromPoint = before;
+    }
+    return posted;
+  }
+  const inNode = (id: string, sel: string) => (c: HTMLElement) => c.querySelector(`.react-flow__node[data-id="${id}"] ${sel}`);
+  const ops = (posted: CanvasToHost[]) => posted.flatMap((m) => (m.type === 'ops' ? m.ops : []));
+
+  it('a drop anywhere on the target box connects at object level', () => {
+    expect(ops(dragTo('logical', 'obj_loan', inNode('obj_account', '.stc-row-name')))).toEqual(connect(product, { object: 'obj_loan' }, { object: 'obj_account' }));
+  });
+
+  it('a drop exactly on a key row keeps the row-level meaning', () => {
+    const key = inNode('obj_account', '[data-attr="att_account_number"] ~ .react-flow__handle-left');
+    expect(ops(dragTo('logical', 'obj_loan', key))).toEqual(connect(product, { object: 'obj_loan' }, { object: 'obj_account', attr: 'att_account_number' }));
+  });
+
+  it('a drop back on the start node or on empty canvas posts nothing', () => {
+    expect(dragTo('logical', 'obj_loan', inNode('obj_loan', '.stc-row-name'))).toEqual([]);
+    expect(dragTo('logical', 'obj_loan', () => null)).toEqual([]);
+  });
+
+  it('physical: table dot onto a table body is object level, with no fkOf', () => {
+    const posted = ops(dragTo('physical', 'tbl_loan', inNode('tbl_account', '.stc-row-name')));
+    expect(posted).toEqual(connect(product, { object: 'obj_loan' }, { object: 'obj_account' }));
+    expect(JSON.stringify(posted)).not.toMatch(/fkOf/);
+  });
+});
+
 describe('keyboard and Escape', () => {
   it('"Add relationship" in the properties panel posts the table → table batch', () => {
     const posted: CanvasToHost[] = [];

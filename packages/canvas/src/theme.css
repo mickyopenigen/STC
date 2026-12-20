@@ -77,6 +77,8 @@ body { background: var(--stc-bg); color: var(--stc-fg); font-family: var(--stc-f
 .stc-badge, .stc-chip { padding: 0 5px; border-radius: 8px; font-size: 11px; background: var(--stc-badge-bg); color: var(--stc-badge-fg); }
 .stc-chip { font-weight: normal; margin-left: 6px; }
 .stc-anchor { opacity: 0; pointer-events: none; }
+/* Object and table anchors sit on the header, clear of the row handles below it (#116). */
+.stc-node > .react-flow__handle { top: 15px; }
 
 .stc-drivenby { position: absolute; left: 0; top: 100%; margin-top: 4px; z-index: 10; min-width: 100%; max-width: 420px; padding: 6px 8px;
   background: var(--vscode-editorHoverWidget-background, var(--stc-node-bg)); border: 1px solid var(--vscode-editorHoverWidget-border, var(--stc-border)); border-radius: 4px; }

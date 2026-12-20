@@ -589,23 +589,14 @@ const steps = {
     const h = rightHandle(node('Repayment'));
     const from = await centre(h);
     const notes = [];
-    // Drop on the middle of the Loan box, as the step says.
-    let rej = await act(async () => drag(from, await centre(node('Loan'))));
-    let rels = (await doc()).relationships;
-    let status = PASS;
-    if (!rels.length) {
-      status = DIFFERS;
-      notes.push('Dropping on the middle of the Loan box created nothing; retried onto Loan\'s left-edge dot');
-      await node('Repayment').hover();
-      rej = await act(async () => drag(await centre(rightHandle(node('Repayment'))), await centre(node('Loan').locator('.stc-node > .react-flow__handle-left'))));
-      rels = (await doc()).relationships;
-    }
-    const r = rels[0];
-    if (!r) return FAIL(`${notes.join('; ')}; no relationship created.${rej ? ` Rejected ${rej}` : ''}`);
+    // Drop on the middle of the Loan box, not its dot (#116).
+    const rej = await act(async () => drag(from, await centre(node('Loan'))));
+    const r = (await doc()).relationships[0];
+    if (!r) return FAIL(`Dropping on the middle of the Loan box created nothing.${rej ? ` Rejected ${rej}` : ''}`);
     const edges = await page.locator('.react-flow__edge').count();
     const fk = (await doc()).physical.find((t) => t.name === 'repayment')?.columns.filter((c) => c.name.includes('loan')).map((c) => c.name);
     notes.push(`Created "${r.name}" ${r.cardinality} from ${r.from} to ${r.to}; ${edges} edge(s) drawn; repayment FK columns: ${fk?.join(', ')}`);
-    return status(notes.join('; ') + (rej ? `; rejected ${rej}` : '') + '.');
+    return (rej ? FAIL : PASS)(notes.join('; ') + (rej ? `; rejected ${rej}` : '') + '.');
   },
   'rel-esc': async () => {
     const n0 = (await doc()).relationships.length;
@@ -799,24 +790,16 @@ const steps = {
   },
   'p-connect': async () => {
     const ids0 = new Set((await doc()).relationships.map((r) => r.id));
-    const n0 = ids0.size;
     const m = await log();
     await table('loan').hover();
     const from = await centre(table('loan').locator('.stc-node > .react-flow__handle-right'));
-    let rej = await act(async () => drag(from, await centre(table('customer'))));
-    let rels = (await doc()).relationships;
-    let how = 'dropped on the customer table body';
-    if (rels.length === n0) {
-      how = 'nothing on the table body; retried onto customer\'s left-edge dot';
-      await table('loan').hover();
-      rej = await act(async () => drag(await centre(table('loan').locator('.stc-node > .react-flow__handle-right')), await centre(table('customer').locator('.stc-node > .react-flow__handle-left'))));
-      rels = (await doc()).relationships;
-    }
-    const r = rels.find((x) => !ids0.has(x.id));
+    // Drop on the middle of the customer table, not its dot (#116).
+    const rej = await act(async () => drag(from, await centre(table('customer'))));
+    const r = (await doc()).relationships.find((x) => !ids0.has(x.id));
     const ops = (await since(m)).filter((x) => x.dir === 'out').map((x) => JSON.stringify(x.message.ops));
-    // The table's centre dot sits on a column row's dot, so the drag may start from that column (it then becomes an FK).
-    const fk = ops.some((o) => o.includes('fkOf')) ? ' NOTE: the drag started from a column handle under the table dot, so that column was declared the FK.' : '';
-    return (r && how.startsWith('dropped') && !fk ? PASS : r ? DIFFERS : FAIL)(`${how}: ${r ? `created "${r.name}" ${r.cardinality} ${r.from}->${r.to}` : 'nothing created'}${rej ? `; rejected ${rej}` : ''}. Posted: ${ops.join(' ')}.${fk}`);
+    // A table-level drag must not start from a column handle (that column would become an FK).
+    const fk = ops.some((o) => o.includes('fkOf')) ? ' NOTE: the batch declared an fkOf, so the drag started from a column handle.' : '';
+    return (r && !rej && !fk ? PASS : FAIL)(`Dropped on the customer table body: ${r ? `created "${r.name}" ${r.cardinality} ${r.from}->${r.to}` : 'nothing created'}${rej ? `; rejected ${rej}` : ''}. Posted: ${ops.join(' ')}.${fk}`);
   },
   'p-bridge-tip': async () => {
     await page.getByRole('button', { name: 'Fit View' }).click();

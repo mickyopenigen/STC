@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
-import { Background, Controls, ReactFlow, useConnection, useOptionsStore, type ColorMode, type Edge, type Node, type NodeChange, type ReactFlowInstance } from '@xyflow/react';
+import { Background, Controls, ReactFlow, useConnection, useOptionsStore, type ColorMode, type Connection, type Edge, type Node, type NodeChange, type ReactFlowInstance } from '@xyflow/react';
 import type { Diagnostic } from '@stc/core';
 import type { DiagramNode, ModelDoc, ModelOp } from '@stc/schema';
 import { addDiagram, addObject, connect, removeAttribute, removeObject, renameDiagram } from '../edit/ops.js';
@@ -325,6 +325,12 @@ export function Canvas({ state, layer, onLayerChange, host, rejected, landscapeR
     if (localObject(id)) choose(attr ? { kind: 'attribute', id: attr } : { kind: 'object', id }, true);
   };
 
+  /** A connect gesture: the source end gets the FK (#81); a row end is an attribute. Posts nothing after Escape. */
+  const link = (c: Connection) => {
+    const [child, parent] = [connectEnd(graph!, c.source, c.sourceHandle), connectEnd(graph!, c.target, c.targetHandle)];
+    if (!connectCancelled.current && child && parent) emit(connect(doc!, child, parent));
+  };
+
   /** From the Problems drawer: shows the diagram, selects the element (focus mode), opens its properties and centres it. */
   const reveal = (t: ProblemTarget) => {
     setMode('diagram');
@@ -527,9 +533,16 @@ export function Canvas({ state, layer, onLayerChange, host, rejected, landscapeR
                 nodesDraggable={layoutable}
                 nodesConnectable
                 onConnectStart={() => void (connectCancelled.current = false)}
-                onConnect={(c) => {
-                  const [child, parent] = [connectEnd(graph!, c.source, c.sourceHandle), connectEnd(graph!, c.target, c.targetHandle)];
-                  if (!connectCancelled.current && child && parent) emit(connect(doc!, child, parent));
+                onConnect={link}
+                onConnectEnd={(e, s) => {
+                  // A drop on a handle went through onConnect; otherwise the node under the pointer is an object-level end.
+                  if (s.isValid || !s.fromNode || !s.fromHandle) return;
+                  const p = 'changedTouches' in e ? e.changedTouches[0] : e;
+                  const to = p && document.elementFromPoint(p.clientX, p.clientY)?.closest<HTMLElement>('.react-flow__node')?.dataset.id;
+                  // A drop back on the start node is a slip, not a self-relationship (use the handles or the form for that).
+                  if (!to || to === s.fromNode.id) return;
+                  const from = s.fromHandle.id ?? null;
+                  link(s.fromHandle.type === 'source' ? { source: s.fromNode.id, sourceHandle: from, target: to, targetHandle: null } : { source: to, sourceHandle: null, target: s.fromNode.id, targetHandle: from });
                 }}
                 onNodeClick={(_e, n) => n.type === 'object' && select({ kind: 'object', id: n.id })}
                 onNodeDoubleClick={(e, n) => openFor(e.target, n.id)}
