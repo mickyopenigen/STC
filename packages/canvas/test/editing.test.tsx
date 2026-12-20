@@ -138,6 +138,28 @@ describe('physical layer', () => {
   });
 });
 
+describe('Add object', () => {
+  it('adds a uniquely named New object, then selects it and opens the rename bar; Escape keeps the name', () => {
+    const doc = structuredClone(exampleModel('customer'));
+    doc.objects[0]!.name = 'new OBJECT'; // taken, case-insensitively
+    const { ops, node, rerender } = setup(doc, 'conceptual');
+    fireEvent.click(screen.getByRole('button', { name: 'Add object' }));
+    const batch = ops()[0]!.ops;
+    expect(batch).toEqual([{ op: 'addObject', name: 'New object 2', layers: ['conceptual'] }]);
+    const r = applyText('model', serialize(doc, modelKind), batch);
+    if (!r.ok) throw new Error(JSON.stringify(r.errors));
+    const next = JSON.parse(r.text) as ModelDoc;
+    const id = next.objects.find((o) => o.name === 'New object 2')!.id;
+    rerender(<Canvas state={{ type: 'state', version: 8, doc: next, diagnostics: [], registry: exampleRegistry, physicalStale: false }} layer="conceptual" onLayerChange={() => {}} host={{ post: () => {} }} />);
+    expect(node(id).classList.contains('selected')).toBe(true);
+    const input = screen.getByLabelText('Rename New object 2') as HTMLInputElement;
+    expect(document.activeElement).toBe(input);
+    fireEvent.keyDown(input, { key: 'Escape' });
+    expect(screen.queryByLabelText('Rename New object 2')).toBeNull();
+    expect(ops()).toHaveLength(1);
+  });
+});
+
 describe('search', () => {
   it('jumps to and selects the matching object, or says nothing matched', () => {
     const { node } = setup(exampleModel('customer'));
@@ -151,10 +173,18 @@ describe('search', () => {
     expect(screen.getByText('No object matches "nothing".')).toBeTruthy();
   });
 
-  it('/ focuses the search box', () => {
+  it('/ and Ctrl+F focus the search box from a node or the body, but not from another field', () => {
     const { node } = setup(exampleModel('customer'));
+    const search = screen.getByLabelText('Search objects');
     fireEvent.keyDown(node('obj_customer'), { key: '/' });
-    expect(document.activeElement).toBe(screen.getByLabelText('Search objects'));
+    expect(document.activeElement).toBe(search);
+    search.blur();
+    fireEvent.keyDown(document.body, { key: 'f', ctrlKey: true }); // after a click on empty canvas, focus is on the body
+    expect(document.activeElement).toBe(search);
+    search.blur();
+    fireEvent.click(screen.getByText('Valid value lists'));
+    fireEvent.keyDown(screen.getByLabelText('New VVL name'), { key: '/' });
+    expect(document.activeElement).not.toBe(search);
   });
 });
 

@@ -141,22 +141,40 @@ const steps = {
   // 02
   'add-object': async () => {
     let rej = '';
-    for (const n of ['Customer', 'Loan', 'Repayment'])
+    const misses = [];
+    for (const n of ['Customer', 'Loan', 'Repayment']) {
+      rej += await act(() => page.getByRole('button', { name: 'Add object' }).click());
+      const input = page.getByLabel(/^Rename New object/);
+      const [shown, focused, selected] = [
+        await node('New object').isVisible(),
+        await input.evaluate((e) => e === document.activeElement).catch(() => false),
+        await node('New object').evaluate((e) => e.classList.contains('selected')).catch(() => false),
+      ];
+      if (!shown || !focused || !selected) misses.push(`${n}: in view ${shown}, rename focused ${focused}, selected ${selected}`);
       rej += await act(async () => {
-        await page.getByLabel('New object name').fill(n);
-        await page.getByRole('button', { name: 'Add object' }).click();
+        await page.keyboard.type(n); // the default name is selected, so typing replaces it
+        await page.keyboard.press('Enter');
       });
-    const shown = await page.locator('.react-flow__node').count();
-    const zoom = await page.locator('.react-flow__viewport').evaluate((e) => e.style.transform);
-    await fitIfHidden();
+    }
     const boxes = await page.locator('.react-flow__node').count();
     const rows = await page.locator('.react-flow__node .stc-row').count();
-    const offscreen = shown < 3 ? ` After the third add only ${shown} box(es) were on screen (viewport ${zoom}): the view keeps its first fit, so new objects land off-screen; pressed Fit View.` : '';
-    const layers = (await doc()).objects.map((o) => `${o.name}:${o.layers.join('+')}`).join(', ');
-    const ok = boxes === 3 && rows === 0 && !rej && !offscreen;
+    const layers = (await doc()).objects.map((o) => `${o.id}=${o.name}:${o.layers.join('+')}`).join(', ');
+    // Escape on a fresh add keeps the default name; undo it again so the later steps see three objects.
+    rej += await act(() => page.getByRole('button', { name: 'Add object' }).click());
+    await page.keyboard.press('Escape');
+    await settle();
+    const kept = !!(await obj('New object')) && !(await page.locator('.stc-rename').isVisible());
+    await page.locator('.react-flow__pane').click({ position: { x: 5, y: 5 } });
+    await page.keyboard.press('Control+z');
+    await settle();
+    const undone = !(await obj('New object'));
+    await fitIfHidden();
+    const ok = boxes === 3 && rows === 0 && !rej && !misses.length && kept && undone;
     const shots = await Promise.all(['Customer', 'Loan', 'Repayment'].map((n) => node(n).boundingBox()));
     const stacked = shots.some((a, i) => shots.some((b, j) => i < j && overlap(a, b))) ? ' NOTE: boxes overlap each other (computed layout).' : '';
-    return (ok ? PASS : offscreen && boxes === 3 ? DIFFERS : FAIL)(`${boxes} boxes, ${rows} attribute rows; objects ${layers}.${rej ? ` Rejected: ${rej}` : ''}${offscreen}${stacked}`);
+    return (ok ? PASS : FAIL)(
+      `${boxes} boxes, ${rows} attribute rows; objects ${layers}. Esc kept "New object": ${kept}; Ctrl+Z removed it: ${undone}.${misses.length ? ` Misses: ${misses.join('; ')}.` : ''}${rej ? ` Rejected: ${rej}` : ''}${stacked}`,
+    );
   },
   'drag-first': async () => {
     const from = await centre(header('Customer'));
@@ -172,8 +190,9 @@ const steps = {
     const sel = toolbar().getByLabel('Diagram');
     if (!(await sel.isVisible())) return FAIL(`No Diagram dropdown. ${rej}`);
     const shown = await sel.locator('option:checked').innerText();
-    const d = (await doc()).diagrams;
-    const cust = d[0]?.nodes.find((n) => n.ref === 'obj_customer');
+    const d0 = await doc();
+    const d = d0.diagrams;
+    const cust = d[0]?.nodes.find((n) => n.ref === d0.objects.find((o) => o.name === 'Customer')?.id);
     return (shown === 'Main' ? PASS : DIFFERS)(`Diagram dropdown shows "${shown}"; diagrams: ${d.map((x) => `${x.id} (${x.nodes.length} nodes)`).join(', ')}; Customer at ${JSON.stringify(cust?.x !== undefined ? { x: cust.x, y: cust.y } : cust)}.`);
   },
   'node-header': async () => {

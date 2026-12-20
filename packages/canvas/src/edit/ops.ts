@@ -14,6 +14,15 @@ const UPDATE = { object: 'updateObject', attribute: 'updateAttribute', relations
 
 export const addObject = (name: string, layer: Layer): ModelOpBatch => [{ op: 'addObject', name, layers: [layer] }];
 
+/** "New object", or "New object 2", 3, … when taken (case-insensitively, as physical table names compare). */
+export function newObjectName(doc: ModelDoc): string {
+  const taken = new Set(doc.objects.map((o) => o.name.toLowerCase()));
+  for (let n = 1; ; n++) {
+    const name = n === 1 ? 'New object' : `New object ${n}`;
+    if (!taken.has(name.toLowerCase())) return name;
+  }
+}
+
 /** Removes the object together with its local relationships (and their fkOf declarations) and diagram placements, which would otherwise block it. */
 export function removeObject(doc: ModelDoc, id: string): ModelOpBatch {
   return [
