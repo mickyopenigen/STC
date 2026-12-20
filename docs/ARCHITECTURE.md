@@ -449,7 +449,7 @@ Starting set of error-code families for P0 (final names are the implementer's ch
 Physicalization for P0:
 - **`1:1`**: one table per logical object, naming from `settings.namingStandard`, types from `settings.typeMapping.databricks` with per-attribute overrides, audit columns, surrogate key strategy, and partitioning, clustering and table properties copied through from params.
 - **`bridge`**: driven by an M:N relationship (Decision 7).
-- **`scd2`**: adds a surrogate key, `valid_from`, `valid_to` and `is_current` (names from settings), and treats the business key as non-unique.
+- **`scd2`**: adds a surrogate key, `valid_from`, `valid_to` and `is_current` (names from settings), and treats the business key (the primary-key attributes, D67) as non-unique.
 - Output is sorted by physical ID. Physical IDs are derived from logical IDs (Decision 5), so renames never change them.
 
 Pure workflows used by the CLI handlers: `apply` (`applyText`), `add` (builds one op, then `applyText`, then returns the assigned ID), `physicalize` (`physicalizeText`, with `--check` comparing text and printing `diff` restricted to the physical section), `validate` (builds the registry view, then calls `validateText` per file), `diff` (`load` ×2 then `diff`; JSON output; layout changes excluded unless `--include-layout`), and `registry` (registry ops through `applyText('registry', …)`).

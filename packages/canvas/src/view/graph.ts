@@ -22,8 +22,6 @@ export interface AttrRow {
   name: string;
   type: string;
   key?: 'primary' | 'alternate';
-  /** Listed in the object's business key. */
-  businessKey?: true;
   /** Name of the referenced VVL, or the raw ref when it is not local. */
   vvl?: string;
   nullable: boolean;
@@ -174,7 +172,6 @@ function attrRows(o: ModelObject, vvlNames: ReadonlyMap<string, string>): AttrRo
     type: typeLabel(a),
     nullable: a.nullable ?? true,
     ...(a.keyRole ? { key: a.keyRole } : {}),
-    ...(o.businessKey?.includes(a.id) ? { businessKey: true as const } : {}),
     ...(a.vvlRef !== undefined ? { vvl: vvlNames.get(a.vvlRef) ?? a.vvlRef } : {}),
   }));
 }

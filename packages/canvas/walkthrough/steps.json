@@ -92,8 +92,8 @@
       },
       {
         "id": "obj-bk",
-        "t": "Business key (attribute ids): skip for now, you will fill it in step 05.",
-        "s": "This takes raw attribute IDs typed as comma-separated text (e.g. att_customer_number), not a picker."
+        "t": "Find “Key:” under the fields. It is read-only: you will set the key in step 05.",
+        "e": "“Key: (none: set Key to Primary on an attribute)”. There is no business-key field; the Primary attributes are the business key."
       },
       {
         "id": "obj-realizes",
@@ -173,8 +173,8 @@
       },
       {
         "id": "obj-bk-fill",
-        "t": "Back on Customer: set Business key (attribute ids) to att_customer_number.",
-        "s": "You have to know the ID. Hovering an attribute row shows its ID as a tooltip."
+        "t": "Back on Customer: open Customer Number and set Key to Primary (business key).",
+        "e": "A key icon appears on the row, and Customer's panel shows “Key: Customer Number”."
       }
     ]
   },
@@ -207,8 +207,8 @@
       },
       {
         "id": "a-key",
-        "t": "Key: on Loan Number (not Principal) choose primary.",
-        "e": "Options (none), primary, alternate. A key icon appears on the row."
+        "t": "Key: on Loan Number (not Principal) choose Primary (business key).",
+        "e": "Options (none), Primary (business key), Alternate, with a one-line help below. A key icon appears on the row."
       },
       {
         "id": "a-vvl",
@@ -486,7 +486,7 @@
     "items": [
       {
         "id": "prob-badge",
-        "t": "Look at Customer's name bar.",
+        "t": "Make a mistake: in Customer's Physicalization parameters enter {\"columns\": [{\"attr\": \"att_customer_number\", \"physicalName\": \"valid_from\"}]} (a column name scd2 already uses). Look at Customer's name bar.",
         "e": "A red count badge (errors) or amber one (warnings). Edges can carry badges too."
       },
       {

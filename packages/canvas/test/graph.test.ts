@@ -18,7 +18,7 @@ describe('buildGraph', () => {
   it('logical layer shows attributes with type, key and required flag', () => {
     const g = buildGraph(exampleModel('customer'), 'logical');
     const customer = g.nodes.find((n) => n.id === 'obj_customer')!.data as ObjectNodeData;
-    expect(customer.attributes![0]).toEqual({ id: 'att_customer_number', name: 'Customer number', type: 'string(12)', key: 'primary', businessKey: true, nullable: false });
+    expect(customer.attributes![0]).toEqual({ id: 'att_customer_number', name: 'Customer number', type: 'string(12)', key: 'primary', nullable: false });
     expect(g.edges).toEqual([
       { id: 'rel_customer_address', source: 'obj_customer', target: 'obj_address', type: 'crowsfoot', data: { label: 'Customer address', fromEnd: 'many', toEnd: 'many' } },
     ]);

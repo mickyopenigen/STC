@@ -248,7 +248,11 @@ const steps = {
     const ok = options.join() === '(not set),snapshot,scd2,event' && v === 'scd2';
     return (ok ? PASS : FAIL)(`Options: ${options.join(', ')}; temporalPattern = ${v} ${rej}`);
   },
-  'obj-bk': async () => PASS(`Field present: ${await field('Business key (attribute ids)').isVisible()} (plain text input, comma-separated ids). Skipped for now.`),
+  'obj-bk': async () => {
+    const key = await pop().getByText(/^Key: /).innerText();
+    const gone = (await pop().getByLabel('Business key (attribute ids)').count()) === 0;
+    return (gone && key.startsWith('Key: (none') ? PASS : FAIL)(`Read-only "${key}"; business-key field removed: ${gone}.`);
+  },
   'obj-realizes': async () => PASS(`Field present: ${await field('Realizes (object refs)').isVisible()} (plain text input). Left empty.`),
   'obj-rules': async () => {
     const tag = await field('Rules (JSON)').evaluate((e) => e.tagName);
@@ -378,10 +382,13 @@ const steps = {
   },
   'obj-bk-fill': async () => {
     await openProps('Customer');
-    const tip = await row('Customer', 'Customer Number').getAttribute('title');
-    const rej = await setText('Business key (attribute ids)', 'att_customer_number');
-    const bk = (await obj('Customer')).businessKey;
-    return (JSON.stringify(bk) === '["att_customer_number"]' ? PASS : FAIL)(`Row tooltip (title) = ${tip}; businessKey = ${JSON.stringify(bk)}${rej ? `; rejected ${rej}` : ''}.`);
+    await row('Customer', 'Customer Number').click();
+    await settle();
+    const rej = await choose('Key', 'primary');
+    const icon = await row('Customer', 'Customer Number').getByRole('img', { name: 'primary key' }).count();
+    await openProps('Customer');
+    const key = await pop().getByText(/^Key: /).innerText();
+    return (icon === 1 && key === 'Key: Customer Number' ? PASS : FAIL)(`Key icon on Customer Number: ${icon === 1}; object panel "${key}"${rej ? `; rejected ${rej}` : ''}.`);
   },
   // 06
   'a-back': async () => {
@@ -425,7 +432,8 @@ const steps = {
     const o = await field('Key').locator('option').allInnerTexts();
     const rej = await choose('Key', 'primary');
     const icon = await row('Loan', 'Loan Number').getByRole('img', { name: 'primary key' }).count();
-    return (icon === 1 && o.join() === '(none),primary,alternate' ? PASS : FAIL)(`Options: ${o.join(', ')}; key icon on Loan Number: ${icon === 1}${rej ? `; rejected ${rej}` : ''}.`);
+    const help = await pop().locator(`[id="${await field('Key').getAttribute('aria-describedby')}"]`).innerText();
+    return (icon === 1 && o.join() === '(none),Primary (business key),Alternate' && help ? PASS : FAIL)(`Options: ${o.join(', ')}; help "${help}"; key icon on Loan Number: ${icon === 1}${rej ? `; rejected ${rej}` : ''}.`);
   },
   'a-vvl': async () => PASS(`Options: ${(await field('Valid value list').locator('option').allInnerTexts()).join(', ')} (no lists yet).`),
   'a-bizname': async () => {
@@ -824,15 +832,17 @@ const steps = {
   'prob-badge': async () => {
     await layer('Logical');
     await openProps('Customer');
-    const rej = await setText('Business key (attribute ids)', 'att_does_not_exist');
-    const banner = rej ? (await page.getByRole('alert').filter({ hasText: 'The last change was rejected.' }).innerText().catch(() => '(no banner)')).replace(/\s+/g, ' ') : '';
-    // Refused outright, so there is no problem to look at: make a mistake core accepts instead (clear the business key).
-    if (rej) await setText('Business key (attribute ids)', '');
+    // A mistake core accepts but cannot physicalize: pin Customer Number to a name scd2 already uses (NAMING_VIOLATION).
+    const box = pop().getByRole('region', { name: 'Physicalization' }).getByLabel('Parameters (JSON)');
+    const rej = await act(async () => {
+      await box.fill('{"columns": [{"attr": "att_customer_number", "physicalName": "valid_from"}]}');
+      await box.press('Tab');
+    });
     await closeProps();
     const badges = await header('Customer').locator('.stc-problem-badge').evaluateAll((bs) => bs.map((b) => `${b.className.replace('stc-problem-badge ', '')} ${b.textContent}`));
     const edgeBadges = await page.locator('.react-flow__edge .stc-problem-badge, .react-flow__edgelabel-renderer .stc-problem-badge').count();
     const shown = `Customer badges: ${badges.join(', ') || '(none)'}; edge badges: ${edgeBadges}.`;
-    if (rej) return FAIL(`Business key att_does_not_exist was refused, not turned into a problem: "${banner}". Workaround: cleared Business key instead (accepted). ${shown}`);
+    if (rej) return FAIL(`The duplicate column name was refused, not turned into a problem: ${rej}. ${shown}`);
     return (badges.some((b) => b.includes('error')) ? PASS : FAIL)(shown);
   },
   'prob-drawer': async () => {
@@ -872,7 +882,7 @@ const steps = {
     await closeProps();
     let undos = 0;
     const errors = async () => (await page.locator('details.stc-problems').count()) ? await page.locator('details.stc-problems li').count() : 0;
-    while ((!(await obj('Customer')).businessKey?.includes('att_customer_number') || (await errors())) && undos < 5) {
+    while ((await errors()) && undos < 5) {
       await page.locator('.react-flow__pane').click({ position: { x: 5, y: 5 } });
       await page.keyboard.press('Control+z');
       await settle();
@@ -880,7 +890,7 @@ const steps = {
     }
     const left = await errors();
     const drawer = await page.locator('details.stc-problems').count();
-    return (drawer === 0 ? PASS : DIFFERS)(`${undos} Ctrl+Z (harness stand-in for VS Code undo); businessKey ${JSON.stringify((await obj('Customer')).businessKey)}; drawer ${drawer ? `still shown with ${left} row(s): ${(await page.locator('details.stc-problems li').allInnerTexts()).map((r) => r.split('\n')[0]).join(' | ')}` : 'hidden'}.`);
+    return (drawer === 0 ? PASS : DIFFERS)(`${undos} Ctrl+Z (harness stand-in for VS Code undo); Customer params ${JSON.stringify((await obj('Customer')).physicalization?.params)}; drawer ${drawer ? `still shown with ${left} row(s): ${(await page.locator('details.stc-problems li').allInnerTexts()).map((r) => r.split('\n')[0]).join(' | ')}` : 'hidden'}.`);
   },
   // 13
   'nav-search': async () => {

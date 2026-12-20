@@ -53,7 +53,7 @@ export function AttrList({
     <ul className="stc-rows">
       {rows.map((a) => {
         // Key rows are emphasised in focus mode (theme.css).
-        const cls = a.key || a.businessKey ? 'stc-row stc-row-iskey' : 'stc-row';
+        const cls = a.key ? 'stc-row stc-row-iskey' : 'stc-row';
         const cells = (
           <>
             <span className="stc-row-key">{a.key && <KeyIcon kind={a.key} />}</span>
@@ -84,7 +84,7 @@ export function AttrList({
             >
               {cells}
             </button>
-            {connectable && <RowHandles id={a.id} isKey={!!(a.key || a.businessKey)} />}
+            {connectable && <RowHandles id={a.id} isKey={!!a.key} />}
           </li>
         ) : (
           <li key={a.id} className={cls} title={a.id}>

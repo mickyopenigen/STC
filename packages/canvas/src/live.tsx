@@ -15,7 +15,7 @@ import type { CanvasToHost, HostToCanvas } from './protocol.js';
 const name = new URLSearchParams(location.search).get('name') ?? 'Lending Starter';
 const empty: ModelDoc = {
   $schema: 'https://schemas.stc.invalid/model.schema.v1.json',
-  formatVersion: '1.6',
+  formatVersion: '1.8',
   model: { id: slugify(name), name },
   settings: {},
   imports: [],

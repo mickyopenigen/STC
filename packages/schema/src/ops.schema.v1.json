@@ -75,7 +75,6 @@
           "type": "array",
           "items": {
             "enum": [
-              "businessKey",
               "description",
               "grain",
               "realizes",

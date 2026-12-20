@@ -9,7 +9,7 @@ export type ApplyResult<D, O> = { ok: true; doc: D; applied: O[]; inverse: O[] }
 
 const VERSION = /^(\d+)\.\d+$/;
 
-/** text -> strict parse -> formatVersion gate -> schema. The doc is returned as parsed (not normalized). */
+/** text -> strict parse -> formatVersion gate -> upgrade -> schema. The doc is returned as parsed (not normalized). */
 export function load<D>(text: string, kind: DocumentKind<D, never>): LoadResult<D> {
   const parsed = parseJson(text);
   if (!parsed.ok) return parsed;
@@ -23,8 +23,10 @@ export function load<D>(text: string, kind: DocumentKind<D, never>): LoadResult<
       errors: [diag('FORMAT_VERSION_UNSUPPORTED', '/formatVersion', null, `formatVersion ${fv} is not supported (reads ${supported}).`, `Open this file with an stc release that reads formatVersion ${fv}.`)],
     };
   }
-  const errors = kind.validateSchema(v);
-  return errors.length ? { ok: false, errors } : { ok: true, doc: v as D };
+  const up = kind.upgrade ? kind.upgrade(v) : { ok: true as const, value: v };
+  if (!up.ok) return up;
+  const errors = kind.validateSchema(up.value);
+  return errors.length ? { ok: false, errors } : { ok: true, doc: up.value as D };
 }
 
 /** FMT_NOT_CANONICAL when `text` differs from the canonical serialization of its loaded `doc` (D57). */

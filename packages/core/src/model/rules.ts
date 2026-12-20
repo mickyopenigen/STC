@@ -23,7 +23,7 @@ function checkModel(doc: ModelDoc, ctx: OpContext): Diagnostic[] {
   const vvls = new Map(doc.vvls.map((v) => [v.id, v]));
   const rels = new Map(doc.relationships.map((r) => [r.id, r]));
 
-  // Attribute IDs are model-wide: Expr, businessKey and params refer to them without the object.
+  // Attribute IDs are model-wide: Expr and params refer to them without the object.
   const ids: [string, string][] = [
     ...doc.vvls.map((v, i): [string, string] => [v.id, `/vvls/${i}/id`]),
     ...doc.objects.flatMap((o, i): [string, string][] => [
@@ -178,7 +178,6 @@ function checkModel(doc: ModelDoc, ctx: OpContext): Diagnostic[] {
       }
       if (s?.id === o.id) out.push(diag('SUPERTYPE_INVALID', `${p}/supertype`, o.id, `${o.id} is its own supertype through ${[...seen].join(' -> ')}.`, `Unset supertype on one object in the loop (updateObject with unset supertype).`));
     }
-    o.businessKey?.forEach((a, k) => ref(a, `${p}/businessKey/${k}`, o.id, own, 'REF_DANGLING'));
     const params = o.physicalization?.params;
     params?.partitionBy?.forEach((a, k) => ref(a, `${p}/physicalization/params/partitionBy/${k}`, o.id, own, 'REF_DANGLING'));
     params?.clusterBy?.forEach((a, k) => ref(a, `${p}/physicalization/params/clusterBy/${k}`, o.id, own, 'REF_DANGLING'));

@@ -146,7 +146,7 @@ export function addAttributeOp(objectId: string, a: Attribute, index?: number): 
 }
 
 // Op fields that name a target; a generated tbl_/col_ id there is a physical edit (D23).
-const REF_KEYS = new Set('id objectId toObjectId target attributeId vvlId diagramId vvlRef from to ref realizes businessKey attr partitionBy clusterBy vvls'.split(' '));
+const REF_KEYS = new Set('id objectId toObjectId target attributeId vvlId diagramId vvlRef from to ref realizes attr partitionBy clusterBy vvls'.split(' '));
 const PHYSICAL_ID = /^([a-z0-9_]+:)?(tbl|col)_/;
 
 function physicalRef(v: unknown, key: string): string | undefined {

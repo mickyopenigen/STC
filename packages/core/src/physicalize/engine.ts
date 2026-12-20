@@ -112,14 +112,14 @@ export function physicalize(model: ModelDoc, registry?: RegistryView, patterns: 
         return col ? [{ attr: a.id, slug: a.id.slice('att_'.length), col }] : [];
       });
       if (keys.length) {
-        // An scd2 table repeats its business key per version, so this FK is not unique on its own (Mike, #86).
+        // An scd2 table repeats its key attributes per version, so this FK is not unique on its own (Mike, #86).
         if (e.table.generatedBy.pattern === 'scd2') {
-          ctx.diags.push(diag('SCD2_FK_BUSINESS_KEY', c.path, c.source, `${c.source} references the scd2 table of ${e.object.id} by its business key, which repeats across versions; give ${e.object.id} a surrogate key (or set fkReferences to surrogateKey), or join on the business key with the valid-from/valid-to filters applied to both tables.`, `Give ${e.object.id} a surrogate key, or apply bi-temporal filters on both sides of the join.`));
+          ctx.diags.push(diag('SCD2_FK_BUSINESS_KEY', c.path, c.source, `${c.source} references the scd2 table of ${e.object.id} by its primary-key attributes rather than its surrogate key, and they repeat across versions; give ${e.object.id} a surrogate key (or set fkReferences to surrogateKey), or join on the key attributes with the valid-from/valid-to filters applied to both tables.`, `Give ${e.object.id} a surrogate key, or apply bi-temporal filters on both sides of the join.`));
         }
         return { ...e, keys };
       }
       if (sk) return bySk(sk);
-      ctx.invalid(c.path, c.source, `${c.source} references ${e.object.id}, which has no primary key, business key or surrogate key; add a key attribute or a settings.surrogateKey strategy.`, `Give ${e.object.id} a primary key (keyRole primary), a business key, or a surrogate-key strategy.`);
+      ctx.invalid(c.path, c.source, `${c.source} references ${e.object.id}, which has no primary key or surrogate key; add a key attribute or a settings.surrogateKey strategy.`, `Give ${e.object.id} a primary key (Key: primary) or a surrogate-key strategy.`);
       return undefined;
     };
     const from = withKeys(c.from);

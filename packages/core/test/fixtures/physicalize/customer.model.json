@@ -127,9 +127,6 @@
           "scale": 2
         }
       ],
-      "businessKey": [
-        "att_customer_number"
-      ],
       "id": "obj_customer",
       "layers": [
         "logical"

@@ -17,10 +17,9 @@ export function columnId(tableId: string, slug: string, taken: Set<string>): str
   return id;
 }
 
-/** The attributes a foreign key references: keyRole primary, else the business key. */
+/** The object's key, its business key (D67): the attributes with keyRole primary. */
 export function keyAttributes(o: ModelObject): Attribute[] {
-  const primary = o.attributes.filter((a) => a.keyRole === 'primary');
-  return primary.length ? primary : o.attributes.filter((a) => o.businessKey?.includes(a.id));
+  return o.attributes.filter((a) => a.keyRole === 'primary');
 }
 
 /** Audit columns from `params.auditColumns`, else settings, added to every generated table. */
@@ -55,7 +54,7 @@ export function attributeColumns(o: ModelObject, path: string, tableId: string, 
 
 /**
  * One table per logical object. scd2 also defaults to a surrogate key (the primary key), adds valid-from/valid-to/
- * is-current columns, and leaves the business key out of the primary key because it repeats per version.
+ * is-current columns, and leaves the key attributes out of the primary key because they repeat per version.
  * `inherited` (a subtype.split subtype): no surrogate or primary key of its own; the caller adds the supertype's.
  */
 export function objectTable(o: ModelObject, path: string, ctx: PhysCtx, pattern: string, inherited = false): PhysicalObject {
@@ -110,12 +109,12 @@ export function objectTable(o: ModelObject, path: string, ctx: PhysCtx, pattern:
 
   const colOf = (attr: string): string => attrs.find((c) => c.realizes === attr)?.id ?? attr;
   const keys = inherited ? [] : keyAttributes(o).map((a) => colOf(a.id));
-  // scd2 without a surrogate: the business key repeats per version, so valid-from joins it in the primary key.
+  // scd2 without a surrogate: the key attributes repeat per version, so valid-from joins them in the primary key.
   if (scd2 && !sk.length) {
     if (keys.length) {
-      ctx.diags.push(diag('SCD2_NO_SURROGATE', `${skSetting.path}/strategy`, o.id, `${o.id} uses scd2 without a surrogate key, so it is keyed by its business key plus valid-from.`, 'Set the surrogate-key strategy to identity or uuid to add one.'));
+      ctx.diags.push(diag('SCD2_NO_SURROGATE', `${skSetting.path}/strategy`, o.id, `${o.id} uses scd2 without a surrogate key, so it is keyed by its primary-key attributes plus valid-from.`, 'Set the surrogate-key strategy to identity or uuid to add one.'));
     } else {
-      ctx.invalid(`${skSetting.path}/strategy`, o.id, `${o.id} uses scd2 with surrogate-key strategy none and has no primary or business key, so nothing keys its versions.`, `Give ${o.id} a business key, or set the surrogate-key strategy to identity or uuid.`);
+      ctx.invalid(`${skSetting.path}/strategy`, o.id, `${o.id} uses scd2 with surrogate-key strategy none and has no primary key, so nothing keys its versions.`, `Give ${o.id} a primary key (Key: primary), or set the surrogate-key strategy to identity or uuid.`);
     }
   }
   const primaryKey = sk.length ? sk.map((c) => c.id) : scd2 && keys.length ? [...keys, versions[0]!.id] : keys;

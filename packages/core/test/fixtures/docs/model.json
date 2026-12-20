@@ -148,7 +148,6 @@
           "scale": 2
         }
       ],
-      "businessKey": ["att_customer_id"],
       "grain": "One row per customer per version.",
       "id": "obj_customer",
       "layers": ["logical", "conceptual"],
