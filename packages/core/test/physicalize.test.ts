@@ -450,6 +450,22 @@ describe('declared FK attributes (D43)', () => {
     ]);
   });
 
+  it('offers no physicalize fix on drift while an engine error makes physicalize refuse, and points at that error (#117)', () => {
+    const at = '/objects/1/attributes/2';
+    const text = serialize(withAttr({ ...fkAttr, logicalType: 'date' }), modelKind);
+    expect(physicalizeText(text)).toMatchObject({ ok: false, errors: [{ code: 'FK_ATTRIBUTE_INVALID', path: `${at}/logicalType` }] });
+    const drift = validateText('model', text, { gate: 'check' }).filter((d) => d.code === 'PHYSICAL_DRIFT');
+    expect(drift.length).toBeGreaterThan(0);
+    for (const d of drift) {
+      expect(d.fixes).toBeUndefined();
+      expect(d.hint).toBe(`Fix FK_ATTRIBUTE_INVALID at ${at}/logicalType first: stc physicalize refuses while it stands.`);
+    }
+    // Without the blocking error the same drift offers the fix.
+    const ok = validateText('model', serialize(withAttr(fkAttr), modelKind), { gate: 'check' }).filter((d) => d.code === 'PHYSICAL_DRIFT');
+    expect(ok.length).toBeGreaterThan(0);
+    for (const d of ok) expect(d.fixes).toEqual([{ title: 'Run stc physicalize', ops: [], physicalize: true }]);
+  });
+
   it('updateAttribute sets and unsets fkOf; removeRelationship refuses while it is declared', () => {
     const set = applyOps(
       p,
