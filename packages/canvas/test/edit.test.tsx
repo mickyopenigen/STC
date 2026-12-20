@@ -48,8 +48,10 @@ const selectObject = (name: string) => fireEvent.doubleClick([...document.queryS
 describe('canvas actions emit one op batch each', () => {
   it('adds an object on the current layer', () => {
     const { batch } = setup();
-    fireEvent.change(field('New object name'), { target: { value: 'Branch' } });
     fireEvent.click(button('Add object'));
+    const input = field('New object name');
+    fireEvent.change(input, { target: { value: 'Branch' } });
+    fireEvent.submit(input.form!);
     expect(batch()).toEqual([{ op: 'addObject', name: 'Branch', layers: ['logical'] }]);
   });
 

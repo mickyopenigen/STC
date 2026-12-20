@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, 
 import { Background, Controls, ReactFlow, useConnection, useOptionsStore, type ColorMode, type Connection, type Edge, type Node, type NodeChange, type ReactFlowInstance } from '@xyflow/react';
 import type { Diagnostic } from '@stc/core';
 import type { DiagramNode, ModelDoc, ModelOp } from '@stc/schema';
-import { addDiagram, addObject, connect, removeAttribute, removeObject, renameDiagram } from '../edit/ops.js';
+import { addDiagram, addObject, connect, newObjectName, removeAttribute, removeObject, renameDiagram } from '../edit/ops.js';
 import type { HostPort, StateMessage } from '../protocol.js';
 import { buildGraph, connectEnd, GRID, neighbourhood, pickDiagram, VIEW_LAYERS, type ViewLayer } from '../view/graph.js';
 import { problemCounts, problemTarget, type ProblemCounts, type ProblemTarget } from '../view/problems.js';
@@ -133,24 +133,6 @@ export interface CanvasProps {
   landscapeRequest?: number;
 }
 
-function AddObjectForm({ onAdd }: { onAdd(name: string): void }) {
-  const [name, setName] = useState('');
-  return (
-    <form
-      className="stc-inline-form"
-      onSubmit={(e) => {
-        e.preventDefault();
-        if (!name.trim()) return;
-        onAdd(name.trim());
-        setName('');
-      }}
-    >
-      <input aria-label="New object name" placeholder="Object name" value={name} onChange={(e) => setName(e.target.value)} />
-      <button type="submit">Add object</button>
-    </form>
-  );
-}
-
 /** Inline name prompt for renames and new diagrams. Posts nothing itself; an empty name submits nothing. */
 function NameForm(props: { label: string; initial: string; submit: string; onSubmit(name: string): void; onCancel(): void; children?: ReactNode }) {
   return (
@@ -165,7 +147,7 @@ function NameForm(props: { label: string; initial: string; submit: string; onSub
       {props.children}
       <label>
         {props.label}{' '}
-        <input name="name" defaultValue={props.initial} autoFocus onKeyDown={(e) => e.key === 'Escape' && props.onCancel()} />
+        <input name="name" defaultValue={props.initial} autoFocus onFocus={(e) => e.currentTarget.select()} onKeyDown={(e) => e.key === 'Escape' && props.onCancel()} />
       </label>
       <button type="submit">{props.submit}</button>
       <button type="button" onClick={props.onCancel}>
@@ -209,6 +191,10 @@ export function Canvas({ state, layer, onLayerChange, host, rejected, landscapeR
   const [seed, setSeed] = useState<DiagramNode[] | null>(null);
   // Diagram ids before an addDiagram was posted, to switch to the one core adds (it assigns the id).
   const createdFrom = useRef<Set<string> | null>(null);
+  // Object ids before an addObject was posted, to select and show the one core adds; any next state or rejection clears it.
+  const addedFrom = useRef<Set<string> | null>(null);
+  // Whether the "New object name" bar is open (Add object names first, so the id slug comes from the real name).
+  const [adding, setAdding] = useState(false);
   const [query, setQuery] = useState('');
   const [notice, setNotice] = useState('');
   const [flow, setFlow] = useState<ReactFlowInstance | null>(null);
@@ -230,7 +216,28 @@ export function Canvas({ state, layer, onLayerChange, host, rejected, landscapeR
     createdFrom.current = null;
     const added = before && state?.doc?.diagrams.find((d) => !before.has(d.id));
     if (added) setDiagramId(added.id);
+    const objectsBefore = addedFrom.current;
+    addedFrom.current = null;
+    const obj = objectsBefore && state?.doc?.objects.find((o) => !objectsBefore.has(o.id));
+    if (obj) {
+      select({ kind: 'object', id: obj.id });
+      void flow?.fitView({ nodes: [{ id: obj.id }], maxZoom: 1, duration: 200 });
+    }
   }, [state]);
+  useEffect(() => {
+    addedFrom.current = null;
+  }, [rejected]);
+  // / and Ctrl+F reach search from anywhere, including the body after a click on empty canvas; typing in a field keeps them.
+  useEffect(() => {
+    const onKey = (e: globalThis.KeyboardEvent) => {
+      if (!(e.key === '/' || ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'f'))) return;
+      if (!(e.target instanceof Element) || e.target.closest('input, textarea, select, .stc-panel, .stc-popover') || !searchRef.current) return;
+      e.preventDefault();
+      searchRef.current.focus();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
   useEffect(() => {
     if (!selection) setOpen(false);
   }, [selection]);
@@ -365,11 +372,6 @@ export function Canvas({ state, layer, onLayerChange, host, rejected, landscapeR
       return closePopover();
     }
     if (target.closest('input, textarea, select, .stc-panel, .stc-popover')) return;
-    if (e.key === '/' || ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'f')) {
-      e.preventDefault();
-      searchRef.current?.focus();
-      return;
-    }
     if (e.ctrlKey || e.metaKey || e.altKey) return;
     const obj = localObject(target.closest<HTMLElement>('.react-flow__node')?.dataset.id ?? selected);
     if (!obj) return;
@@ -450,12 +452,33 @@ export function Canvas({ state, layer, onLayerChange, host, rejected, landscapeR
             <input type="number" min={1} max={9} value={depth} onChange={(e) => setDepth(Math.max(1, Math.trunc(Number(e.target.value)) || 1))} />
           </label>
         )}
-        {editable && mode === 'diagram' && <AddObjectForm onAdd={(name) => emit(addObject(name, layer))} />}
+        {editable && mode === 'diagram' && (
+          <button
+            type="button"
+            title="Name a new object on this layer"
+            onClick={() => setAdding(true)}
+          >
+            Add object
+          </button>
+        )}
         {doc && <span className="stc-title">{doc.model.name}</span>}
         <span aria-live="polite" className="stc-notice">
           {notice}
         </span>
       </div>
+      {adding && editable && (
+        <NameForm
+          label="New object name"
+          initial={newObjectName(doc!)}
+          submit="Create object"
+          onCancel={() => setAdding(false)}
+          onSubmit={(name) => {
+            addedFrom.current = new Set(doc!.objects.map((o) => o.id));
+            emit(addObject(name, layer));
+            setAdding(false);
+          }}
+        />
+      )}
       {(renamingObject ?? renamingDiagram) && (
         <NameForm
           key={renaming}

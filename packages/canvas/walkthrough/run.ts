@@ -141,22 +141,34 @@ const steps = {
   // 02
   'add-object': async () => {
     let rej = '';
-    for (const n of ['Customer', 'Loan', 'Repayment'])
+    const misses = [];
+    // Escape on the name bar adds nothing.
+    await page.getByRole('button', { name: 'Add object' }).click();
+    const bar = page.getByLabel('New object name');
+    const prefill = await bar.inputValue();
+    rej += await act(() => page.keyboard.press('Escape'));
+    const cancelled = (await doc()).objects.length === 0 && !(await bar.isVisible());
+    for (const n of ['Customer', 'Loan', 'Repayment']) {
+      await page.getByRole('button', { name: 'Add object' }).click();
       rej += await act(async () => {
-        await page.getByLabel('New object name').fill(n);
-        await page.getByRole('button', { name: 'Add object' }).click();
+        await page.keyboard.type(n); // the prefilled name is selected, so typing replaces it
+        await page.keyboard.press('Enter');
       });
-    const shown = await page.locator('.react-flow__node').count();
-    const zoom = await page.locator('.react-flow__viewport').evaluate((e) => e.style.transform);
-    await fitIfHidden();
+      const [shown, selected] = [await node(n).isVisible(), await node(n).evaluate((e) => e.classList.contains('selected')).catch(() => false)];
+      if (!shown || !selected) misses.push(`${n}: in view ${shown}, selected ${selected}`);
+    }
     const boxes = await page.locator('.react-flow__node').count();
     const rows = await page.locator('.react-flow__node .stc-row').count();
-    const offscreen = shown < 3 ? ` After the third add only ${shown} box(es) were on screen (viewport ${zoom}): the view keeps its first fit, so new objects land off-screen; pressed Fit View.` : '';
-    const layers = (await doc()).objects.map((o) => `${o.name}:${o.layers.join('+')}`).join(', ');
-    const ok = boxes === 3 && rows === 0 && !rej && !offscreen;
+    const ids = (await doc()).objects.map((o) => `${o.id}=${o.name}:${o.layers.join('+')}`).join(', ');
+    // Each add centres the new box, which can push the first one off the edge; fit all three for the next steps, as a user would.
+    await page.getByRole('button', { name: 'Fit View' }).click();
+    await settle();
+    const ok = boxes === 3 && rows === 0 && !rej && !misses.length && cancelled && prefill === 'New object' && ids.includes('obj_customer=Customer');
     const shots = await Promise.all(['Customer', 'Loan', 'Repayment'].map((n) => node(n).boundingBox()));
     const stacked = shots.some((a, i) => shots.some((b, j) => i < j && overlap(a, b))) ? ' NOTE: boxes overlap each other (computed layout).' : '';
-    return (ok ? PASS : offscreen && boxes === 3 ? DIFFERS : FAIL)(`${boxes} boxes, ${rows} attribute rows; objects ${layers}.${rej ? ` Rejected: ${rej}` : ''}${offscreen}${stacked}`);
+    return (ok ? PASS : FAIL)(
+      `Name bar prefilled "${prefill}"; Esc added nothing: ${cancelled}. ${boxes} boxes, ${rows} attribute rows; objects ${ids}.${misses.length ? ` Misses: ${misses.join('; ')}.` : ''}${rej ? ` Rejected: ${rej}` : ''}${stacked}`,
+    );
   },
   'drag-first': async () => {
     const from = await centre(header('Customer'));
