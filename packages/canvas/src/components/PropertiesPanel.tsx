@@ -6,8 +6,8 @@ import type { Layer, LogicalType, ModelDoc, ModelObject, ModelOpBatch, ObjectPhy
 import { objectParams, relationshipParams, type ParamMeta } from '@stc/schema/params';
 import type { Diagnostic } from '@stc/core';
 import * as edit from '../edit/ops.js';
-import { plainText } from '../view/problems.js';
 import { holderText, pairLine, pairText } from '../view/keys.js';
+import { plainText } from '../view/problems.js';
 import type { Selection } from './context.js';
 
 type Options = readonly (readonly [value: string, label: string])[];
@@ -608,7 +608,7 @@ export interface PropertiesPanelProps {
   selection: Selection;
   select(s: Selection): void;
   emit(ops: ModelOpBatch): void;
-  /** The model's current diagnostics, for the warnings the panel offers a fix for. */
+  /** The model's current diagnostics: warnings the panel offers a fix for, and ones about a control, shown next to it. */
   diagnostics?: readonly Diagnostic[];
 }
 
@@ -651,17 +651,12 @@ export function PropertiesPanel({ doc, selection, select, emit, diagnostics = []
     const ownPattern = via && phys && phys.pattern !== '1:1' ? diagnostics.find((d) => d.objectId === object.id && d.path.endsWith('/physicalization/pattern')) : undefined;
     /**
      * One gesture (#152): naming a logical X with no subtype.* pattern also stores X's kinds as a table per kind,
-     * in the same batch. Not while X keeps history: subtype patterns cannot physicalize it until #155.
+     * in the same batch, keeping X's history (D68: a split supertype versions on its own).
      */
     const setField = (k: string, v: unknown) => {
       if (k === 'supertype') setNotice(null);
       const x = k === 'supertype' ? doc.objects.find((o) => o.id === v) : undefined;
       if (!x?.layers.includes('logical') || x.physicalization?.pattern.startsWith('subtype.')) return emit(edit.setField('object', object.id, k, v));
-      // shortcut: #156 removes this branch once #155 lets kinds keep history.
-      if (hasHistory(x.physicalization)) {
-        setNotice({ id: object.id, text: `${x.name} keeps history (scd2), which kinds can't use yet (#148).` });
-        return emit(edit.setField('object', object.id, k, v));
-      }
       setNotice({ id: object.id, split: x.id, text: `${x.name} now stores its kinds as a table per kind. Change it in ${x.name}'s settings.` });
       emit([...edit.setField('object', object.id, k, v), ...edit.setPhysicalization(x.id, { ...x.physicalization, pattern: 'subtype.split' })]);
     };
@@ -774,7 +769,7 @@ export function PropertiesPanel({ doc, selection, select, emit, diagnostics = []
               <button type="button" className="stc-link" onClick={() => select({ kind: 'object', id: sup!.id })}>
                 {sup!.name}
               </button>{' '}
-              ({storedAs(via)}).{via === 'subtype.rollup' ? ' Only its column names can be changed here.' : ''}
+              ({storedAs(via)}).{via === 'subtype.rollup' ? ` Only its column names can be changed here. Its history follows ${sup!.name}'s History setting.` : ''}
             </p>
           )}
           {ownPattern && phys && (
@@ -789,18 +784,25 @@ export function PropertiesPanel({ doc, selection, select, emit, diagnostics = []
               </button>
             </div>
           )}
-          {/* shortcut: 1:1 only until #155 physicalizes history under subtype patterns; #156 owns the full switch. */}
-          {phys?.pattern === '1:1' && !via && (
+          {/* D68: anywhere but a rolled-up kind, whose supertype decides; one set there anyway stays shown so it can be turned off. */}
+          {(phys?.pattern ?? (via && '1:1')) && (via !== 'subtype.rollup' || hasHistory(phys)) && (
             <Field
               def={{ key: 'history', label: 'History', kind: { options: [['scd2', 'Keep every version (SCD2)']] }, unsetLabel: 'None' }}
-              value={phys.history}
+              value={phys?.history}
               onCommit={(h) => {
-                const next = { ...phys, history: h as ObjectPhysicalization['history'] };
+                const next: ObjectPhysicalization = { ...phys, pattern: phys?.pattern ?? '1:1', history: h as ObjectPhysicalization['history'] };
                 if (h === undefined) delete next.history;
                 emit(edit.setPhysicalization(object.id, next));
               }}
             />
           )}
+          {diagnostics
+            .filter((d) => d.code === 'PHYS_PARAM_INVALID' && d.objectId === object.id && d.path === `/objects/${doc.objects.indexOf(object)}`)
+            .map((d, i) => (
+              <p key={i} className="stc-field-error">
+                {plainText(doc, d) ?? d.message}
+              </p>
+            ))}
         </PhysicalizationEditor>
       </aside>
     );

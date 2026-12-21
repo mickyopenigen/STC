@@ -1146,6 +1146,25 @@ const steps = {
       `Account patterns: ${o.join(', ')} (chosen ${chosen}); Loan Account pattern pickers: ${picker}, note "${said}"; subtype.split tables: ${split.join(' | ')}; loan_account rows: ${cols.map((c) => c.replace(/\s+/g, ' ')).join(', ')}.`,
     );
   },
+  // #156: history on a split supertype and its kind.
+  'sub-history': async () => {
+    let rej = '';
+    const offered = [];
+    for (const name of ['Account', 'Loan Account']) {
+      await openProps(name);
+      offered.push((await field('History').locator('option').allInnerTexts()).join(' / '));
+      rej += await choose('History', 'scd2');
+    }
+    await closeProps();
+    const d = await doc();
+    const cols = (t) => d.physical.find((x) => x.name === t)?.columns.map((c) => c.name) ?? [];
+    await layer('Physical');
+    const shown = await table('loan_account').locator('.stc-row').allInnerTexts().catch(() => []);
+    await layer('Logical');
+    const versioned = (t) => ['valid_from', 'valid_to', 'is_current'].every((c) => cols(t).includes(c));
+    const ok = offered.every((o) => o === 'None / Keep every version (SCD2)') && versioned('account') && versioned('loan_account') && cols('loan_account').includes('loan_account_sk') && shown.some((r) => /loan_account_sk/.test(r)) && !rej;
+    return (ok ? PASS : FAIL)(`History options: ${offered.join(' | ')}; account: ${cols('account').join(', ')}; loan_account: ${cols('loan_account').join(', ')}${rej ? `; rejected ${rej}` : ''}.`);
+  },
   // 17
   'vvl-imp-tooltip': async () => {
     starter = page;
