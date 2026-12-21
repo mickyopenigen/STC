@@ -257,7 +257,7 @@ function logicalGraph(
   for (const o of objects) {
     if (o.supertype !== undefined && shown.has(o.supertype)) {
       const sup = objects.find((x) => x.id === o.supertype)!;
-      edges.push({ id: `${o.id}#supertype`, source: o.supertype, target: o.id, type: 'generalisation', data: { label: `${o.name} is a subtype of ${sup.name}` } });
+      edges.push({ id: `${o.id}#supertype`, source: o.supertype, target: o.id, type: 'generalisation', data: { label: `${o.name} is a kind of ${sup.name}` } });
     }
   }
   // Registry links between objects on this diagram (a local end is written qualified in the registry).

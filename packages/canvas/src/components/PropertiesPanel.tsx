@@ -36,10 +36,10 @@ const objectFields = (supertypes: Options): FieldDef[] => [
   { key: 'realizes', label: 'Realizes (object refs)', kind: 'list' },
   {
     key: 'supertype',
-    label: 'Supertype',
+    label: 'Is a kind of',
     kind: { options: supertypes },
-    unsetLabel: '(none)',
-    help: "This object is a subtype of that one. The supertype's physicalization pattern decides whether they share a table.",
+    unsetLabel: 'Nothing (standalone)',
+    help: "Makes this object a kind of another (a subtype). It shares that object's key and is stored according to that object's 'Store kinds as' setting.",
   },
   {
     key: 'rules',
@@ -232,12 +232,23 @@ function supertypeOptions(doc: ModelDoc, id: string): Options {
   return doc.objects.filter((o) => !reaches(o.id)).map((o) => [o.id, o.name] as const);
 }
 
+/** Plain words for a pattern in the picker; the help tooltip keeps the technical names (#152). */
+const PATTERN_LABELS: Readonly<Record<string, string>> = {
+  'subtype.rollup': 'Store kinds as: one table for all kinds',
+  'subtype.split': 'Store kinds as: a table per kind',
+};
+const KINDS_HELP = "How this object and its kinds become tables: one table for all kinds (subtype.rollup), or a table per kind (subtype.split).";
+const storedAs = (pattern: string) => (pattern === 'subtype.rollup' ? 'one table for all kinds' : 'a table per kind');
+/** History on (D68, #160). */
+const hasHistory = (p: ObjectPhysicalization | undefined): boolean => p?.history === 'scd2';
+
 /** Pattern, a form for its params (#150) and the same params as JSON. Objects need a pattern; a relationship with neither uses the default (D61). */
 function PhysicalizationEditor({
   target,
   value,
   patterns,
   patternRequired,
+  fixedPattern,
   example,
   emit,
   form,
@@ -247,6 +258,8 @@ function PhysicalizationEditor({
   value: ObjectPhysicalization | RelationshipPhysicalization | undefined;
   patterns: readonly string[];
   patternRequired: boolean;
+  /** Hides the picker and edits params under this pattern when none is set (a kind, #152). */
+  fixedPattern?: string;
   example: unknown;
   emit(ops: ModelOpBatch): void;
   /** The params form; `setParams(undefined)` unsets params. */
@@ -254,7 +267,7 @@ function PhysicalizationEditor({
   /** Pattern-specific notes, shown under the pattern. */
   children?: ReactNode;
 }) {
-  const pattern = value?.pattern;
+  const pattern = value?.pattern ?? fixedPattern;
   const set = (p: unknown, params: unknown) => {
     // history (D68) rides along with any pattern or params edit.
     const keep = value && 'history' in value && value.history ? { history: value.history } : {};
@@ -265,7 +278,19 @@ function PhysicalizationEditor({
   return (
     <section className="stc-panel-section" aria-label="Physicalization">
       <h3>Physicalization</h3>
-      <Field def={{ key: 'pattern', label: 'Pattern', kind: opts(patterns), unsetLabel: patternRequired ? '(none)' : 'default (bridge for M:N, FK otherwise)' }} value={pattern} onCommit={(p) => set(p, value?.params)} />
+      {!fixedPattern && (
+        <Field
+          def={{
+            key: 'pattern',
+            label: 'Pattern',
+            kind: { options: patterns.map((p) => [p, PATTERN_LABELS[p] ?? p] as const) },
+            unsetLabel: patternRequired ? '(none)' : 'default (bridge for M:N, FK otherwise)',
+            help: patterns.some((p) => p in PATTERN_LABELS) ? KINDS_HELP : undefined,
+          }}
+          value={pattern}
+          onCommit={(p) => set(p, value?.params)}
+        />
+      )}
       {children}
       {(pattern !== undefined || !patternRequired) && (
         <>
@@ -398,11 +423,11 @@ function AttributePicker({ m, object, value, ignored, onChange }: { m: ParamMeta
  * anyway stays shown with that warning. `via`: the supertype's subtype.* pattern that realizes this object, if any.
  */
 function ObjectParamsForm({ object, via, onChange }: { object: ModelObject; via: string | undefined; onChange(p: Params | undefined): void }) {
-  const pattern = object.physicalization!.pattern;
-  const params = (object.physicalization!.params ?? {}) as Params;
+  const pattern = object.physicalization?.pattern ?? '1:1';
+  const params = (object.physicalization?.params ?? {}) as Params;
   // Mirrors core's PHYS_PARAM_IGNORED checks (one-to-one.ts, subtype.ts); test/params.test.tsx checks them against core.
   const uses = (k: string) =>
-    via === 'subtype.rollup' ? k === 'columns' : k === 'scd2' ? object.physicalization!.history === 'scd2' : k === 'discriminatorColumn' ? pattern === 'subtype.rollup' : k !== 'surrogateKey' || via !== 'subtype.split';
+    via === 'subtype.rollup' ? k === 'columns' : k === 'scd2' ? object.physicalization?.history === 'scd2' : k === 'discriminatorColumn' ? pattern === 'subtype.rollup' : k !== 'surrogateKey' || via !== 'subtype.split';
   const show = (k: string) => uses(k) || params[k] !== undefined;
   const set = (k: string) => (v: unknown) => onChange(orUnset(put(params, k, v)));
   const m = objectParams;
@@ -588,6 +613,8 @@ export function PropertiesPanel({ doc, selection, select, emit }: PropertiesPane
   const [newType, setNewType] = useState<LogicalType>('string');
   const [newPrecision, setNewPrecision] = useState(String(edit.DECIMAL_DEFAULT.precision));
   const [newScale, setNewScale] = useState(String(edit.DECIMAL_DEFAULT.scale));
+  /** What the last "Is a kind of" gesture did to the other object, shown while this object stays selected. */
+  const [notice, setNotice] = useState<{ id: string; text: string } | null>(null);
   const object = selection?.kind === 'object' ? doc.objects.find((o) => o.id === selection.id) : undefined;
   const owner = selection?.kind === 'attribute' ? doc.objects.find((o) => o.attributes.some((a) => a.id === selection.id)) : undefined;
   const attribute = owner?.attributes.find((a) => a.id === selection!.id);
@@ -612,7 +639,23 @@ export function PropertiesPanel({ doc, selection, select, emit }: PropertiesPane
     // Subtype patterns only for a supertype; a subtype its supertype's subtype.* pattern realizes gets only 1:1 (#147, SPEC Subtypes).
     const sup = doc.objects.find((o) => o.id === object.supertype);
     const via = sup?.layers.includes('logical') && sup.physicalization?.pattern.startsWith('subtype.') ? sup.physicalization.pattern : undefined;
-    const patterns = via ? ['1:1'] : doc.objects.some((o) => o.supertype === object.id) ? ['1:1', 'subtype.rollup', 'subtype.split'] : ['1:1'];
+    const patterns = doc.objects.some((o) => o.supertype === object.id) ? ['1:1', 'subtype.rollup', 'subtype.split'] : ['1:1'];
+    /**
+     * One gesture (#152): naming a logical X with no subtype.* pattern also stores X's kinds as a table per kind,
+     * in the same batch. Not while X keeps history: subtype patterns cannot physicalize it until #155.
+     */
+    const setField = (k: string, v: unknown) => {
+      if (k === 'supertype') setNotice(null);
+      const x = k === 'supertype' ? doc.objects.find((o) => o.id === v) : undefined;
+      if (!x?.layers.includes('logical') || x.physicalization?.pattern.startsWith('subtype.')) return emit(edit.setField('object', object.id, k, v));
+      // shortcut: #156 removes this branch once #155 lets kinds keep history.
+      if (hasHistory(x.physicalization)) {
+        setNotice({ id: object.id, text: `${x.name} keeps history (scd2), which kinds can't use yet (#148).` });
+        return emit(edit.setField('object', object.id, k, v));
+      }
+      setNotice({ id: object.id, text: `${x.name} now stores its kinds as a table per kind. Change it in ${x.name}'s settings.` });
+      emit([...edit.setField('object', object.id, k, v), ...edit.setPhysicalization(x.id, { ...x.physicalization, pattern: 'subtype.split' })]);
+    };
     return (
       <aside className="stc-panel" aria-label={`Properties of object ${object.name}`}>
         <h2>{object.name}</h2>
@@ -625,7 +668,12 @@ export function PropertiesPanel({ doc, selection, select, emit }: PropertiesPane
         >
           Delete object
         </button>
-        <Fields defs={objectFields(supertypeOptions(doc, object.id))} values={object} onCommit={(k, v) => emit(edit.setField('object', object.id, k, v))} />
+        <Fields defs={objectFields(supertypeOptions(doc, object.id))} values={object} onCommit={setField} />
+        {notice?.id === object.id && (
+          <p className="stc-muted" role="status">
+            {notice.text}
+          </p>
+        )}
         {/* Read-only: the key is set per attribute (Key: Primary), D67. */}
         <p className="stc-field">
           Key: {object.attributes.filter((a) => a.keyRole === 'primary').map((a) => a.name).join(', ') || '(none: set Key to Primary on an attribute)'}
@@ -706,14 +754,18 @@ export function PropertiesPanel({ doc, selection, select, emit }: PropertiesPane
             <button type="submit">Add relationship</button>
           </form>
         </section>
-        <PhysicalizationEditor target={object.id} value={phys} patterns={patterns} patternRequired
+        <PhysicalizationEditor target={object.id} value={phys} patterns={patterns} patternRequired fixedPattern={via && '1:1'}
           example={OBJECT_PARAMS_EXAMPLE}
           emit={emit}
           form={(setParams) => <ObjectParamsForm key={object.id} object={object} via={via} onChange={setParams} />}
         >
           {via && (
             <p className="stc-muted">
-              Its tables come from {sup!.name}&apos;s {via}, so its pattern can only be 1:1{via === 'subtype.rollup' ? ' and only params.columns apply' : ''}.
+              Stored with{' '}
+              <button type="button" className="stc-link" onClick={() => select({ kind: 'object', id: sup!.id })}>
+                {sup!.name}
+              </button>{' '}
+              ({storedAs(via)}).{via === 'subtype.rollup' ? ' Only its column names can be changed here.' : ''}
             </p>
           )}
           {/* shortcut: 1:1 only until #155 physicalizes history under subtype patterns; #156 owns the full switch. */}

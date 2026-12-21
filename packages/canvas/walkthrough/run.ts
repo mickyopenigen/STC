@@ -1094,16 +1094,22 @@ const steps = {
   },
   'sub-set': async () => {
     await openProps('Loan Account');
-    const o = await field('Supertype').locator('option').allInnerTexts();
-    const rej = await choose('Supertype', { label: 'Account' });
+    const o = await field('Is a kind of').locator('option').allInnerTexts();
+    const rej = await choose('Is a kind of', { label: 'Account' });
     const sup = (await obj('Loan Account')).supertype;
+    const said = await pop().getByRole('status').innerText().catch(() => '(no notice)');
+    const parent = (await obj('Account')).physicalization?.pattern;
     const edge = page.locator('.react-flow__edge[data-id="obj_loan_account#supertype"] path.react-flow__edge-path');
     const marker = (await edge.count()) ? await edge.getAttribute('marker-start') : '(no line)';
     await openProps('Account');
-    const back = await field('Supertype').locator('option').allInnerTexts();
+    const back = await field('Is a kind of').locator('option').allInnerTexts();
     await closeProps();
-    const ok = sup === 'obj_account' && !o.includes('Loan Account') && o[0] === '(none)' && marker === 'url(#stc-generalisation)' && !back.includes('Loan Account') && !rej;
-    return (ok ? PASS : FAIL)(`Loan Account options: ${o.join(', ')}; supertype now ${sup}; line marker-start ${marker}; Account options: ${back.join(', ')}${rej ? `; rejected ${rej}` : ''}.`);
+    const ok =
+      sup === 'obj_account' && parent === 'subtype.split' && /^Account now stores its kinds as a table per kind/.test(said) && !o.includes('Loan Account') && o[0] === 'Nothing (standalone)' &&
+      marker === 'url(#stc-generalisation)' && !back.includes('Loan Account') && !rej;
+    return (ok ? PASS : FAIL)(
+      `Loan Account options: ${o.join(', ')}; supertype now ${sup}; Account pattern ${parent}; notice "${said}"; line marker-start ${marker}; Account options: ${back.join(', ')}${rej ? `; rejected ${rej}` : ''}.`,
+    );
   },
   'sub-edge': async () => {
     const e = page.locator('.react-flow__edge[data-id="obj_loan_account#supertype"]');
@@ -1123,19 +1129,21 @@ const steps = {
     await openProps('Account');
     const pattern = () => pop().getByRole('region', { name: 'Physicalization' }).getByLabel('Pattern', { exact: true });
     const o = await pattern().locator('option').allInnerTexts();
-    const rej = await act(() => pattern().selectOption('subtype.split'));
+    const chosen = await pattern().inputValue();
     await openProps('Loan Account');
-    const sub = await pattern().locator('option').allInnerTexts();
-    const said = await pop().getByText(/Its tables come from Account/).innerText().catch(() => '(no note)');
+    const picker = await pattern().count();
+    const said = await pop().getByText(/Stored with/).innerText().catch(() => '(no note)');
     await closeProps();
     await layer('Physical');
     const heads = (await page.locator('.stc-node-physical > .stc-node-header').allInnerTexts()).map((h) => h.replace(/\s+/g, ' '));
     const split = heads.filter((h) => h.includes('subtype.split'));
     const cols = await table('loan_account').locator('.stc-row').allInnerTexts().catch(() => []);
     await layer('Logical');
-    const ok = o.includes('subtype.split') && o.includes('subtype.rollup') && sub.join() === '(none),1:1' && split.length === 2 && cols.some((c) => /account_number/.test(c)) && !rej;
+    const ok =
+      chosen === 'subtype.split' && o.includes('Store kinds as: a table per kind') && o.includes('Store kinds as: one table for all kinds') && !picker &&
+      said.includes('Stored with Account (a table per kind)') && split.length === 2 && cols.some((c) => /account_number/.test(c));
     return (ok ? PASS : FAIL)(
-      `Account patterns: ${o.join(', ')}; Loan Account patterns: ${sub.join(', ')}, note "${said}"; subtype.split tables: ${split.join(' | ')}; loan_account rows: ${cols.map((c) => c.replace(/\s+/g, ' ')).join(', ')}${rej ? `; rejected ${rej}` : ''}.`,
+      `Account patterns: ${o.join(', ')} (chosen ${chosen}); Loan Account pattern pickers: ${picker}, note "${said}"; subtype.split tables: ${split.join(' | ')}; loan_account rows: ${cols.map((c) => c.replace(/\s+/g, ' ')).join(', ')}.`,
     );
   },
   // 17

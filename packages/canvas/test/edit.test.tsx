@@ -345,34 +345,60 @@ describe('optionality markers', () => {
   });
 });
 
-describe('subtypes (#147)', () => {
+describe('subtypes (#147, plain words #152)', () => {
   /** Product (Account, Loan) with `ops` applied by core, plus Branch so a cycle can be ruled out further down a chain. */
   const product = (...ops: ModelOpBatch) => apply(exampleModel('product'), [{ op: 'addObject', name: 'Branch', layers: ['logical'] }, ...ops]);
   const subtype = (sup: string): ModelOpBatch => [{ op: 'updateObject', id: 'obj_loan', set: { supertype: sup } }];
   const options = (label: string) => [...(field(label) as HTMLSelectElement).options].map((o) => o.text);
   const patterns = () => [...screen.getByRole('region', { name: 'Physicalization' }).querySelector('select')!.options].map((o) => o.text);
 
-  it('the Supertype field sets and unsets supertype with updateObject', () => {
+  const split = edit.setPhysicalization('obj_account', { pattern: 'subtype.split' });
+
+  it('"Is a kind of" sets supertype and, in the same batch, stores the parent\'s kinds as a table per kind', () => {
     const { batch } = setup(product());
     selectObject('Loan');
-    expect(options('Supertype')).toEqual(['(none)', 'Account', 'Branch']); // never itself
-    fireEvent.change(field('Supertype'), { target: { value: 'obj_account' } });
-    expect(batch()).toEqual(subtype('obj_account'));
+    expect(options('Is a kind of')).toEqual(['Nothing (standalone)', 'Account', 'Branch']); // never itself
+    fireEvent.change(field('Is a kind of'), { target: { value: 'obj_account' } });
+    expect(batch()).toEqual([...subtype('obj_account'), ...split]);
+    expect(screen.getByRole('status').textContent).toBe("Account now stores its kinds as a table per kind. Change it in Account's settings.");
+    expect(() => apply(product(), [...subtype('obj_account'), ...split])).not.toThrow(); // core accepts the batch
     cleanup();
     const again = setup(product(...subtype('obj_account')));
     selectObject('Loan');
-    expect(field('Supertype').value).toBe('obj_account');
-    fireEvent.change(field('Supertype'), { target: { value: '' } });
+    expect(field('Is a kind of').value).toBe('obj_account');
+    fireEvent.change(field('Is a kind of'), { target: { value: '' } });
     expect(again.batch()).toEqual([{ op: 'updateObject', id: 'obj_loan', unset: ['supertype'] }]);
+  });
+
+  it("keeps the parent's 1:1 params when defaulting it, and leaves a parent that already stores kinds alone", () => {
+    const params = { partitionBy: ['att_account_number'] };
+    const { batch } = setup(product(...edit.setPhysicalization('obj_account', { pattern: '1:1', params })));
+    selectObject('Loan');
+    fireEvent.change(field('Is a kind of'), { target: { value: 'obj_account' } });
+    expect(batch()).toEqual([...subtype('obj_account'), ...edit.setPhysicalization('obj_account', { pattern: 'subtype.split', params })]);
+    cleanup();
+    const rolled = setup(product(...edit.setPhysicalization('obj_account', { pattern: 'subtype.rollup' }), { op: 'updateObject', id: 'obj_branch', set: { supertype: 'obj_account' } }));
+    selectObject('Loan');
+    fireEvent.change(field('Is a kind of'), { target: { value: 'obj_account' } });
+    expect(rolled.batch()).toEqual(subtype('obj_account'));
+    expect(screen.queryByRole('status')).toBeNull();
+  });
+
+  it('a parent that keeps history keeps its pattern, with a notice (until #155)', () => {
+    const { batch } = setup(product(...edit.setPhysicalization('obj_account', { pattern: '1:1', history: 'scd2' })));
+    selectObject('Loan');
+    fireEvent.change(field('Is a kind of'), { target: { value: 'obj_account' } });
+    expect(batch()).toEqual(subtype('obj_account'));
+    expect(screen.getByRole('status').textContent).toBe("Account keeps history (scd2), which kinds can't use yet (#148).");
   });
 
   it('excludes candidates that would close a cycle, however far down the chain', () => {
     setup(product(...subtype('obj_account'), { op: 'updateObject', id: 'obj_branch', set: { supertype: 'obj_loan' } }));
     selectObject('Account');
-    expect(options('Supertype')).toEqual(['(none)']); // Loan and Branch both descend from Account
+    expect(options('Is a kind of')).toEqual(['Nothing (standalone)']); // Loan and Branch both descend from Account
   });
 
-  it("a rejected set shows core's SUPERTYPE_INVALID message", () => {
+  it('a rejected set shows SUPERTYPE_INVALID in plain words', () => {
     const doc = product(...subtype('obj_account'));
     const r = applyText('model', JSON.stringify(doc), [{ op: 'updateObject', id: 'obj_account', set: { supertype: 'obj_loan' } }]);
     if (r.ok) throw new Error('core accepted a supertype cycle');
@@ -380,50 +406,55 @@ describe('subtypes (#147)', () => {
     render(<Canvas state={state} layer="logical" onLayerChange={() => {}} host={{ post: () => {} }} rejected={r.errors} />);
     const text = screen.getByRole('alert').textContent!;
     expect(text).toContain('SUPERTYPE_INVALID');
-    expect(text).toContain(r.errors.find((e) => e.code === 'SUPERTYPE_INVALID')!.message);
+    expect(text).toContain('Account: "Is a kind of" must name an existing object, and kinds cannot loop back to themselves.');
+    expect(text).not.toContain(r.errors.find((e) => e.code === 'SUPERTYPE_INVALID')!.message);
   });
 
-  it('offers subtype patterns only on a supertype; a subtype its supertype realizes gets only 1:1', () => {
+  it('offers "Store kinds as" only on an object with kinds; a kind shows "Stored with…" and no pattern picker', () => {
     setup(product());
     selectObject('Account');
     expect(patterns()).toEqual(['(none)', '1:1']);
     cleanup();
     setup(product(...subtype('obj_account')));
     selectObject('Account');
-    expect(patterns()).toEqual(['(none)', '1:1', 'subtype.rollup', 'subtype.split']);
+    expect(patterns()).toEqual(['(none)', '1:1', 'Store kinds as: one table for all kinds', 'Store kinds as: a table per kind']);
+    expect(screen.getAllByText(/\(subtype\.rollup\), or a table per kind \(subtype\.split\)/).length).toBeGreaterThan(0); // help keeps the technical names
     selectObject('Loan'); // Account is still 1:1, so Loan keeps its own table
     expect(patterns()).toEqual(['(none)', '1:1']);
     cleanup();
-    setup(product(...subtype('obj_account'), ...edit.setPhysicalization('obj_account', { pattern: 'subtype.split' })));
+    setup(product(...subtype('obj_account'), ...split));
     selectObject('Loan');
-    expect(patterns()).toEqual(['(none)', '1:1']);
-    expect(screen.getByText("Its tables come from Account's subtype.split, so its pattern can only be 1:1.")).toBeTruthy();
+    const phys = screen.getByRole('region', { name: 'Physicalization' });
+    expect([...phys.querySelectorAll('label')].some((l) => l.textContent === 'Pattern')).toBe(false);
+    expect(phys.textContent).toContain('Stored with Account (a table per kind).');
+    fireEvent.click(screen.getByRole('button', { name: 'Account' }));
+    expect(screen.getByRole('complementary', { name: 'Properties of object Account' })).toBeTruthy();
   });
 
   it('rollup shows the discriminatorColumn param, set and cleared within params', () => {
     const doc = product(...subtype('obj_account'), ...edit.setPhysicalization('obj_account', { pattern: 'subtype.rollup', params: { partitionBy: ['att_account_number'] } }));
     const { batch } = setup(doc);
     selectObject('Loan');
-    expect(screen.getByText(/only params\.columns apply/)).toBeTruthy();
+    expect(screen.getByRole('region', { name: 'Physicalization' }).textContent).toContain('Stored with Account (one table for all kinds). Only its column names can be changed here.');
     selectObject('Account');
-    type('Subtype column', 'account_kind');
+    type('Kind column name', 'account_kind');
     expect(batch()).toEqual(
       edit.setPhysicalization('obj_account', { pattern: 'subtype.rollup', params: { partitionBy: ['att_account_number'], discriminatorColumn: 'account_kind' } }),
     );
     cleanup();
     const withCol = setup(apply(doc, edit.setPhysicalization('obj_account', { pattern: 'subtype.rollup', params: { discriminatorColumn: 'account_kind' } })));
     selectObject('Account');
-    type('Subtype column', '');
+    type('Kind column name', '');
     expect(withCol.batch()).toEqual(edit.setPhysicalization('obj_account', { pattern: 'subtype.rollup' }));
   });
 
   it('draws a generalisation edge supertype -> subtype that cannot be selected as a relationship', () => {
     const doc = product(...subtype('obj_account'));
     const gen = buildGraph(doc, 'logical').edges.find((e) => e.type === 'generalisation');
-    expect(gen).toEqual({ id: 'obj_loan#supertype', source: 'obj_account', target: 'obj_loan', type: 'generalisation', data: { label: 'Loan is a subtype of Account' } });
+    expect(gen).toEqual({ id: 'obj_loan#supertype', source: 'obj_account', target: 'obj_loan', type: 'generalisation', data: { label: 'Loan is a kind of Account' } });
     expect(buildGraph(doc, 'physical').edges.some((e) => e.type === 'generalisation')).toBe(false);
     // Not selectable or focusable, so it never becomes a relationship selection (the click handlers also require a rel_ id).
-    expect(edgeInteraction(gen!)).toMatchObject({ selectable: false, focusable: false, deletable: false, ariaLabel: 'Loan is a subtype of Account' });
+    expect(edgeInteraction(gen!)).toMatchObject({ selectable: false, focusable: false, deletable: false, ariaLabel: 'Loan is a kind of Account' });
     expect(edgeInteraction(buildGraph(doc, 'logical').edges.find((e) => e.type === 'crowsfoot')!)).toMatchObject({ selectable: true });
     setup(doc);
     // The hollow triangle marker sits at the supertype (source) end; jsdom does not lay out React Flow edges, so render the edge itself.
@@ -436,5 +467,6 @@ describe('subtypes (#147)', () => {
       </ReactFlowProvider>,
     );
     expect(container.querySelector('path.stc-edge')!.getAttribute('marker-start')).toBe('url(#stc-generalisation)');
+    expect(container.querySelector('title')!.textContent).toBe('Loan is a kind of Account'); // tooltip
   });
 });

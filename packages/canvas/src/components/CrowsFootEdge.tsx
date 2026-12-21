@@ -73,5 +73,10 @@ export const CrowsFootEdge = memo(function CrowsFootEdge(props: EdgeProps<Edge<E
 /** Supertype (source) -> subtype (target): a plain line with a hollow triangle at the supertype. Not a relationship. */
 export const GeneralisationEdge = memo(function GeneralisationEdge(props: EdgeProps<Edge<{ label: string }>>) {
   const [path] = getSmoothStepPath(props);
-  return <BaseEdge id={props.id} path={path} className="stc-edge" markerStart="url(#stc-generalisation)" />;
+  return (
+    <g>
+      <title>{props.data?.label}</title>
+      <BaseEdge id={props.id} path={path} className="stc-edge" markerStart="url(#stc-generalisation)" />
+    </g>
+  );
 });
