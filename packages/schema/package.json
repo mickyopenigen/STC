@@ -9,6 +9,10 @@
     ".": {
       "types": "./dist/validators.d.ts",
       "default": "./dist/validators.js"
+    },
+    "./params": {
+      "types": "./dist/params.d.ts",
+      "default": "./dist/params.js"
     }
   },
   "files": [

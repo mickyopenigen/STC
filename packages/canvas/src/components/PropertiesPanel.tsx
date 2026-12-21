@@ -2,9 +2,10 @@
 // the model from props and emits one op batch per commit; it never changes the model itself.
 import { useId, useMemo, useState, type FormEvent, type ReactNode } from 'react';
 import { fkMappings, type FkMapping } from '@stc/core/query';
-import type { Layer, LogicalType, ModelDoc, ModelOpBatch, ObjectPhysicalization, Relationship, RelationshipPhysicalization } from '@stc/schema';
+import type { Layer, LogicalType, ModelDoc, ModelObject, ModelOpBatch, ObjectPhysicalization, Relationship, RelationshipPhysicalization } from '@stc/schema';
+import { objectParams, relationshipParams, type ParamMeta } from '@stc/schema/params';
 import * as edit from '../edit/ops.js';
-import { holderText, pairLine } from '../view/keys.js';
+import { holderText, pairLine, pairText } from '../view/keys.js';
 import type { Selection } from './context.js';
 
 type Options = readonly (readonly [value: string, label: string])[];
@@ -186,7 +187,10 @@ export function Field({ def, value, onCommit }: { def: FieldDef; value: unknown;
   }
   return (
     <div className="stc-field">
-      <label htmlFor={id}>{def.label}</label>
+      <span>
+        <label htmlFor={id}>{def.label}</label>
+        {def.help && <Tip text={def.help} />}
+      </span>
       {input}
       {def.help && (
         <div id={helpId} className="stc-muted">
@@ -228,7 +232,7 @@ function supertypeOptions(doc: ModelDoc, id: string): Options {
   return doc.objects.filter((o) => !reaches(o.id)).map((o) => [o.id, o.name] as const);
 }
 
-/** Pattern plus params (JSON). Objects need a pattern; a relationship with neither uses the default (D61). */
+/** Pattern, a form for its params (#150) and the same params as JSON. Objects need a pattern; a relationship with neither uses the default (D61). */
 function PhysicalizationEditor({
   target,
   value,
@@ -236,6 +240,7 @@ function PhysicalizationEditor({
   patternRequired,
   example,
   emit,
+  form,
   children,
 }: {
   target: string;
@@ -244,7 +249,9 @@ function PhysicalizationEditor({
   patternRequired: boolean;
   example: unknown;
   emit(ops: ModelOpBatch): void;
-  /** Pattern-specific notes and fields, shown under the pattern. */
+  /** The params form; `setParams(undefined)` unsets params. */
+  form(setParams: (params: Params | undefined) => void): ReactNode;
+  /** Pattern-specific notes, shown under the pattern. */
   children?: ReactNode;
 }) {
   const pattern = value?.pattern;
@@ -261,9 +268,270 @@ function PhysicalizationEditor({
       <Field def={{ key: 'pattern', label: 'Pattern', kind: opts(patterns), unsetLabel: patternRequired ? '(none)' : 'default (bridge for M:N, FK otherwise)' }} value={pattern} onCommit={(p) => set(p, value?.params)} />
       {children}
       {(pattern !== undefined || !patternRequired) && (
-        <Field def={{ key: 'params', label: 'Parameters (JSON)', kind: 'json', example }} value={value?.params} onCommit={(params) => set(pattern, params)} />
+        <>
+          {form((params) => set(pattern, params))}
+          <details className="stc-field">
+            <summary>Advanced (JSON)</summary>
+            <Field
+              def={{ key: 'params', label: 'Parameters (JSON)', kind: 'json', example, help: 'The same parameters as raw JSON, for anything the fields above cannot express. Empty means all defaults.' }}
+              value={value?.params}
+              onCommit={(params) => set(pattern, params)}
+            />
+          </details>
+        </>
       )}
     </section>
+  );
+}
+
+// ── Physicalization params form (#150): one control per param, labelled and explained by the schema metadata ──
+
+type Params = Record<string, unknown>;
+const DEFAULT = 'Default (model setting)';
+
+/** `o` with `key` set to `v`, or without it when `v` is undefined. */
+function put(o: object | undefined, key: string, v: unknown): Params {
+  const next: Params = { ...o };
+  if (v === undefined) delete next[key];
+  else next[key] = v;
+  return next;
+}
+const orUnset = (o: Params): Params | undefined => (Object.keys(o).length ? o : undefined);
+/** A sub-field's control, labelled and explained by its metadata. */
+const sub = (m: ParamMeta, key: string, kind: FieldKind, extra?: Partial<FieldDef>): FieldDef => ({ key, label: m.fields![key]!.title, kind, help: m.fields![key]!.description, ...extra });
+
+/** A "?" whose tooltip repeats the help; screen readers get the help through aria-describedby instead. */
+const Tip = ({ text }: { text: string }) => (
+  <span className="stc-tip" title={text} aria-hidden="true">
+    ?
+  </span>
+);
+
+/** A value the pattern does not use: kept visible (never dropped silently) with core's PHYS_PARAM_IGNORED warning. */
+const Ignored = ({ m }: { m: ParamMeta }) => (
+  <p className="stc-field-warning">
+    {m.title} does not apply here, so it is ignored (warning PHYS_PARAM_IGNORED). Clear it, or change the pattern.
+  </p>
+);
+
+/** A param made of several controls. */
+function Group({ m, ignored, children }: { m: ParamMeta; ignored: boolean; children: ReactNode }) {
+  const id = useId();
+  return (
+    <fieldset className="stc-field" aria-describedby={id}>
+      <legend>
+        {m.title} <Tip text={m.description} />
+      </legend>
+      <div id={id} className="stc-muted">
+        {m.description}
+      </div>
+      {children}
+      {ignored && <Ignored m={m} />}
+    </fieldset>
+  );
+}
+
+/** A list param: one row of controls per item, and a new row that is added once its required controls are filled. */
+function RecordList({ m, cols, rows, ignored, onChange }: { m: ParamMeta; cols: FieldDef[]; rows: Params[] | undefined; ignored: boolean; onChange(rows: Params[] | undefined): void }) {
+  const [draft, setDraft] = useState<Params>({});
+  const list = rows ?? [];
+  const optional = cols.filter((c) => !c.required);
+  // Complete: every required control set, plus one optional one when there are any (a lone `attr` overrides nothing).
+  const complete = (d: Params) => cols.every((c) => !c.required || d[c.key] !== undefined) && (!optional.length || optional.some((c) => d[c.key] !== undefined));
+  const addTo = (k: string, v: unknown) => {
+    const d = put(draft, k, v);
+    if (!complete(d)) return setDraft(d);
+    setDraft({});
+    onChange([...list, d]);
+  };
+  return (
+    <Group m={m} ignored={ignored}>
+      {list.map((row, i) => (
+        <div key={i} className="stc-param-row">
+          {cols.map((c) => (
+            <Field key={c.key} def={{ ...c, label: `${m.title}, row ${i + 1}: ${c.label}`, help: undefined }} value={row[c.key]} onCommit={(v) => onChange(list.map((r, j) => (j === i ? put(r, c.key, v) : r)))} />
+          ))}
+          <button
+            type="button"
+            aria-label={`Remove ${m.title} row ${i + 1}`}
+            onClick={() => {
+              const rest = list.filter((_, j) => j !== i);
+              onChange(rest.length ? rest : undefined);
+            }}
+          >
+            Remove row {i + 1}
+          </button>
+        </div>
+      ))}
+      <div className="stc-param-row">
+        {cols.map((c) => (
+          <Field key={c.key} def={{ ...c, label: `${m.title}, new row: ${c.label}`, required: false, unsetLabel: '(choose)' }} value={draft[c.key]} onCommit={(v) => addTo(c.key, v)} />
+        ))}
+      </div>
+    </Group>
+  );
+}
+
+/** Checkboxes over the object's attributes; ticking appends, so an existing order is kept. */
+function AttributePicker({ m, object, value, ignored, onChange }: { m: ParamMeta; object: ModelObject; value: string[] | undefined; ignored: boolean; onChange(v: string[] | undefined): void }) {
+  return (
+    <Group m={m} ignored={ignored}>
+      {object.attributes.map((a) => (
+        <label key={a.id}>
+          <input
+            type="checkbox"
+            checked={value?.includes(a.id) ?? false}
+            onChange={(e) => {
+              const next = e.target.checked ? [...(value ?? []), a.id] : (value ?? []).filter((x) => x !== a.id);
+              onChange(next.length ? next : undefined);
+            }}
+          />{' '}
+          {a.name}
+        </label>
+      ))}
+    </Group>
+  );
+}
+
+/**
+ * Object params. Only those the pattern uses are offered (the rest would draw PHYS_PARAM_IGNORED); one that is set
+ * anyway stays shown with that warning. `via`: the supertype's subtype.* pattern that realizes this object, if any.
+ */
+function ObjectParamsForm({ object, via, onChange }: { object: ModelObject; via: string | undefined; onChange(p: Params | undefined): void }) {
+  const pattern = object.physicalization!.pattern;
+  const params = (object.physicalization!.params ?? {}) as Params;
+  // Mirrors core's PHYS_PARAM_IGNORED checks (one-to-one.ts, subtype.ts); test/params.test.tsx checks them against core.
+  const uses = (k: string) =>
+    via === 'subtype.rollup' ? k === 'columns' : k === 'scd2' ? object.physicalization!.history === true : k === 'discriminatorColumn' ? pattern === 'subtype.rollup' : k !== 'surrogateKey' || via !== 'subtype.split';
+  const show = (k: string) => uses(k) || params[k] !== undefined;
+  const set = (k: string) => (v: unknown) => onChange(orUnset(put(params, k, v)));
+  const m = objectParams;
+  const sk = params.surrogateKey as { strategy: string; name?: string } | undefined;
+  const attrs: Options = object.attributes.map((a) => [a.id, a.name] as const);
+  return (
+    <>
+      {show('surrogateKey') && (
+        <Group m={m.surrogateKey} ignored={!uses('surrogateKey')}>
+          <Field
+            def={sub(m.surrogateKey, 'strategy', { options: [['identity', 'Generated number (identity)'], ['uuid', 'UUID'], ['none', 'None']] }, { unsetLabel: DEFAULT })}
+            value={sk?.strategy}
+            onCommit={(v) => set('surrogateKey')(v === undefined ? undefined : { ...sk, strategy: v })}
+          />
+          {sk && sk.strategy !== 'none' && <Field def={sub(m.surrogateKey, 'name', 'text')} value={sk.name} onCommit={(v) => set('surrogateKey')(put(sk, 'name', v))} />}
+        </Group>
+      )}
+      {show('scd2') && (
+        <Group m={m.scd2} ignored={!uses('scd2')}>
+          {['validFrom', 'validTo', 'isCurrent'].map((f) => (
+            <Field key={f} def={sub(m.scd2, f, 'text')} value={(params.scd2 as Params | undefined)?.[f]} onCommit={(v) => set('scd2')(orUnset(put(params.scd2 as Params, f, v)))} />
+          ))}
+        </Group>
+      )}
+      {show('discriminatorColumn') && (
+        <>
+          <Field def={{ key: 'discriminatorColumn', label: m.discriminatorColumn.title, kind: 'text', help: m.discriminatorColumn.description }} value={params.discriminatorColumn} onCommit={set('discriminatorColumn')} />
+          {!uses('discriminatorColumn') && <Ignored m={m.discriminatorColumn} />}
+        </>
+      )}
+      {show('columns') && (
+        <RecordList
+          m={m.columns}
+          cols={[sub(m.columns, 'attr', { options: attrs }, { required: true }), sub(m.columns, 'physicalName', 'text'), sub(m.columns, 'physicalType', 'text')]}
+          rows={params.columns as Params[] | undefined}
+          ignored={!uses('columns')}
+          onChange={set('columns')}
+        />
+      )}
+      {show('auditColumns') && (
+        <RecordList
+          m={m.auditColumns}
+          cols={[sub(m.auditColumns, 'name', 'text', { required: true }), sub(m.auditColumns, 'logicalType', opts(edit.LOGICAL_TYPES), { required: true })]}
+          rows={params.auditColumns as Params[] | undefined}
+          ignored={!uses('auditColumns')}
+          onChange={set('auditColumns')}
+        />
+      )}
+      {(['partitionBy', 'clusterBy'] as const).map(
+        (k) => show(k) && <AttributePicker key={k} m={m[k]} object={object} value={params[k] as string[] | undefined} ignored={!uses(k)} onChange={set(k)} />,
+      )}
+      {show('tableProperties') && (
+        <RecordList
+          m={m.tableProperties}
+          cols={[sub(m.tableProperties, 'key', 'text', { required: true }), sub(m.tableProperties, 'value', 'text', { required: true })]}
+          rows={params.tableProperties as Params[] | undefined}
+          ignored={!uses('tableProperties')}
+          onChange={set('tableProperties')}
+        />
+      )}
+    </>
+  );
+}
+
+/** Relationship params; the FK choice previews its columns from `fk` (fkMappings, #145). */
+function RelationshipParamsForm({ rel, fk, onChange }: { rel: Relationship; fk: FkMapping | undefined; onChange(p: Params | undefined): void }) {
+  const params = (rel.physicalization?.params ?? {}) as Params;
+  const bridged = rel.physicalization?.pattern === 'bridge' || rel.cardinality === 'M:N';
+  const uses = (k: string) => (k === 'tableName' || k === 'auditColumns' ? bridged : true);
+  const show = (k: string) => uses(k) || params[k] !== undefined;
+  const set = (k: string) => (v: unknown) => onChange(orUnset(put(params, k, v)));
+  const m = relationshipParams;
+  const pins = (params.fkColumns ?? []) as { end: string; attr?: string; name: string }[];
+  // shortcut: matches pins by plain attr id, not a model-qualified one; such a pin still shows in Advanced (JSON).
+  const pinOf = (end: string, attr: string | undefined) => (q: (typeof pins)[number]) => q.end === end && q.attr === attr;
+  const pinName = (end: string, attr: string | undefined, name: unknown) => {
+    const next = pins.filter((q) => !pinOf(end, attr)(q));
+    const i = pins.findIndex(pinOf(end, attr));
+    if (name !== undefined) next.splice(i < 0 ? next.length : i, 0, { end, ...(attr !== undefined ? { attr } : {}), name: name as string });
+    set('fkColumns')(next.length ? next : undefined);
+  };
+  const lines = fk?.ends.flatMap((e) => e.pairs.map((p) => pairText(fk.table, p.column, e.table, p.references.column))) ?? [];
+  return (
+    <>
+      <Field
+        def={{
+          key: 'fkReferences',
+          label: m.fkReferences.title,
+          kind: { options: [['surrogateKey', 'Surrogate key'], ['businessKey', 'Business key (join with date filters on versioned tables)']] },
+          unsetLabel: DEFAULT,
+          help: m.fkReferences.description,
+        }}
+        value={params.fkReferences}
+        onCommit={set('fkReferences')}
+      />
+      {lines.length > 0 && <p className="stc-muted">Result: {lines.join('; ')}</p>}
+      {fk && (
+        <Group m={m.fkColumns} ignored={false}>
+          {fk.ends.flatMap((e) =>
+            e.pairs.map((p) => {
+              const attr = p.key.kind === 'businessKey' ? p.key.attr : undefined;
+              return (
+                <Field
+                  key={`${e.end}-${p.references.column}`}
+                  def={{ key: 'name', label: `Column referencing ${e.table}.${p.references.column}`, kind: 'text' }}
+                  value={pins.find(pinOf(e.end, attr))?.name}
+                  onCommit={(v) => pinName(e.end, attr, v)}
+                />
+              );
+            }),
+          )}
+        </Group>
+      )}
+      {show('tableName') && (
+        <>
+          <Field def={{ key: 'tableName', label: m.tableName.title, kind: 'text', help: m.tableName.description }} value={params.tableName} onCommit={set('tableName')} />
+          {!uses('tableName') && <Ignored m={m.tableName} />}
+        </>
+      )}
+      {show('auditColumns') && (
+        <RecordList
+          m={m.auditColumns}
+          cols={[sub(m.auditColumns, 'name', 'text', { required: true }), sub(m.auditColumns, 'logicalType', opts(edit.LOGICAL_TYPES), { required: true })]}
+          rows={params.auditColumns as Params[] | undefined}
+          ignored={!uses('auditColumns')}
+          onChange={set('auditColumns')}
+        />
+      )}
+    </>
   );
 }
 
@@ -438,7 +706,11 @@ export function PropertiesPanel({ doc, selection, select, emit }: PropertiesPane
             <button type="submit">Add relationship</button>
           </form>
         </section>
-        <PhysicalizationEditor target={object.id} value={phys} patterns={patterns} patternRequired example={OBJECT_PARAMS_EXAMPLE} emit={emit}>
+        <PhysicalizationEditor target={object.id} value={phys} patterns={patterns} patternRequired
+          example={OBJECT_PARAMS_EXAMPLE}
+          emit={emit}
+          form={(setParams) => <ObjectParamsForm key={object.id} object={object} via={via} onChange={setParams} />}
+        >
           {via && (
             <p className="stc-muted">
               Its tables come from {sup!.name}&apos;s {via}, so its pattern can only be 1:1{via === 'subtype.rollup' ? ' and only params.columns apply' : ''}.
@@ -458,17 +730,6 @@ export function PropertiesPanel({ doc, selection, select, emit }: PropertiesPane
               />{' '}
               Keep history (versions)
             </label>
-          )}
-          {phys?.pattern === 'subtype.rollup' && (
-            <Field
-              def={{ key: 'discriminatorColumn', label: 'Discriminator column', kind: 'text', help: "Names the column that holds each row's subtype; empty uses the default." }}
-              value={phys.params?.discriminatorColumn}
-              onCommit={(v) => {
-                const params = { ...phys.params, discriminatorColumn: v as string | undefined };
-                if (v === undefined) delete params.discriminatorColumn;
-                emit(edit.setPhysicalization(object.id, { pattern: phys.pattern, ...(Object.keys(params).length ? { params } : {}) }));
-              }}
-            />
           )}
         </PhysicalizationEditor>
       </aside>
@@ -520,7 +781,10 @@ export function PropertiesPanel({ doc, selection, select, emit }: PropertiesPane
         </button>
         <Fields defs={relationshipFields(objects)} values={rel} onCommit={(k, v) => emit(edit.setField('relationship', rel.id, k, v))} />
         <KeysSection doc={doc} rel={rel} fk={fk} select={select} emit={emit} />
-        <PhysicalizationEditor target={rel.id} value={rel.physicalization} patterns={['bridge']} patternRequired={false} example={RELATIONSHIP_PARAMS_EXAMPLE} emit={emit} />
+        <PhysicalizationEditor target={rel.id} value={rel.physicalization} patterns={['bridge']} patternRequired={false} example={RELATIONSHIP_PARAMS_EXAMPLE}
+          emit={emit}
+          form={(setParams) => <RelationshipParamsForm key={rel.id} rel={rel} fk={fk} onChange={setParams} />}
+        />
       </aside>
     );
   }

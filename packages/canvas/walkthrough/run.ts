@@ -540,7 +540,7 @@ const steps = {
     return (Array.isArray(v) && v.length === 2 ? PASS : FAIL)(`sourceLineage = ${JSON.stringify(v)} ${rej}`);
   },
   'a-count': async () => {
-    const labels = await pop().locator('.stc-field > label').allInnerTexts();
+    const labels = await pop().locator('.stc-field > span > label').allInnerTexts();
     const groups = await pop().locator('fieldset, details, h3').count();
     return (labels.length === 23 ? PASS : DIFFERS)(`${labels.length} fields, ${groups} group headings: ${labels.join(', ')}.`);
   },
@@ -746,9 +746,12 @@ const steps = {
   },
   'r-phys': async () => {
     const o = await pop().getByRole('region', { name: 'Physicalization' }).getByLabel('Pattern', { exact: true }).locator('option').allInnerTexts();
-    const params = await pop().getByLabel('Parameters (JSON)').isVisible();
+    const region = pop().getByRole('region', { name: 'Physicalization' });
+    const labels = await region.locator('.stc-field > span > label, legend').allInnerTexts();
+    const advanced = await region.locator('summary', { hasText: 'Advanced (JSON)' }).isVisible();
     const tables = (await doc()).physical.map((t) => t.name);
-    return PASS(`Pattern options: ${o.join(', ')}; Parameters (JSON) textarea shown: ${params}. Physical tables now: ${tables.join(', ')}.`);
+    const ok = labels.some((l) => l.startsWith('Foreign key points to')) && advanced;
+    return (ok ? PASS : FAIL)(`Pattern options: ${o.join(', ')}; fields: ${labels.filter(Boolean).map((l) => l.replace(/\s*\?$/, '')).join(', ')}; Advanced (JSON) shown: ${advanced}. Physical tables now: ${tables.join(', ')}.`);
   },
   'r-delete': async () => PASS(`"Delete relationship" button present: ${await pop().getByRole('button', { name: 'Delete relationship' }).isVisible()}; not pressed.`),
   // 10
@@ -766,17 +769,10 @@ const steps = {
     return (v?.pattern === '1:1' && v.history ? PASS : FAIL)(`Options: ${o.join(', ')}; was ${JSON.stringify(was)}, now ${JSON.stringify(v)} ${rej}`);
   },
   'o-phys-params': async () => {
-    const box = pop().getByRole('region', { name: 'Physicalization' }).getByLabel('Parameters (JSON)');
-    const rej = await act(async () => {
-      await box.fill('{"surrogateKey": {"strategy": "none"}}');
-      await box.press('Tab');
-    });
+    const rej = await choose('Key kind', 'none');
     const st = await page.evaluate(() => window.stcLive.log.filter((m) => m.message.type === 'state').at(-1).message.diagnostics.map((d) => `${d.severity} ${d.code}`));
     const params = (await obj('Customer')).physicalization?.params;
-    const rej2 = await act(async () => {
-      await pop().getByRole('region', { name: 'Physicalization' }).getByLabel('Parameters (JSON)').fill('');
-      await pop().getByRole('region', { name: 'Physicalization' }).getByLabel('Parameters (JSON)').press('Tab');
-    });
+    const rej2 = await choose('Key kind', '');
     const after = (await obj('Customer')).physicalization;
     const warned = st.some((s) => s.startsWith('warning'));
     return (warned ? PASS : DIFFERS)(`params set to ${JSON.stringify(params)}; diagnostics then: ${st.join(', ') || '(none)'}; after clearing: ${JSON.stringify(after)}.${rej + rej2 ? ` Rejected ${rej}${rej2}` : ''}`);
@@ -871,6 +867,7 @@ const steps = {
     await layer('Logical');
     await openProps('Customer');
     // A mistake core accepts but cannot physicalize: pin Customer Number to a name scd2 already uses (NAMING_VIOLATION).
+    await pop().getByRole('region', { name: 'Physicalization' }).locator('summary', { hasText: 'Advanced (JSON)' }).click();
     const box = pop().getByRole('region', { name: 'Physicalization' }).getByLabel('Parameters (JSON)');
     const rej = await act(async () => {
       await box.fill('{"columns": [{"attr": "att_customer_number", "physicalName": "valid_from"}]}');
@@ -1211,6 +1208,26 @@ const steps = {
     const [selected, moved] = [await page.locator('.react-flow__node.selected').getAttribute('data-id').catch(() => null), (await viewport()) !== before];
     const ok = text === 'FK → account.account_number' && pk === 'Business key. Not referenced by any table yet' && selected === 'tbl_account' && moved;
     return (ok ? PASS : FAIL)(`FK tag "${text}"; loan_id PK tooltip "${pk}"; after the click, selected ${selected}, view ${moved ? 'moved' : 'did not move'}.`);
+  },
+  // 19 (#150)
+  'fk-form': async () => {
+    await layer('Logical');
+    await openProps('Account');
+    // Key kind appears once Account has a pattern.
+    let rej = (await choose('Pattern', '1:1')) + (await choose('Key kind', 'identity'));
+    await pop().getByRole('button', { name: 'Account loans', exact: true }).click();
+    const result = () => pop().getByText(/^Result: /).innerText();
+    const before = await result();
+    const options = await field('Foreign key points to').locator('option').allInnerTexts();
+    rej += await choose('Foreign key points to', { label: 'Business key (join with date filters on versioned tables)' });
+    const after = await result();
+    const cols = (await doc()).physical.find((t) => t.name === 'loan')?.columns.map((c) => c.name) ?? [];
+    const params = (await doc()).relationships.find((r) => r.id === 'rel_account_loans').physicalization;
+    await closeProps();
+    const ok = before.includes('loan.account_sk') && after === 'Result: loan.account_number → account.account_number' && cols.includes('account_number') && !cols.includes('account_sk') && !rej;
+    return (ok ? PASS : FAIL)(
+      `Options: ${options.join(' / ')}; before "${before}", after "${after}"; physicalization ${JSON.stringify(params)}; loan columns: ${cols.join(', ')}${rej ? `; rejected ${rej}` : ''}.`,
+    );
   },
 };
 

@@ -68,6 +68,12 @@ const tsRoot = {
 // TS cannot express "at least one / exactly one of these keys": drop anyOf/oneOf-of-required for types only.
 const tsSchemas = JSON.parse(JSON.stringify(schemas), (_k, v) => {
   for (const k of ['anyOf', 'oneOf']) if (v?.[k]?.every((b) => Object.keys(b).join() === 'required')) delete v[k];
+  // UI annotations (#150) stay out of the types: plain-language titles ("Surrogate key") would name types, and
+  // annotations beside a $ref would turn the ref into a new alias. Only PascalCase titles name a TS type.
+  if (typeof v?.title === 'string' && !/^[A-Z][A-Za-z0-9]*$/.test(v.title)) {
+    delete v.title;
+    if (v.$ref) delete v.description;
+  }
   return v;
 });
 const types = await compile(tsRoot, 'StcSchemas', {
@@ -102,3 +108,30 @@ const decl = [
   '',
 ].join('\n');
 writeFileSync(new URL('validators.d.ts', dist), decl);
+
+// 4. Physicalization param labels and help (#150): each param's own title/description, and its sub-fields'.
+const defs = schemas.model.$defs;
+const deref = (s) => (s.$ref ? deref(defs[s.$ref.split('/').pop()]) : s);
+const own = (s) => ({ title: s.title, description: s.description });
+const meta = (s) => {
+  const body = deref(deref(s).items ?? s);
+  return { ...own(s), ...(body.properties && { fields: Object.fromEntries(Object.entries(body.properties).map(([k, p]) => [k, own(p)])) }) };
+};
+const table = (props) => Object.fromEntries(Object.entries(props).map(([k, s]) => [k, meta(s)]));
+const params = {
+  objectParams: table(defs.objectPhysicalization.properties.params.properties),
+  relationshipParams: table(defs.relationshipPhysicalizationParams.properties),
+};
+writeFileSync(new URL('params.js', dist), Object.entries(params).map(([k, v]) => `export const ${k} = ${JSON.stringify(v, null, 2)};\n`).join(''));
+writeFileSync(
+  new URL('params.d.ts', dist),
+  [
+    "import type { ObjectPhysicalizationParams, RelationshipPhysicalizationParams } from './types.js';",
+    '',
+    '/** A param or sub-field: its plain-language label and one or two sentences of help, from the model schema. */',
+    'export interface ParamMeta { title: string; description: string; fields?: Readonly<Record<string, ParamMeta>> }',
+    'export declare const objectParams: Readonly<Record<keyof ObjectPhysicalizationParams, ParamMeta>>;',
+    'export declare const relationshipParams: Readonly<Record<keyof RelationshipPhysicalizationParams, ParamMeta>>;',
+    '',
+  ].join('\n'),
+);

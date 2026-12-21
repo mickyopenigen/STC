@@ -206,3 +206,8 @@ body { background: var(--stc-bg); color: var(--stc-fg); font-family: var(--stc-f
 .stc-problems li { margin: 2px 0; }
 .stc-problem-hint { color: var(--stc-muted); }
 .stc-problem-fixes { display: inline-flex; gap: 6px; margin-left: 6px; }
+
+/* Physicalization params form (#150). */
+.stc-field-warning { color: var(--stc-warn); font-size: 12px; margin: 2px 0; }
+.stc-tip { display: inline-block; margin-left: 4px; width: 1.2em; line-height: 1.2em; text-align: center; font-size: 11px; color: var(--stc-muted); border: 1px solid var(--stc-border); border-radius: 50%; cursor: help; }
+.stc-param-row { padding: 2px 0 6px 8px; border-left: 2px solid var(--stc-border); margin: 4px 0; }
