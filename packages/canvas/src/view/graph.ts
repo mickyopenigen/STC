@@ -91,13 +91,11 @@ export interface EdgeData {
   [key: string]: unknown;
 }
 
-export interface ViewEdge {
-  id: string;
-  source: string;
-  target: string;
-  type: 'crowsfoot';
-  data: EdgeData;
-}
+/** A relationship (crow's foot), or a supertype -> subtype generalisation, which is not a relationship (#147). */
+export type ViewEdge = { id: string; source: string; target: string } & (
+  | { type: 'crowsfoot'; data: EdgeData }
+  | { type: 'generalisation'; data: { label: string; [key: string]: unknown } }
+);
 
 export interface ViewGraph {
   nodes: ViewNode[];
@@ -231,6 +229,13 @@ function logicalGraph(
   const edges: ViewEdge[] = doc.relationships
     .filter((r) => shown.has(r.from) && shown.has(r.to))
     .map((r) => ({ id: r.id, source: r.from, target: r.to, type: 'crowsfoot', data: { label: r.name, ...ends(r.cardinality), ...marks(r) } }));
+  // Supertype -> subtype, so auto-layout ranks the supertype first. The id cannot clash with a rel_ id.
+  for (const o of objects) {
+    if (o.supertype !== undefined && shown.has(o.supertype)) {
+      const sup = objects.find((x) => x.id === o.supertype)!;
+      edges.push({ id: `${o.id}#supertype`, source: o.supertype, target: o.id, type: 'generalisation', data: { label: `${o.name} is a subtype of ${sup.name}` } });
+    }
+  }
   // Registry links between objects on this diagram (a local end is written qualified in the registry).
   const local = (ref: string): string => (ref.startsWith(`${doc.model.id}:`) ? ref.slice(doc.model.id.length + 1) : ref);
   for (const l of opts.registry?.links ?? []) {

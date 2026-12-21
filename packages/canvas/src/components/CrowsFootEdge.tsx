@@ -35,6 +35,10 @@ export function CrowsFootMarkers() {
             </marker>
           )),
         )}
+        {/* Generalisation (#147): a hollow triangle pointing at the supertype. */}
+        <marker id="stc-generalisation" viewBox="0 0 30 20" refX="30" refY="10" markerWidth="30" markerHeight="20" markerUnits="userSpaceOnUse" orient="auto-start-reverse">
+          <path d="M0 10H12M12 2L30 10L12 18Z" className="stc-marker stc-marker-hollow" />
+        </marker>
       </defs>
     </svg>
   );
@@ -60,4 +64,10 @@ export const CrowsFootEdge = memo(function CrowsFootEdge(props: EdgeProps<Edge<E
       </EdgeLabelRenderer>
     </>
   );
+});
+
+/** Supertype (source) -> subtype (target): a plain line with a hollow triangle at the supertype. Not a relationship. */
+export const GeneralisationEdge = memo(function GeneralisationEdge(props: EdgeProps<Edge<{ label: string }>>) {
+  const [path] = getSmoothStepPath(props);
+  return <BaseEdge id={props.id} path={path} className="stc-edge" markerStart="url(#stc-generalisation)" />;
 });

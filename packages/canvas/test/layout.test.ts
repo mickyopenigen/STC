@@ -56,6 +56,17 @@ describe('autoLayout', () => {
     for (const e of g.edges) expect(at.get(e.source)!.x).toBeLessThan(at.get(e.target)!.x);
   });
 
+  it('ranks a supertype before its subtypes (generalisation edges, #147)', async () => {
+    // No relationships, and the supertype sorts after its subtypes by id: only the generalisation edges order them.
+    const doc = synthetic();
+    doc.relationships = [];
+    for (const o of doc.objects) if (o.id === 'obj_a_child' || o.id === 'obj_b_child') o.supertype = 'obj_f_leaf';
+    const g = buildGraph(doc, 'logical');
+    expect(g.edges.map((e) => `${e.type} ${e.source}>${e.target}`)).toEqual(['generalisation obj_f_leaf>obj_a_child', 'generalisation obj_f_leaf>obj_b_child']);
+    const at = await autoLayout(g);
+    for (const sub of ['obj_a_child', 'obj_b_child']) expect(at.get('obj_f_leaf')!.x + NODE_W).toBeLessThan(at.get(sub)!.x);
+  });
+
   it('lays a 1:1 pair side by side with a straight edge (equal header handle y)', async () => {
     const doc = withDiagram('customer');
     doc.relationships = [{ ...doc.relationships[0]!, cardinality: '1:1' }];

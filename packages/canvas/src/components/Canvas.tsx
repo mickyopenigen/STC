@@ -4,14 +4,14 @@ import type { Diagnostic } from '@stc/core';
 import type { DiagramNode, ModelDoc, ModelOp } from '@stc/schema';
 import { addAttribute, addDiagram, addObject, connect, newAttributeName, newObjectName, removeAttribute, removeObject, renameDiagram } from '../edit/ops.js';
 import type { HostPort, StateMessage } from '../protocol.js';
-import { buildGraph, connectEnd, GRID, neighbourhood, pickDiagram, VIEW_LAYERS, type ViewLayer } from '../view/graph.js';
+import { buildGraph, connectEnd, GRID, neighbourhood, pickDiagram, VIEW_LAYERS, type ViewEdge, type ViewLayer } from '../view/graph.js';
 import { problemCounts, problemTarget, type ProblemCounts, type ProblemTarget } from '../view/problems.js';
 import { autoLayoutNodes, movedNodes, shownNodes } from '../view/layout.js';
 import { CanvasEnvContext, SelectContext, type CanvasEnv, type Selection } from './context.js';
 import { FIELD_LABELS, PropertiesPanel } from './PropertiesPanel.js';
 import { PropertiesPopover } from './Popover.js';
 import { ProblemsDrawer } from './Problems.js';
-import { CrowsFootEdge, CrowsFootMarkers } from './CrowsFootEdge.js';
+import { CrowsFootEdge, CrowsFootMarkers, GeneralisationEdge } from './CrowsFootEdge.js';
 import { GhostNode } from './GhostNode.js';
 import { Landscape } from './Landscape.js';
 import { ObjectNode } from './ObjectNode.js';
@@ -19,7 +19,16 @@ import { TableNode } from './TableNode.js';
 import { VvlManager } from './VvlManager.js';
 
 const nodeTypes = { object: ObjectNode, ghost: GhostNode, table: TableNode };
-const edgeTypes = { crowsfoot: CrowsFootEdge };
+const edgeTypes = { crowsfoot: CrowsFootEdge, generalisation: GeneralisationEdge };
+
+/** No edge is deleted or reconnected in place. A generalisation is not a relationship: nothing to select or focus (#147); its label names it for screen readers. */
+export const edgeInteraction = (e: ViewEdge): Partial<Edge> => ({
+  deletable: false,
+  reconnectable: false,
+  selectable: e.type === 'crowsfoot',
+  focusable: e.type === 'crowsfoot',
+  ...(e.type === 'generalisation' ? { ariaLabel: e.data.label } : {}),
+});
 
 const LAYER_LABEL: Record<ViewLayer, string> = { conceptual: 'Conceptual', logical: 'Logical', physical: 'Physical' };
 
@@ -336,9 +345,7 @@ export function Canvas({ state, layer, onLayerChange, host, rejected, landscapeR
         ...e,
         ...(counts.has(e.id) ? { data: { ...e.data, problems: counts.get(e.id) } } : {}),
         className: focusClass(focus?.edges, e.id),
-        deletable: false,
-        reconnectable: false,
-        selectable: true,
+        ...edgeInteraction(e),
         selected: selection?.kind === 'relationship' && selection.id === e.id,
       })),
     [graph, selection, focus, counts],
