@@ -133,7 +133,7 @@
       ],
       "name": "Customer",
       "physicalization": {
-        "history": true,
+        "history": "scd2",
         "params": {
           "clusterBy": [
             "att_customer_number"

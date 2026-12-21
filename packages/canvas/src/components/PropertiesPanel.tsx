@@ -257,7 +257,7 @@ function PhysicalizationEditor({
   const pattern = value?.pattern;
   const set = (p: unknown, params: unknown) => {
     // history (D68) rides along with any pattern or params edit.
-    const keep = value && 'history' in value && value.history ? { history: true } : {};
+    const keep = value && 'history' in value && value.history ? { history: value.history } : {};
     const next = { ...keep, ...(p !== undefined ? { pattern: p } : {}), ...(params !== undefined ? { params } : {}) };
     const empty = patternRequired ? p === undefined : !Object.keys(next).length;
     emit(edit.setPhysicalization(target, empty ? null : (next as ObjectPhysicalization)));
@@ -402,7 +402,7 @@ function ObjectParamsForm({ object, via, onChange }: { object: ModelObject; via:
   const params = (object.physicalization!.params ?? {}) as Params;
   // Mirrors core's PHYS_PARAM_IGNORED checks (one-to-one.ts, subtype.ts); test/params.test.tsx checks them against core.
   const uses = (k: string) =>
-    via === 'subtype.rollup' ? k === 'columns' : k === 'scd2' ? object.physicalization!.history === true : k === 'discriminatorColumn' ? pattern === 'subtype.rollup' : k !== 'surrogateKey' || via !== 'subtype.split';
+    via === 'subtype.rollup' ? k === 'columns' : k === 'scd2' ? object.physicalization!.history === 'scd2' : k === 'discriminatorColumn' ? pattern === 'subtype.rollup' : k !== 'surrogateKey' || via !== 'subtype.split';
   const show = (k: string) => uses(k) || params[k] !== undefined;
   const set = (k: string) => (v: unknown) => onChange(orUnset(put(params, k, v)));
   const m = objectParams;
@@ -718,18 +718,15 @@ export function PropertiesPanel({ doc, selection, select, emit }: PropertiesPane
           )}
           {/* shortcut: 1:1 only until #155 physicalizes history under subtype patterns; #156 owns the full switch. */}
           {phys?.pattern === '1:1' && !via && (
-            <label className="stc-field">
-              <input
-                type="checkbox"
-                checked={!!phys.history}
-                onChange={(e) => {
-                  const next = { ...phys, history: true };
-                  if (!e.target.checked) delete (next as { history?: boolean }).history;
-                  emit(edit.setPhysicalization(object.id, next));
-                }}
-              />{' '}
-              Keep history (versions)
-            </label>
+            <Field
+              def={{ key: 'history', label: 'History', kind: { options: [['scd2', 'Keep every version (SCD2)']] }, unsetLabel: 'None' }}
+              value={phys.history}
+              onCommit={(h) => {
+                const next = { ...phys, history: h as ObjectPhysicalization['history'] };
+                if (h === undefined) delete next.history;
+                emit(edit.setPhysicalization(object.id, next));
+              }}
+            />
           )}
         </PhysicalizationEditor>
       </aside>

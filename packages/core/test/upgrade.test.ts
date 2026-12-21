@@ -49,7 +49,7 @@ describe('businessKey upgrade (D67)', () => {
   });
 });
 
-// #153 / D68: pattern scd2 from files before formatVersion 1.9 is upgraded to pattern 1:1 + history on load.
+// #153, #160 / D68: pattern scd2 from files before formatVersion 1.9, and early 1.9 boolean history, load as history scd2.
 describe('history upgrade (D68)', () => {
   const root = new URL('../../../', import.meta.url);
   // Every model file in examples/ and the package fixtures; files that are not models (or meant to fail) drop out at load.
@@ -72,6 +72,9 @@ describe('history upgrade (D68)', () => {
       formatVersion: '1.8',
       objects: d.objects.map((o) => (o.physicalization?.history ? { ...o, physicalization: { ...o.physicalization, history: undefined, pattern: 'scd2' } } : o)),
     });
+  /** The early 1.9 form (#153): history as a boolean, with `false` on every object without history. */
+  const bool19 = (d: ModelDoc): string =>
+    JSON.stringify({ ...d, objects: d.objects.map((o) => (o.physicalization ? { ...o, physicalization: { ...o.physicalization, history: !!o.physicalization.history } } : o)) });
   const withHistory = models.filter((m) => m.doc.objects.some((o) => o.physicalization?.history));
 
   it('covers the examples and the fixtures that keep history', () => {
@@ -79,8 +82,8 @@ describe('history upgrade (D68)', () => {
     expect(withHistory.length).toBeGreaterThan(5);
   });
 
-  it.each(withHistory.map((m) => [m.f, m] as const))('%s: the pre-1.9 form loads at 1.9 to the same document and a byte-identical physical layer', (_, m) => {
-    const r = load(pre19(m.doc), modelKind);
+  it.each(withHistory.flatMap((m) => [[m.f, 'pre-1.9', pre19(m.doc), m] as const, [m.f, 'boolean', bool19(m.doc), m] as const]))('%s: the %s form loads at 1.9 to the same document and a byte-identical physical layer', (_, __, text, m) => {
+    const r = load(text, modelKind);
     if (!r.ok) throw new Error(JSON.stringify(r.errors));
     const up = r.doc as ModelDoc;
     expect(up.formatVersion).toBe('1.9');
@@ -91,6 +94,12 @@ describe('history upgrade (D68)', () => {
   it.each(withHistory.filter((m) => m.doc.physical.length).map((m) => [m.f, m] as const))('%s: its stored physical layer is as current after the upgrade as before', (_, m) => {
     const drift = (text: string) => validateText('model', text, { gate: 'validate' }).filter((d) => d.code.startsWith('PHYSICAL_'));
     expect(drift(pre19(m.doc))).toEqual(drift(m.text));
+    expect(drift(bool19(m.doc))).toEqual(drift(m.text));
+  });
+
+  it('drops history: false', () => {
+    const m = withHistory.find((x) => bool19(x.doc).includes('"history":false'))!;
+    expect(canonical(bool19(m.doc))).toBe(serialize(m.doc, modelKind));
   });
 
   it('leaves a file with no scd2 pattern, and its formatVersion, alone', () => {

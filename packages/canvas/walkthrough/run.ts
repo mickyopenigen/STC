@@ -763,10 +763,10 @@ const steps = {
     const was = (await obj('Customer')).physicalization;
     const rej = await act(async () => {
       if (was?.pattern !== '1:1') await p.selectOption('1:1');
-      await region.getByRole('checkbox', { name: 'Keep history (versions)' }).setChecked(true);
+      await region.getByLabel('History', { exact: true }).selectOption('scd2');
     });
     const v = (await obj('Customer')).physicalization;
-    return (v?.pattern === '1:1' && v.history ? PASS : FAIL)(`Options: ${o.join(', ')}; was ${JSON.stringify(was)}, now ${JSON.stringify(v)} ${rej}`);
+    return (v?.pattern === '1:1' && v.history === 'scd2' ? PASS : FAIL)(`Options: ${o.join(', ')}; was ${JSON.stringify(was)}, now ${JSON.stringify(v)} ${rej}`);
   },
   'o-phys-params': async () => {
     const rej = await choose('Key kind', 'none');

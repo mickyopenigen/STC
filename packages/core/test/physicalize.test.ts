@@ -319,7 +319,7 @@ describe('subtype patterns', () => {
   it('history: refused on a subtype.* supertype and a split subtype, ignored on a rolled-up subtype', () => {
     const withHistory = (text: string, id: string): ModelDoc => {
       const d = doc(text);
-      return { ...d, objects: d.objects.map((o) => (o.id === id ? { ...o, physicalization: { pattern: o.physicalization?.pattern ?? '1:1', history: true } } : o)) };
+      return { ...d, objects: d.objects.map((o) => (o.id === id ? { ...o, physicalization: { pattern: o.physicalization?.pattern ?? '1:1', history: 'scd2' as const } } : o)) };
     };
     const found = (m: ModelDoc) => physicalize(m).diagnostics.map((x) => [x.code, x.path, x.fixes?.[0]?.ops]);
     const off = (id: string, pattern: string) => [{ op: 'setPhysicalization', target: id, physicalization: { pattern } }];
