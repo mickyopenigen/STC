@@ -57,6 +57,19 @@ async function drag(el: HTMLElement, dx: number, dy: number) {
   await act(() => new Promise((resolve) => setTimeout(resolve, 0)));
 }
 
+/** Where a node is drawn, from React Flow's transform. */
+function at(el: HTMLElement) {
+  // jsdom shortens translate(Xpx, 0px) to translate(Xpx).
+  const m = /translate\((-?[\d.]+)px(?:, ?(-?[\d.]+)px)?\)/.exec(el.style.transform)!;
+  return { x: Number(m[1]), y: Number(m[2] ?? 0) };
+}
+
+// A click on a node: mousedown and mouseup with no move, as Mike's report (#140).
+async function click(el: HTMLElement) {
+  await drag(el, 0, 0);
+  fireEvent.click(el);
+}
+
 const picker = () => screen.getByLabelText('Diagram') as HTMLSelectElement;
 
 describe('a model without a diagram', () => {
@@ -93,6 +106,43 @@ describe('a model without a diagram', () => {
     const moved = op!.op === 'addDiagram' ? op.nodes!.find((n) => n.ref === 'obj_customer')! : { x: 0, y: 0 };
     expect(moved.x > from.x && moved.y > from.y && moved.x % 20 === 0 && moved.y % 20 === 0).toBe(true);
     expect(picker().value).toBe('dgm_overview');
+  });
+});
+
+describe('unsaved and saved moves stay put (#140)', () => {
+  it('without a diagram: a move survives a click and a sub-grid drag of another node, and is what gets saved', async () => {
+    const { posted, node, create } = setup(exampleModel('customer'));
+    const before = at(node('obj_address'));
+    await drag(node('obj_address'), 300, 0);
+    const moved = at(node('obj_address'));
+    expect(moved.x).toBeGreaterThan(before.x);
+    await click(node('obj_customer'));
+    expect(at(node('obj_address'))).toEqual(moved);
+    await drag(node('obj_customer'), 9, -9);
+    expect(at(node('obj_address'))).toEqual(moved);
+    await create();
+    expect(posted[0]![0]).toMatchObject({ op: 'addDiagram', nodes: expect.arrayContaining([{ ref: 'obj_address', ...moved }]) });
+    expect(at(node('obj_address'))).toEqual(moved);
+  });
+
+  it('with a diagram: a saved move survives a click on another node', async () => {
+    const { node } = setup({ ...structuredClone(exampleModel('customer')), diagrams: [{ id: 'dgm_main', name: 'Main', nodes: [] }] });
+    await drag(node('obj_address'), 300, 0);
+    await act(async () => {});
+    const moved = at(node('obj_address'));
+    await click(node('obj_customer'));
+    await drag(node('obj_customer'), 9, -9);
+    expect(at(node('obj_address'))).toEqual(moved);
+  });
+
+  it('Auto-layout without a diagram shows its positions straight away; Cancel puts the nodes back', async () => {
+    const customer = exampleModel('customer');
+    const { node } = setup(customer);
+    const before = buildGraph(customer, 'logical').nodes.map((n) => ({ ref: n.id, ...n.position }));
+    fireEvent.click(screen.getByText('Auto-layout'));
+    for (const n of autoLayoutNodes([], buildGraph(customer, 'logical'))) expect(at(node(n.ref))).toEqual({ x: n.x, y: n.y });
+    fireEvent.click(screen.getByText('Cancel'));
+    for (const n of before) expect(at(node(n.ref))).toEqual({ x: n.x, y: n.y });
   });
 });
 

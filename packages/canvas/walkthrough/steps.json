@@ -42,6 +42,11 @@
         "e": "Because the model has no diagram yet, a bar appears: “Positions are saved in a diagram, and this model has none yet…” with New diagram name (pre-filled “Main”), Create diagram and Cancel."
       },
       {
+        "id": "move-kept",
+        "t": "Before creating the diagram, click Loan, then nudge it by a few pixels.",
+        "e": "Customer stays where you dropped it and the bar stays open: unsaved positions are shown until you create the diagram or press Cancel."
+      },
+      {
         "id": "create-diagram",
         "t": "Press Create diagram.",
         "e": "A Diagram dropdown appears in the toolbar, showing “Main”."
