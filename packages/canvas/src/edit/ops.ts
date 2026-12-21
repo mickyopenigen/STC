@@ -3,7 +3,7 @@
 // model to name targets; core validates and applies. There are deliberately no builders for physical
 // elements (D23): nothing here takes a tbl_/col_ id or writes the `physical` section.
 import { uniqueId } from '@stc/core/query';
-import type { Attribute, DiagramNode, Layer, LogicalType, ModelDoc, ModelObject, ModelOp, ModelOpBatch, ObjectPhysicalization, RelationshipPhysicalization } from '@stc/schema';
+import type { Attribute, DiagramNode, Layer, LogicalType, ModelDoc, ModelObject, ModelOp, ModelOpBatch, ObjectPhysicalization, Relationship, RelationshipPhysicalization } from '@stc/schema';
 
 export type ElementKind = 'object' | 'attribute' | 'relationship';
 
@@ -107,6 +107,17 @@ export function connect(doc: ModelDoc, child: ConnectEnd, parent: ConnectEnd): M
 export function removeRelationship(doc: ModelDoc, id: string): ModelOpBatch {
   const fks = doc.objects.flatMap((o) => o.attributes.filter((a) => a.fkOf?.relationship === id));
   return [...fks.flatMap((a) => setField('attribute', a.id, 'fkOf', undefined)), { op: 'removeRelationship', id }];
+}
+
+/** Attributes declaring the relationship's FK (fkOf); while any does, core refuses a swap (FK_ATTRIBUTE_INVALID: wrong side). */
+export const fkDeclarers = (doc: ModelDoc, relId: string): Attribute[] => doc.objects.flatMap((o) => o.attributes.filter((a) => a.fkOf?.relationship === relId));
+
+/** Swaps from and to, so the other object holds the FK; each optionality flag moves with its end (D58). */
+export function swapDirection(r: Relationship): ModelOpBatch {
+  const set = { from: r.to, to: r.from, ...(r.toOptional !== undefined ? { fromOptional: r.toOptional } : {}), ...(r.fromOptional !== undefined ? { toOptional: r.fromOptional } : {}) };
+  const unset = [...(r.toOptional === undefined && r.fromOptional !== undefined ? ['fromOptional' as const] : []), ...(r.fromOptional === undefined && r.toOptional !== undefined ? ['toOptional' as const] : [])];
+  const [first, ...rest] = unset;
+  return [{ op: 'updateRelationship', id: r.id, set, ...(first ? { unset: [first, ...rest] } : {}) }];
 }
 
 /** A new diagram seeded with `nodes`; core assigns the `dgm_` id from the name. */

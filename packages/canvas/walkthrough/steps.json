@@ -721,5 +721,31 @@
         "e": "reference.model.json opens beside the canvas at the Country list."
       }
     ]
+  },
+  {
+    "step": "18",
+    "title": "How a relationship becomes foreign keys",
+    "items": [
+      {
+        "id": "fk-keys",
+        "t": "Open the product example (live.html?model=product). On Logical, open Account's popover and press the relationship Account loans.",
+        "e": "A Keys section says “Loan holds the foreign key.” and lists “loan.account_number → account.account_number (Account's business key)”, with Change Account's key or surrogate key and Swap direction."
+      },
+      {
+        "id": "fk-edge",
+        "t": "Hover the Account loans line.",
+        "e": "Tooltip: “Loan holds the foreign key: Loan → Account via account_number”."
+      },
+      {
+        "id": "fk-hint",
+        "t": "Start dragging from Loan's right handle and hold the mouse button.",
+        "e": "A hint at the bottom says to drop on the parent (the one side), and that starting from an attribute row uses it as the FK column. Escape cancels."
+      },
+      {
+        "id": "fk-tags",
+        "t": "Switch to Physical. Read the tags on loan's rows, hover loan_id's PK tag, then click the FK tag.",
+        "e": "loan.account_number has “FK → account.account_number”; loan_id's PK tooltip says “Business key. Not referenced by any table yet”. The click selects the account table and centres it."
+      }
+    ]
   }
 ]

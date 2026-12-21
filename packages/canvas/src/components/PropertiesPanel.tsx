@@ -1,8 +1,10 @@
 // Properties and physicalization side panel for the selected object, attribute or relationship. It reads
 // the model from props and emits one op batch per commit; it never changes the model itself.
-import { useId, useState, type FormEvent, type ReactNode } from 'react';
-import type { Layer, LogicalType, ModelDoc, ModelOpBatch, ObjectPhysicalization, RelationshipPhysicalization } from '@stc/schema';
+import { useId, useMemo, useState, type FormEvent, type ReactNode } from 'react';
+import { fkMappings, type FkMapping } from '@stc/core/query';
+import type { Layer, LogicalType, ModelDoc, ModelOpBatch, ObjectPhysicalization, Relationship, RelationshipPhysicalization } from '@stc/schema';
 import * as edit from '../edit/ops.js';
+import { holderText, pairLine } from '../view/keys.js';
 import type { Selection } from './context.js';
 
 type Options = readonly (readonly [value: string, label: string])[];
@@ -81,8 +83,8 @@ const attributeFields = (vvls: Options): FieldDef[] => [
 const relationshipFields = (objects: Options): FieldDef[] => [
   { key: 'name', label: 'Name', kind: 'text', required: true },
   { key: 'description', label: 'Description', kind: 'longtext' },
-  { key: 'from', label: 'From', kind: { options: objects }, required: true },
-  { key: 'to', label: 'To', kind: { options: objects }, required: true },
+  { key: 'from', label: 'From', kind: { options: objects }, required: true, help: 'The parent (the one side): its key is what the foreign key points at.' },
+  { key: 'to', label: 'To', kind: { options: objects }, required: true, help: 'The child: it holds the foreign key column(s).' },
   { key: 'cardinality', label: 'Cardinality', kind: opts(['1:1', '1:N', 'M:N']), required: true },
   { key: 'fromOptional', label: 'From optional (a from need not have a to)', kind: 'bool', unsetLabel: '(unspecified)' },
   { key: 'toOptional', label: 'To optional (a to need not have a from)', kind: 'bool', unsetLabel: '(unspecified)' },
@@ -263,6 +265,47 @@ function PhysicalizationEditor({
   );
 }
 
+/** How the relationship becomes FK columns (#145): who holds the FK, each column pair, and a direction swap. */
+function KeysSection({ doc, rel, fk, select, emit }: { doc: ModelDoc; rel: Relationship; fk: FkMapping | undefined; select(s: Selection): void; emit(ops: ModelOpBatch): void }) {
+  const noteId = useId();
+  const declarers = edit.fkDeclarers(doc, rel.id);
+  const parent = doc.objects.find((o) => o.id === rel.from);
+  return (
+    <section className="stc-panel-section" aria-label="Keys">
+      <h3>Keys</h3>
+      <p>{holderText(doc, rel, fk)}</p>
+      {fk && (
+        <ul className="stc-panel-list stc-keys">
+          {fk.ends.flatMap((e) =>
+            e.pairs.map((p) => (
+              <li key={`${e.end}-${p.column}`}>
+                <span>
+                  <code>{pairLine(doc, fk, e, p)}</code>
+                  <span className="stc-muted">{p.nullable ? ', can be empty' : ', always set'}</span>
+                </span>
+              </li>
+            )),
+          )}
+        </ul>
+      )}
+      {parent && (
+        <button type="button" className="stc-link" onClick={() => select({ kind: 'object', id: parent.id })}>
+          Change {parent.name}&apos;s key or surrogate key
+        </button>
+      )}{' '}
+      <button type="button" disabled={declarers.length > 0} aria-describedby={declarers.length ? noteId : undefined} onClick={() => emit(edit.swapDirection(rel))}>
+        Swap direction
+      </button>
+      {declarers.length > 0 && (
+        <p id={noteId} className="stc-muted">
+          Swap direction is off while {declarers.map((a) => a.name).join(', ')} {declarers.length === 1 ? 'is' : 'are'} declared as this relationship&apos;s FK column. Clear
+          that first.
+        </p>
+      )}
+    </section>
+  );
+}
+
 export interface PropertiesPanelProps {
   doc: ModelDoc;
   selection: Selection;
@@ -279,6 +322,8 @@ export function PropertiesPanel({ doc, selection, select, emit }: PropertiesPane
   const owner = selection?.kind === 'attribute' ? doc.objects.find((o) => o.attributes.some((a) => a.id === selection.id)) : undefined;
   const attribute = owner?.attributes.find((a) => a.id === selection!.id);
   const rel = selection?.kind === 'relationship' ? doc.relationships.find((r) => r.id === selection.id) : undefined;
+  // A physicalize run: only per model or relationship change, not per render (drags re-render the popover).
+  const fk = useMemo(() => (rel ? fkMappings(doc).get(rel.id) : undefined), [doc, rel]);
 
   if (object) {
     const addAttribute = (e: FormEvent) => {
@@ -457,6 +502,7 @@ export function PropertiesPanel({ doc, selection, select, emit }: PropertiesPane
           Delete relationship
         </button>
         <Fields defs={relationshipFields(objects)} values={rel} onCommit={(k, v) => emit(edit.setField('relationship', rel.id, k, v))} />
+        <KeysSection doc={doc} rel={rel} fk={fk} select={select} emit={emit} />
         <PhysicalizationEditor target={rel.id} value={rel.physicalization} patterns={['bridge']} patternRequired={false} example={RELATIONSHIP_PARAMS_EXAMPLE} emit={emit} />
       </aside>
     );

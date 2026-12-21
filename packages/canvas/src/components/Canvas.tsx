@@ -7,7 +7,7 @@ import type { HostPort, StateMessage } from '../protocol.js';
 import { buildGraph, connectEnd, GRID, neighbourhood, pickDiagram, VIEW_LAYERS, type ViewEdge, type ViewLayer } from '../view/graph.js';
 import { problemCounts, problemTarget, type ProblemCounts, type ProblemTarget } from '../view/problems.js';
 import { autoLayoutNodes, movedNodes, shownNodes } from '../view/layout.js';
-import { CanvasEnvContext, SelectContext, ShowVvlContext, type CanvasEnv, type Selection } from './context.js';
+import { CanvasEnvContext, RevealContext, SelectContext, ShowVvlContext, type CanvasEnv, type Selection } from './context.js';
 import { FIELD_LABELS, PropertiesPanel } from './PropertiesPanel.js';
 import { PropertiesPopover } from './Popover.js';
 import { ProblemsDrawer } from './Problems.js';
@@ -27,8 +27,20 @@ export const edgeInteraction = (e: ViewEdge): Partial<Edge> => ({
   reconnectable: false,
   selectable: e.type === 'crowsfoot',
   focusable: e.type === 'crowsfoot',
-  ...(e.type === 'generalisation' ? { ariaLabel: e.data.label } : {}),
+  ...(e.type === 'generalisation' ? { ariaLabel: e.data.label } : e.data.title ? { ariaLabel: `${e.data.label}. ${e.data.title}` } : {}),
 });
+
+export const CONNECT_HINT = 'Drop on the parent (the one side): the object you start from holds the foreign key. Start from an attribute row to use it as the FK column.';
+
+/** While a connect drag is in progress, says which end becomes what (#145). */
+export function ConnectHint() {
+  const inProgress = useConnection((c) => c.inProgress);
+  return inProgress ? (
+    <Panel position="bottom-center" className="stc-connect-hint" role="status">
+      {CONNECT_HINT}
+    </Panel>
+  ) : null;
+}
 
 const LAYER_LABEL: Record<ViewLayer, string> = { conceptual: 'Conceptual', logical: 'Logical', physical: 'Physical' };
 
@@ -228,6 +240,14 @@ export function Canvas({ state, layer, onLayerChange, host, rejected, landscapeR
   const [notice, setNotice] = useState('');
   const [flow, setFlow] = useState<ReactFlowInstance | null>(null);
   const searchRef = useRef<HTMLInputElement>(null);
+  // From an FK tag: select the referenced table (focus mode) and centre it.
+  const revealNode = useCallback(
+    (id: string) => {
+      select({ kind: 'object', id });
+      void flow?.fitView({ nodes: [{ id }], maxZoom: 1, duration: 200 });
+    },
+    [flow],
+  );
   // Set by Escape during a connect drag, so the drop that ends it posts nothing.
   const connectCancelled = useRef(false);
   const cancelConnect = useCallback(() => void (connectCancelled.current = true), []);
@@ -599,6 +619,7 @@ export function Canvas({ state, layer, onLayerChange, host, rejected, landscapeR
           <CanvasEnvContext.Provider value={env}>
             <SelectContext.Provider value={choose}>
             <ShowVvlContext.Provider value={showVvl}>
+            <RevealContext.Provider value={revealNode}>
             <CrowsFootMarkers />
             {nodes.length === 0 && <div className="stc-empty">No {LAYER_LABEL[layer].toLowerCase()} elements in this model.</div>}
             <div className="stc-flow" aria-describedby="stc-shortcuts">
@@ -645,6 +666,7 @@ export function Canvas({ state, layer, onLayerChange, host, rejected, landscapeR
                 <Background gap={GRID} />
                 <Controls showInteractive={false} />
                 <CancelConnectOnEscape onCancel={cancelConnect} />
+                <ConnectHint />
                 {/* On the canvas, not the toolbar, so the toolbar does not shift as the selection comes and goes. */}
                 {selected && (
                   <Panel position="top-right" className="stc-depth">
@@ -661,6 +683,7 @@ export function Canvas({ state, layer, onLayerChange, host, rejected, landscapeR
                 )}
               </ReactFlow>
             </div>
+            </RevealContext.Provider>
             </ShowVvlContext.Provider>
             </SelectContext.Provider>
           </CanvasEnvContext.Provider>

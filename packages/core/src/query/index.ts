@@ -2,6 +2,8 @@
 // only through this entry plus types). Nothing here mutates a document or pulls in the schema validators.
 import type { ModelDoc, PhysicalColumn, PhysicalObject, RegistryDoc, RelationshipPhysicalizationParams } from '@stc/schema';
 import { parseRef, qualifyRef } from '../ids/refs.js';
+import { physicalize } from '../physicalize/engine.js';
+import { pinMatches } from '../physicalize/patterns/bridge.js';
 import type { RegistryView } from '../registry/view.js';
 import { toPointer } from '../validate/codes.js';
 
@@ -165,4 +167,95 @@ function fkParams(doc: ModelDoc, ref: string, columnName: string, reg: RegistryD
     const pi = pins?.findIndex((p) => p.name === columnName) ?? -1;
     return pi < 0 ? loc : { ...loc, path: `${loc.path}/params/fkColumns/${pi}` };
   });
+}
+
+// ── FK mapping of a relationship ───────────────────────────────────────────
+
+/** One FK column and the key column it references. */
+export interface FkPair {
+  /** The FK column, on the table that holds the FK. */
+  column: string;
+  type: string;
+  nullable: boolean;
+  /** The referenced column, on `FkEnd.table`. */
+  references: { column: string; type: string };
+  /** What is referenced: one of the end object's primary-key attributes (its business key, D67), or its surrogate key. */
+  key: { kind: 'businessKey'; attr: string } | { kind: 'surrogateKey' };
+  /** Where the FK column's name comes from: the referenced column, a pin in the relationship's physicalization, or an attribute declaring fkOf (D43). */
+  name: { kind: 'derived' } | { kind: 'pinned' } | { kind: 'fkOf'; attr: string };
+}
+
+/** The FK to one end of a relationship. */
+export interface FkEnd {
+  end: 'from' | 'to';
+  /** The referenced object, and the name of its table. */
+  object: string;
+  table: string;
+  pairs: FkPair[];
+}
+
+export interface FkMapping {
+  /** Name of the table that holds the FK columns: the `to` object's table, or the bridge table. */
+  table: string;
+  /** True for a bridge table (M:N by default), which holds an FK to each end. */
+  bridge: boolean;
+  /** The FK to the `from` end; a bridge also has one to the `to` end. */
+  ends: FkEnd[];
+}
+
+/**
+ * The FK each local relationship produces, keyed by relationship id, from a fresh physicalize run: right even when
+ * the stored physical section is stale, and no rule is repeated here. A relationship that yields no FK (an end
+ * without a key, or a conceptual-only end) has no entry; the engine's diagnostics say why.
+ */
+export function fkMappings(doc: ModelDoc): ReadonlyMap<string, FkMapping> {
+  const tables = physicalize(doc).physical;
+  const byId = new Map(tables.map((t) => [t.id, t]));
+  const out = new Map<string, FkMapping>();
+  for (const r of doc.relationships) {
+    const holders = tables.filter((t) => t.foreignKeys?.some((f) => f.realizes === r.id));
+    // A bridge realizes the relationship itself; otherwise the `to` table is the only holder.
+    const t = holders.find((x) => x.realizes.includes(r.id)) ?? holders[0];
+    if (!t) continue;
+    const declared = doc.objects.find((o) => o.id === r.to)?.attributes.filter((a) => a.fkOf?.relationship === r.id) ?? [];
+    const pins = r.physicalization?.params?.fkColumns ?? [];
+    const ends = (t.foreignKeys ?? [])
+      .filter((f) => f.realizes === r.id)
+      .flatMap((f, i): FkEnd[] => {
+        const end = i === 0 ? 'from' : 'to';
+        const ref = byId.get(f.references.table);
+        if (!ref) return [];
+        const pairs = f.columns.map((id, k): FkPair => {
+          const col = t.columns.find((c) => c.id === id)!;
+          const refCol = ref.columns.find((c) => c.id === f.references.columns[k])!;
+          const attr = keyAttr(byId, ref, refCol);
+          // Matched as the engine does: fkOf.attr names the key, or is omitted for a single-column key.
+          const fkOf = end === 'from' ? declared.find((a) => (a.fkOf!.attr !== undefined ? a.fkOf!.attr === attr : f.columns.length === 1)) : undefined;
+          const pinned = pins.some((p) => pinMatches(p, { end, modelId: doc.model.id }, attr));
+          return {
+            column: col.name,
+            type: col.physicalType,
+            nullable: col.nullable,
+            references: { column: refCol.name, type: refCol.physicalType },
+            key: attr !== undefined ? { kind: 'businessKey', attr } : { kind: 'surrogateKey' },
+            name: fkOf ? { kind: 'fkOf', attr: fkOf.id } : pinned ? { kind: 'pinned' } : { kind: 'derived' },
+          };
+        });
+        return [{ end, object: end === 'from' ? r.from : r.to, table: ref.name, pairs }];
+      });
+    out.set(r.id, { table: t.name, bridge: t.realizes.includes(r.id), ends });
+  }
+  return out;
+}
+
+/** The key attribute a referenced column carries. A subtype.split table is keyed by its FK to the supertype, so follow that. */
+function keyAttr(byId: ReadonlyMap<string, PhysicalObject>, t: PhysicalObject, c: PhysicalColumn): string | undefined {
+  for (let hops = 0; hops < byId.size && !c.realizes && c.role === 'foreignKey'; hops++) {
+    const f = t.foreignKeys?.find((x) => x.columns.includes(c.id));
+    const next = f && byId.get(f.references.table);
+    const col = next?.columns.find((x) => x.id === f!.references.columns[f!.columns.indexOf(c.id)]);
+    if (!next || !col) break;
+    [t, c] = [next, col];
+  }
+  return c.realizes;
 }

@@ -1165,6 +1165,49 @@ const steps = {
     const m = (await since(n)).find((x) => x.message.type === 'goToSource');
     return VSCODE(`Opening reference.model.json is VS Code's. The canvas posted ${m ? JSON.stringify(m.message) : 'nothing'}.`);
   },
+  // 18 (#145)
+  'fk-keys': async () => {
+    page = await browser.newPage({ viewport: { width: 1280, height: 800 }, colorScheme: 'light' });
+    page.setDefaultTimeout(4000);
+    await page.goto(`${base}live.html?model=product`);
+    await page.locator('.stc-toolbar').waitFor();
+    await layer('Logical');
+    await openProps('Account');
+    await pop().getByRole('button', { name: 'Account loans', exact: true }).click();
+    const t = (await pop().getByRole('region', { name: 'Keys' }).innerText()).replace(/\s+/g, ' ');
+    const buttons = await pop().getByRole('region', { name: 'Keys' }).getByRole('button').allInnerTexts();
+    await closeProps();
+    const ok = t.includes('Loan holds the foreign key.') && t.includes("loan.account_number → account.account_number (Account's business key)") && buttons.includes('Swap direction');
+    return (ok ? PASS : FAIL)(`Keys: "${t}"; buttons: ${buttons.join(', ')}.`);
+  },
+  'fk-edge': async () => {
+    const edge = page.locator('.react-flow__edge[data-id="rel_account_loans"]');
+    const title = await edge.locator('title').textContent().catch(() => null);
+    return (title === 'Loan holds the foreign key: Loan → Account via account_number' ? PASS : FAIL)(`Edge tooltip: "${title}".`);
+  },
+  'fk-hint': async () => {
+    let shown = '';
+    const from = await centre(rightHandle(node('Loan')));
+    await drag(from, { x: from.x + 120, y: from.y + 140 }, async () => {
+      shown = (await page.locator('.stc-connect-hint').innerText().catch(() => '')).trim();
+      await page.keyboard.press('Escape');
+    });
+    const after = await page.locator('.stc-connect-hint').count();
+    const ok = shown.startsWith('Drop on the parent (the one side)') && after === 0;
+    return (ok ? PASS : FAIL)(`During the drag: "${shown}"; hints left after it: ${after}.`);
+  },
+  'fk-tags': async () => {
+    await layer('Physical');
+    const tag = table('loan').locator('button.stc-key-tag-fk');
+    const [text, pk] = [await tag.innerText(), await table('loan').locator('.stc-key-tag-pk').first().getAttribute('title')];
+    const viewport = () => page.locator('.react-flow__viewport').getAttribute('style');
+    const before = await viewport();
+    await tag.click();
+    await settle(500);
+    const [selected, moved] = [await page.locator('.react-flow__node.selected').getAttribute('data-id').catch(() => null), (await viewport()) !== before];
+    const ok = text === 'FK → account.account_number' && pk === 'Business key. Not referenced by any table yet' && selected === 'tbl_account' && moved;
+    return (ok ? PASS : FAIL)(`FK tag "${text}"; loan_id PK tooltip "${pk}"; after the click, selected ${selected}, view ${moved ? 'moved' : 'did not move'}.`);
+  },
 };
 
 // ── run ───────────────────────────────────────────────────────────────────

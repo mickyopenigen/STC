@@ -1,7 +1,9 @@
 // Pure projection of a model onto what the canvas draws for one layer. No React, no DOM, no model logic
 // beyond reading: the canvas never derives or changes model state.
 import type { Attribute, Cardinality, ModelDoc, ModelObject, PhysicalObject, RegistryDoc, Relationship, Vvl } from '@stc/schema';
+import { fkMappings } from '@stc/core/query';
 import type { GhostObject, ImportedVvl } from '../protocol.js';
+import { edgeTitle, pairText, pkText } from './keys.js';
 
 export type ViewLayer = 'conceptual' | 'logical' | 'physical';
 export const VIEW_LAYERS: readonly ViewLayer[] = ['conceptual', 'logical', 'physical'];
@@ -40,6 +42,10 @@ export interface ColRow {
   nullable: boolean;
   /** The local attribute the column realizes, for connect gestures. */
   attr?: string;
+  /** PK tag tooltip: what the key is and what references it. */
+  pkTitle?: string;
+  /** FK tag: the referenced table's id, `account.account_sk`, and a tooltip naming the relationship and every column pair. */
+  fkTo?: { table: string; text: string; title: string };
 }
 
 export interface ObjectNodeData {
@@ -92,6 +98,8 @@ export interface EdgeData {
   toEnd: End;
   fromMark?: Mark;
   toMark?: Mark;
+  /** Tooltip: which end holds the FK, via which columns (logical layer). */
+  title?: string;
   [key: string]: unknown;
 }
 
@@ -235,9 +243,16 @@ function logicalGraph(
   }
 
   const shown = new Set(nodes.map((n) => n.id));
+  const fks = layer === 'logical' ? fkMappings(doc) : undefined;
   const edges: ViewEdge[] = doc.relationships
     .filter((r) => shown.has(r.from) && shown.has(r.to))
-    .map((r) => ({ id: r.id, source: r.from, target: r.to, type: 'crowsfoot', data: { label: r.name, ...ends(r.cardinality), ...marks(r) } }));
+    .map((r) => ({
+      id: r.id,
+      source: r.from,
+      target: r.to,
+      type: 'crowsfoot',
+      data: { label: r.name, ...ends(r.cardinality), ...marks(r), ...(fks ? { title: edgeTitle(doc, r, fks.get(r.id)) } : {}) },
+    }));
   // Supertype -> subtype, so auto-layout ranks the supertype first. The id cannot clash with a rel_ id.
   for (const o of objects) {
     if (o.supertype !== undefined && shown.has(o.supertype)) {
@@ -262,18 +277,59 @@ function physicalGraph(doc: ModelDoc, positions: Map<string, { x: number; y: num
   const anchor = (t: PhysicalObject): { x: number; y: number } | undefined => positions.get(t.id) ?? positions.get(t.realizes[0]);
   const place = placer(doc.physical.flatMap((t) => (anchor(t) ? [{ y: anchor(t)!.y, h: height(t) }] : [])));
 
+  // An FK realizes a local relationship or a registry link (`<modelId>:<lnk_ id>`); edges and FK tags show its name.
+  const realized = (ref: string): { cardinality: Cardinality; name: string } | undefined => {
+    const r = doc.relationships.find((x) => x.id === ref);
+    const l = registry?.links.find((x) => x.id === ref.slice(ref.indexOf(':') + 1));
+    return r ? r : l && { cardinality: l.cardinality, name: l.relationship };
+  };
+  // Key tags (#145) read the stored layer: what each FK column references, and which FK columns reference each column.
+  const byId = new Map(doc.physical.map((t) => [t.id, t]));
+  const colName = (t: PhysicalObject | undefined, id: string): string => t?.columns.find((c) => c.id === id)?.name ?? id;
+  const referencedBy = new Map<string, string[]>();
+  for (const t of doc.physical) {
+    for (const f of t.foreignKeys ?? []) {
+      f.references.columns.forEach((rc, i) => referencedBy.set(rc, [...(referencedBy.get(rc) ?? []), `${t.name}.${colName(t, f.columns[i]!)}`]));
+    }
+  }
+
   const nodes: ViewNode[] = doc.physical.map((t) => {
     const pk = new Set(t.primaryKey ?? []);
-    const fk = new Set((t.foreignKeys ?? []).flatMap((f) => f.columns));
-    const columns = t.columns.map((c) => ({
-      id: c.id,
-      name: c.name,
-      type: c.physicalType,
-      pk: pk.has(c.id),
-      fk: fk.has(c.id),
-      nullable: c.nullable,
-      ...(c.realizes?.startsWith('att_') ? { attr: c.realizes } : {}),
-    }));
+    const fkTo = new Map<string, NonNullable<ColRow['fkTo']>>();
+    for (const f of t.foreignKeys ?? []) {
+      const ref = byId.get(f.references.table);
+      const refName = ref?.name ?? f.references.table;
+      const target = (i: number): string => `${refName}.${colName(ref, f.references.columns[i]!)}`;
+      // A subtype.split subtype's FK realizes the subtype object: its key is its supertype's.
+      const why = f.realizes.startsWith('obj_') ? "Its supertype's key" : `Relationship ${realized(f.realizes)?.name ?? f.realizes}`;
+      const title = `${why}: ${f.columns.map((c, i) => pairText(t.name, colName(t, c), refName, colName(ref, f.references.columns[i]!))).join('; ')}`;
+      f.columns.forEach((c, i) => fkTo.has(c) || fkTo.set(c, { table: f.references.table, text: target(i), title }));
+    }
+    const owner = doc.objects.find((o) => o.id === t.realizes[0]);
+    const strategy = (owner?.physicalization?.params?.surrogateKey ?? doc.settings.surrogateKey)?.strategy ?? 'identity';
+    const keyKind = (c: PhysicalObject['columns'][number]): string =>
+      c.role === 'surrogateKey'
+        ? `Surrogate key (${strategy})${t.generatedBy.pattern === 'scd2' ? ', one per version (scd2)' : ''}`
+        : c.role === 'validFrom'
+          ? 'Valid-from: part of the key, one row per version (scd2)'
+          : c.role === 'foreignKey'
+            ? 'Part of the key, from a foreign key'
+            : c.realizes
+              ? 'Business key'
+              : 'Primary key';
+    const columns = t.columns.map(
+      (c): ColRow => ({
+        id: c.id,
+        name: c.name,
+        type: c.physicalType,
+        pk: pk.has(c.id),
+        fk: fkTo.has(c.id),
+        nullable: c.nullable,
+        ...(c.realizes?.startsWith('att_') ? { attr: c.realizes } : {}),
+        ...(pk.has(c.id) ? { pkTitle: pkText(keyKind(c), referencedBy.get(c.id) ?? []) } : {}),
+        ...(fkTo.has(c.id) ? { fkTo: fkTo.get(c.id)! } : {}),
+      }),
+    );
     const object = t.realizes.find((r) => r.startsWith('obj_'));
     return {
       id: t.id,
@@ -284,12 +340,6 @@ function physicalGraph(doc: ModelDoc, positions: Map<string, { x: number; y: num
   });
 
   const shown = new Set(nodes.map((n) => n.id));
-  // An FK realizes a local relationship or a registry link (`<modelId>:<lnk_ id>`); edges show its name.
-  const realized = (ref: string): { cardinality: Cardinality; name: string } | undefined => {
-    const r = doc.relationships.find((x) => x.id === ref);
-    const l = registry?.links.find((x) => x.id === ref.slice(ref.indexOf(':') + 1));
-    return r ? r : l && { cardinality: l.cardinality, name: l.relationship };
-  };
   const edges: ViewEdge[] = doc.physical.flatMap((t) =>
     (t.foreignKeys ?? [])
       .filter((f) => shown.has(f.references.table))
