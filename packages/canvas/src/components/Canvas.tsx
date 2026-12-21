@@ -284,6 +284,11 @@ export function Canvas({ state, layer, onLayerChange, host, rejected, landscapeR
   const editable = doc !== null && layer !== 'physical';
   // Diagram and layout actions work on every layer.
   const layoutable = doc !== null;
+  // Bumped when the model, diagram, layer or unsaved seed changes (and per press): an auto-layout that lands after that is dropped.
+  const layoutRun = useRef(0);
+  useEffect(() => {
+    layoutRun.current++;
+  }, [state?.version, diagram?.id, layer, seed]);
   // The diagram's nodes (or, without one, the unsaved seed), less table nodes whose table re-physicalization removed: the next layout save drops them (D65).
   const kept = useMemo(
     () => (diagram?.nodes ?? seed ?? []).filter((n) => !n.ref.startsWith('tbl_') || doc?.physical.some((t) => t.id === n.ref)),
@@ -458,7 +463,11 @@ export function Canvas({ state, layer, onLayerChange, host, rejected, landscapeR
             type="button"
             disabled={!layoutable || mode !== 'diagram'}
             title={diagram ? 'Arrange this diagram automatically' : 'Arrange automatically and save the layout in a new diagram'}
-            onClick={() => graph && place(autoLayoutNodes(kept, graph))}
+            onClick={() => {
+              if (!graph) return;
+              const run = ++layoutRun.current;
+              void autoLayoutNodes(kept, graph, sizes.current).then((nodes) => run === layoutRun.current && place(nodes));
+            }}
           >
             Auto-layout
           </button>

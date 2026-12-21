@@ -1,0 +1,22 @@
+{
+  "logical": {
+    "obj_account": {
+      "x": 20,
+      "y": 20
+    },
+    "obj_loan": {
+      "x": 400,
+      "y": 20
+    }
+  },
+  "physical": {
+    "tbl_account": {
+      "x": 20,
+      "y": 20
+    },
+    "tbl_loan": {
+      "x": 400,
+      "y": 20
+    }
+  }
+}

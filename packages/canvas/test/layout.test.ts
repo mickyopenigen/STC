@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { ModelDoc } from '@stc/schema';
-import { buildGraph, GRID, type GhostNodeData } from '../src/view/graph.js';
+import { buildGraph, GRID, NODE_W, nodeHeight, rowCount, type GhostNodeData, type ViewGraph } from '../src/view/graph.js';
+import { expectGolden } from '../../../tools/golden.js';
 import { landscapeGraph } from '../src/view/landscape.js';
 import { autoLayout, autoLayoutOps, moveOps } from '../src/view/layout.js';
 import { exampleModel, exampleModels, exampleRegistry } from './examples.js';
@@ -11,18 +12,83 @@ function withDiagram(id: string, nodes: { ref: string; x: number; y: number }[] 
   return doc;
 }
 
+// A chain of 1:N parents and children with no 1:1 pairs, stored with children before parents by id, plus a loner.
+function synthetic(extra: string[] = []): ModelDoc {
+  const doc = withDiagram('customer');
+  const names = ['a_child', 'b_child', 'c_mid', 'd_root', 'e_mid', 'f_leaf', 'g_alone', ...extra];
+  doc.objects = names.map((n, i) => ({
+    id: `obj_${n}`,
+    name: n,
+    layers: ['logical'],
+    attributes: Array.from({ length: 1 + (i % 4) }, (_, k) => ({ id: `att_${n}_${k}`, name: `${n} ${k}`, logicalType: 'string' })),
+  })) as unknown as ModelDoc['objects'];
+  const rel = (from: string, to: string) => ({ id: `rel_${from}_${to}`, name: `${from} ${to}`, from: `obj_${from}`, to: `obj_${to}`, cardinality: '1:N' });
+  doc.relationships = [rel('d_root', 'c_mid'), rel('d_root', 'e_mid'), rel('c_mid', 'a_child'), rel('e_mid', 'b_child'), rel('e_mid', 'f_leaf')] as ModelDoc['relationships'];
+  return doc;
+}
+
+const boxes = (g: ViewGraph, at: Map<string, { x: number; y: number }>) =>
+  g.nodes.map((n) => ({ id: n.id, ...at.get(n.id)!, w: NODE_W, h: nodeHeight(rowCount(n)) }));
+
 describe('autoLayout', () => {
-  it.each(exampleModels)('%s: grid-snapped, deterministic, one position per shown node', (_, doc) => {
-    const g = buildGraph(doc, 'logical');
-    const a = autoLayout(g);
-    expect([...a.keys()]).toEqual(g.nodes.map((n) => n.id));
-    for (const p of a.values()) expect([p.x % GRID, p.y % GRID]).toEqual([0, 0]);
-    expect(autoLayout(buildGraph(structuredClone(doc), 'logical'))).toEqual(a);
+  it.each(exampleModels)('%s: grid-snapped, deterministic, one position per shown node, on both layers', async (file, doc) => {
+    const out: Record<string, Record<string, { x: number; y: number }>> = {};
+    for (const layer of ['logical', 'physical'] as const) {
+      const g = buildGraph(doc, layer);
+      const a = await autoLayout(g);
+      expect([...a.keys()]).toEqual(g.nodes.map((n) => n.id));
+      for (const p of a.values()) expect([p.x % GRID, p.y % GRID]).toEqual([0, 0]);
+      expect(await autoLayout(buildGraph(structuredClone(doc), layer))).toEqual(a);
+      out[layer] = Object.fromEntries(a);
+    }
+    expectGolden(import.meta.url, `${file.split('/')[0]}.layout.json`, `${JSON.stringify(out, null, 2)}\n`);
   });
 
-  it('emits one setLayout sorted by ref that keeps nodes hidden on this layer', () => {
+  it('puts parents left of children, whatever the stored direction (logical from, physical referenced table)', async () => {
+    const product = exampleModel('product');
+    const logical = await autoLayout(buildGraph(product, 'logical'));
+    expect(logical.get('obj_account')!.x + NODE_W).toBeLessThan(logical.get('obj_loan')!.x);
+    // tbl_loan holds the FK to tbl_account: the referenced table is the parent.
+    const physical = await autoLayout(buildGraph(product, 'physical'));
+    expect(physical.get('tbl_account')!.x + NODE_W).toBeLessThan(physical.get('tbl_loan')!.x);
+    const g = buildGraph(synthetic(), 'logical');
+    const at = await autoLayout(g);
+    for (const e of g.edges) expect(at.get(e.source)!.x).toBeLessThan(at.get(e.target)!.x);
+  });
+
+  it('lays a 1:1 pair side by side with a straight edge (equal header handle y)', async () => {
+    const doc = withDiagram('customer');
+    doc.relationships = [{ ...doc.relationships[0]!, cardinality: '1:1' }];
+    const at = await autoLayout(buildGraph(doc, 'logical'));
+    expect(at.get('obj_customer')!.y).toBe(at.get('obj_address')!.y);
+    expect(at.get('obj_customer')!.x).toBeLessThan(at.get('obj_address')!.x);
+  });
+
+  it('leaves no two boxes overlapping', async () => {
+    const g = buildGraph(synthetic(), 'logical');
+    const b = boxes(g, await autoLayout(g));
+    for (const p of b) for (const q of b) if (p.id < q.id) expect(p.x < q.x + q.w && q.x < p.x + p.w && p.y < q.y + q.h && q.y < p.y + p.h, `${p.id} / ${q.id}`).toBe(false);
+  });
+
+  it('moves laid-out nodes at most four grid steps when one object is added and auto-layout runs again', async () => {
+    const before = synthetic();
+    const first = await autoLayout(buildGraph(before, 'logical'));
+    const after = synthetic(['h_new']);
+    after.relationships.push({ id: 'rel_new', name: 'new', from: 'obj_e_mid', to: 'obj_h_new', cardinality: '1:N' } as ModelDoc['relationships'][number]);
+    // The new object has no diagram position yet: buildGraph places it below the rest, as the canvas would.
+    after.diagrams[0]!.nodes = [...first].map(([ref, p]) => ({ ref, ...p }));
+    const second = await autoLayout(buildGraph(after, 'logical'));
+    const moved = [...first].map(([id, p]) => Math.max(Math.abs(second.get(id)!.x - p.x), Math.abs(second.get(id)!.y - p.y)) / GRID);
+    // A parent recentring over its new child is the most that moves.
+    expect(Math.max(...moved)).toBeLessThanOrEqual(4);
+    // Run again with nothing added: nothing moves.
+    after.diagrams[0]!.nodes = [...second].map(([ref, p]) => ({ ref, ...p }));
+    expect(await autoLayout(buildGraph(after, 'logical'))).toEqual(second);
+  });
+
+  it('emits one setLayout sorted by ref that keeps nodes hidden on this layer', async () => {
     const doc = withDiagram('customer', [{ ref: 'obj_zz_hidden', x: 600, y: 600 }]);
-    const ops = autoLayoutOps('dgm_main', doc.diagrams[0]!.nodes, buildGraph(doc, 'logical'));
+    const ops = await autoLayoutOps('dgm_main', doc.diagrams[0]!.nodes, buildGraph(doc, 'logical'));
     expect(ops).toHaveLength(1);
     const op = ops[0]!;
     expect(op.op === 'setLayout' && op.nodes.map((n) => n.ref)).toEqual(['obj_address', 'obj_customer', 'obj_zz_hidden']);
