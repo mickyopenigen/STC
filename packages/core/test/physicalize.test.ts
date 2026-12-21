@@ -315,20 +315,66 @@ describe('subtype patterns', () => {
     expect(physicalize(own).diagnostics.map((x) => [x.code, x.path])).toEqual([['PHYS_PARAM_INVALID', '/objects/4/physicalization/pattern']]);
   });
 
-  // D68: history under subtype patterns is the follow-up engine work (#155); until then it fails clearly, with a fix.
-  it('history: refused on a subtype.* supertype and a split subtype, ignored on a rolled-up subtype', () => {
-    const withHistory = (text: string, id: string): ModelDoc => {
-      const d = doc(text);
-      return { ...d, objects: d.objects.map((o) => (o.id === id ? { ...o, physicalization: { pattern: o.physicalization?.pattern ?? '1:1', history: 'scd2' as const } } : o)) };
-    };
-    const found = (m: ModelDoc) => physicalize(m).diagnostics.map((x) => [x.code, x.path, x.fixes?.[0]?.ops]);
-    const off = (id: string, pattern: string) => [{ op: 'setPhysicalization', target: id, physicalization: { pattern } }];
-    expect(found(withHistory(rollupText, 'obj_party'))).toEqual([['PHYS_PARAM_INVALID', '/objects/3/physicalization/history', off('obj_party', 'subtype.rollup')]]);
-    expect(found(withHistory(splitText, 'obj_party'))).toEqual([['PHYS_PARAM_INVALID', '/objects/3/physicalization/history', off('obj_party', 'subtype.split')]]);
-    expect(found(withHistory(splitText, 'obj_person'))).toEqual([['PHYS_PARAM_INVALID', '/objects/4/physicalization/history', off('obj_person', '1:1')]]);
-    const rolled = withHistory(rollupText, 'obj_person');
-    expect(found(rolled)).toEqual([['PHYS_PARAM_IGNORED', '/objects/4/physicalization/history', off('obj_person', '1:1')]]);
-    expect(physicalize(rolled).physical).toEqual(physicalize(doc(rollupText)).physical);
+  // D68 (#155): history combines with subtype.rollup and subtype.split.
+  const partyHistory = (text: string): string => text.replace('"formatVersion": "1.2"', '"formatVersion": "1.9"').replace(/("pattern": "subtype\.(rollup|split)")/, '"history": "scd2",\n        $1');
+  const personHistory = (text: string): string => text.replace('"name": "Person",', '"name": "Person",\n      "physicalization": { "history": "scd2", "pattern": "1:1" },');
+  const businessKey = (text: string): string => text.replace('"settings": {', '"settings": {\n    "fkReferences": "businessKey",');
+  const splitBoth = personHistory(partyHistory(splitText));
+
+  it.each([
+    ['subtype.rollup.history', partyHistory(rollupText), []],
+    ['subtype.split.history-supertype', partyHistory(splitText), []],
+    ['subtype.split.history', splitBoth, []],
+    ['subtype.split.history-business-key', businessKey(splitBoth), ['SCD2_FK_BUSINESS_KEY']],
+  ])('%s matches its golden, validates and re-physicalizing is a no-op', (name, text, found) => {
+    const out = run(text);
+    expectGolden(import.meta.url, `physical.${name}.party.json`, out);
+    expect(codes(out).map((d) => d.code)).toEqual(found);
+    expect(physicalizeText(out)).toEqual({ ok: true, text: out, changed: false });
+  });
+
+  it('rollup + history: one versioned table, discriminator and subtype columns before the history columns', () => {
+    const party = doc(run(partyHistory(rollupText))).physical.find((t) => t.id === 'tbl_party');
+    expect(party?.primaryKey).toEqual(['col_party__surrogate_key']);
+    expect(party?.columns.map((c) => c.role ?? c.realizes)).toEqual([
+      'surrogateKey', 'att_party_number', 'att_party_name', 'foreignKey', 'discriminator', 'att_registration_number', 'att_birth_date', 'validFrom', 'validTo', 'isCurrent', 'audit',
+    ]);
+  });
+
+  it('split + history on the supertype only: subtypes link by its business key, which is also their primary key', () => {
+    const tables = doc(run(partyHistory(splitText))).physical;
+    expect(tables.find((t) => t.id === 'tbl_party')?.primaryKey).toEqual(['col_party__surrogate_key']);
+    const person = tables.find((t) => t.id === 'tbl_person');
+    expect(person?.primaryKey).toEqual(['col_person__party_number']);
+    expect(person?.foreignKeys?.[0]).toEqual({ realizes: 'obj_person', columns: ['col_person__party_number'], references: { table: 'tbl_party', columns: ['col_party__party_number'] } });
+    expect(tables.find((t) => t.id === 'tbl_loan_application')?.foreignKeys?.[0]?.references).toEqual({ table: 'tbl_person', columns: ['col_person__party_number'] });
+  });
+
+  it('split + history on a subtype: its own surrogate key per version, FKs into it reference that key', () => {
+    const tables = doc(run(splitBoth)).physical;
+    const person = tables.find((t) => t.id === 'tbl_person');
+    expect(person?.primaryKey).toEqual(['col_person__surrogate_key']);
+    expect(person?.columns.map((c) => c.role ?? c.realizes)).toEqual(['surrogateKey', 'foreignKey', 'att_birth_date', 'foreignKey', 'validFrom', 'validTo', 'isCurrent', 'audit']);
+    expect(tables.find((t) => t.id === 'tbl_organization')?.columns.some((c) => c.role === 'validFrom')).toBe(false);
+    expect(tables.find((t) => t.id === 'tbl_loan_application')?.foreignKeys?.[0]?.references).toEqual({ table: 'tbl_person', columns: ['col_person__surrogate_key'] });
+  });
+
+  it('split + history: a subtype without a surrogate key is keyed by the link plus valid-from; a supertype without a business key is refused', () => {
+    const noSk = businessKey(splitBoth).replace('"settings": {', '"settings": {\n    "surrogateKey": { "strategy": "none" },');
+    const r = physicalize(doc(noSk));
+    expect(r.physical.find((t) => t.id === 'tbl_person')?.primaryKey).toEqual(['col_person__party_number', 'col_person__valid_from']);
+    expect(r.diagnostics.map((d) => [d.code, d.objectId])).toEqual([['SCD2_NO_SURROGATE', 'obj_party'], ['SCD2_NO_SURROGATE', 'obj_person'], ['SCD2_FK_BUSINESS_KEY', 'rel_person_application']]);
+    const keyed = doc(partyHistory(splitText));
+    const party = keyed.objects.findIndex((o) => o.id === 'obj_party');
+    const keyless = { ...keyed, objects: keyed.objects.map((o, k) => (k === party ? { ...o, attributes: o.attributes.filter((a) => a.keyRole !== 'primary') } : o)) };
+    expect(physicalize(keyless).diagnostics.map((d) => [d.code, d.path])).toContainEqual(['PHYS_PARAM_INVALID', `/objects/${party}`]);
+  });
+
+  it('history on a rolled-up subtype is ignored: the supertype decides', () => {
+    const d = doc(personHistory(rollupText));
+    const fix = [{ op: 'setPhysicalization', target: 'obj_person', physicalization: { pattern: '1:1' } }];
+    expect(physicalize(d).diagnostics.map((x) => [x.code, x.path, x.fixes?.[0]?.ops])).toEqual([['PHYS_PARAM_IGNORED', '/objects/4/physicalization/history', fix]]);
+    expect(physicalize(d).physical).toEqual(physicalize(doc(rollupText)).physical);
   });
 
   it('history on a 1:1 object keeps generatedBy scd2, so pre-D68 physical layers are unchanged', () => {

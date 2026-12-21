@@ -77,7 +77,7 @@ export function toSql(e: Expectation, dialect: Dialect, model: ModelDoc, registr
     case 'noGaps': {
       // Validity intervals are half-open [valid_from, valid_to); valid_to is NULL on the current version.
       const t = scope(c.object);
-      const key = businessKey(t.object).map((a) => t.col(a)).join(', ');
+      const key = businessKey(t.object, t.model).map((a) => t.col(a)).join(', ');
       const from = t.role('validFrom');
       const to = t.role('validTo');
       const test =
@@ -94,6 +94,7 @@ export function toSql(e: Expectation, dialect: Dialect, model: ModelDoc, registr
 interface Table {
   sql: string;
   object: ModelObject;
+  model: ModelDoc;
   /** Physical column realizing an attribute. */
   col(attrRef: string): string;
   role(role: 'validFrom' | 'validTo'): string;
@@ -126,6 +127,7 @@ function table(model: ModelDoc, t: PhysicalObject, object: ModelObject): Table {
   return {
     sql: `${ident(model.model.id)}.${ident(t.name)}`,
     object,
+    model,
     col: (a) => named((c) => c.realizes !== undefined && parseRef(c.realizes).id === parseRef(a).id, a),
     role: (r) => named((c) => c.role === r, r),
   };

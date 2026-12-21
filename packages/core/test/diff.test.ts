@@ -66,6 +66,12 @@ describe('diff', () => {
     expect(find(back, 'moved', 'att_country')?.parentId).toBe('obj_address');
   });
 
+  it('matches the golden for subtype.split gaining history on both sides (D68)', () => {
+    const cs = diff(model('./__golden__/physical.subtype.split.party.json'), model('./__golden__/physical.subtype.split.history.party.json'), modelKind);
+    expectGolden(import.meta.url, 'diff.party.split-history.json', json(cs));
+    expect(find(cs, 'added', 'col_person__surrogate_key')).toBeDefined();
+  });
+
   it('works for the registry kind', () => {
     const r = load(readFileSync(new URL('./fixtures/docs/registry.json', import.meta.url), 'utf8'), registryKind);
     if (!r.ok) throw new Error('registry fixture');

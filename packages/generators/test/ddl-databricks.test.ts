@@ -183,6 +183,16 @@ describe('ddl-databricks with subtype patterns', () => {
     expect(deploy(split)).toContain('FOREIGN KEY (`party_number`) REFERENCES `main`.`party`.`party` (`party_number`)');
   });
 
+  // D68 (#155): history under subtype patterns; FKs onto a versioned table's business key are omitted, not emitted.
+  it.each(['subtype.rollup.history', 'subtype.split.history-supertype', 'subtype.split.history', 'subtype.split.history-business-key'])('compiles %s to the golden DDL', (name) => {
+    golden(name, ddlDatabricks.compile(party(name), undefined, {}));
+  });
+
+  it('alters split -> split with history on both sides', () => {
+    const options = { mode: 'alter' as const, from: split, allowDestructive: true };
+    golden('subtype.split.history-alter', ddlDatabricks.compile(party('subtype.split.history'), undefined, options));
+  });
+
   it('diffs rollup -> split in alter mode: refuses the dropped subtype columns, emits them when allowed', () => {
     const options = { mode: 'alter' as const, from: rollup };
     expect(ddlDatabricks.check!(split, undefined, options).map((d) => d.objectId)).toEqual([

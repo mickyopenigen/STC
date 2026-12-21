@@ -53,9 +53,10 @@ export function attributeColumns(o: ModelObject, path: string, tableId: string, 
 }
 
 /**
- * One table per logical object. With history (pattern id scd2) it also defaults to a surrogate key (the primary key), adds valid-from/valid-to/
+ * One table per logical object. With history (scd2, D68) it also defaults to a surrogate key (the primary key), adds valid-from/valid-to/
  * is-current columns, and leaves the key attributes out of the primary key because they repeat per version.
- * `inherited` (a subtype.split subtype): no surrogate or primary key of its own; the caller adds the supertype's.
+ * `inherited` (a subtype.split subtype): no key attributes of its own; the caller adds the supertype's. Without history it
+ * has no surrogate or primary key either; with history it keeps its own per-version surrogate key.
  */
 export function objectTable(o: ModelObject, path: string, ctx: PhysCtx, pattern: string, inherited = false): PhysicalObject {
   const ns = ctx.model.settings.namingStandard;
@@ -63,18 +64,19 @@ export function objectTable(o: ModelObject, path: string, ctx: PhysCtx, pattern:
   const paramsPath = `${path}/physicalization/params`;
   const id = ctx.tableId(o.id.slice('obj_'.length));
   const taken = new Set<string>();
-  const scd2 = pattern === 'scd2';
+  const scd2 = o.physicalization?.history === 'scd2';
+  const ownSk = !inherited || scd2;
   if (params.discriminatorColumn !== undefined && pattern !== 'subtype.rollup') {
     const at = `${path}/physicalization/params/discriminatorColumn`;
     ctx.ignored(at, o.id, `${o.id} pins discriminatorColumn, which only applies to pattern subtype.rollup.`, `Remove discriminatorColumn from ${o.id}, or set its pattern to subtype.rollup.`, physicalizationFix(ctx.model, at, `Remove discriminatorColumn from ${o.id}`));
   }
   if (params.scd2 !== undefined && !scd2) ctx.ignored(`${paramsPath}/scd2`, o.id, `${o.id} sets scd2 column names, which only apply with history (scd2).`, `Remove scd2 from ${o.id}'s params, or set its history to scd2.`, physicalizationFix(ctx.model, `${paramsPath}/scd2`, `Remove scd2 from ${o.id}`));
-  if (params.surrogateKey !== undefined && inherited) ctx.ignored(`${paramsPath}/surrogateKey`, o.id, `${o.id} is keyed by its supertype's key, so it cannot set surrogateKey.`, `Remove surrogateKey from ${o.id}'s params.`, physicalizationFix(ctx.model, `${paramsPath}/surrogateKey`, `Remove surrogateKey from ${o.id}`));
+  if (params.surrogateKey !== undefined && !ownSk) ctx.ignored(`${paramsPath}/surrogateKey`, o.id, `${o.id} is keyed by its supertype's key, so it cannot set surrogateKey (only with history).`, `Remove surrogateKey from ${o.id}'s params.`, physicalizationFix(ctx.model, `${paramsPath}/surrogateKey`, `Remove surrogateKey from ${o.id}`));
   const attrs = attributeColumns(o, path, id, taken, ctx);
 
   const skSetting = ctx.setting('surrogateKey', params, paramsPath);
   const skName = skSetting.value?.name;
-  const strategy = inherited ? 'none' : (skSetting.value?.strategy ?? (scd2 ? 'identity' : 'none'));
+  const strategy = ownSk ? (skSetting.value?.strategy ?? (scd2 ? 'identity' : 'none')) : 'none';
   const sk: PhysicalColumn[] =
     strategy === 'none'
       ? []
@@ -111,8 +113,8 @@ export function objectTable(o: ModelObject, path: string, ctx: PhysCtx, pattern:
   const keys = inherited ? [] : keyAttributes(o).map((a) => colOf(a.id));
   // scd2 without a surrogate: the key attributes repeat per version, so valid-from joins them in the primary key.
   if (scd2 && !sk.length) {
-    if (keys.length) {
-      ctx.diags.push(diag('SCD2_NO_SURROGATE', `${skSetting.path}/strategy`, o.id, `${o.id} keeps history (scd2) without a surrogate key, so it is keyed by its primary-key attributes plus valid-from.`, 'Set the surrogate-key strategy to identity or uuid to add one.'));
+    if (keys.length || inherited) {
+      ctx.diags.push(diag('SCD2_NO_SURROGATE', `${skSetting.path}/strategy`, o.id, `${o.id} keeps history (scd2) without a surrogate key, so it is keyed by ${inherited ? "its supertype's key" : 'its primary-key attributes'} plus valid-from.`, 'Set the surrogate-key strategy to identity or uuid to add one.'));
     } else {
       ctx.invalid(`${skSetting.path}/strategy`, o.id, `${o.id} keeps history (scd2) with surrogate-key strategy none and has no primary key, so nothing keys its versions.`, `Give ${o.id} a primary key (Key: primary), or set the surrogate-key strategy to identity or uuid.`);
     }
@@ -122,7 +124,8 @@ export function objectTable(o: ModelObject, path: string, ctx: PhysCtx, pattern:
     id,
     name: ctx.name(tableName(o.name, ns), `${path}/name`, o.id),
     realizes: [o.id],
-    generatedBy: { pattern, engineVersion: ctx.engineVersion },
+    // A 1:1 table with history keeps generatedBy scd2 (its pattern before D68), so existing physical layers are unchanged.
+    generatedBy: { pattern: pattern === '1:1' && scd2 ? 'scd2' : pattern, engineVersion: ctx.engineVersion },
     columns: [...sk, ...attrs, ...versions, ...auditColumns(id, taken, ctx, o.id, params, paramsPath)],
     ...(primaryKey.length ? { primaryKey } : {}),
     ...(params.partitionBy && { partitionBy: params.partitionBy.map(colOf) }),
