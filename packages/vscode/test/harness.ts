@@ -84,11 +84,11 @@ export async function mountCanvas(rel: string, text?: string) {
    * Runs one user action and asserts P1 criterion 2 for it: exactly one op batch is posted, and the document text
    * afterwards equals what `stc apply` writes for that batch on the text before. Returns the batch.
    */
-  async function action(run: () => void): Promise<OpsMessage> {
+  async function action(run: () => unknown): Promise<OpsMessage> {
     const before = doc.text;
     const from = sent.length;
     await act(async () => {
-      run();
+      await run();
       await settle();
     });
     const batches = sent.slice(from).filter((m): m is OpsMessage => m.type === 'ops');

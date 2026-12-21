@@ -15,7 +15,7 @@
 import './dom.js';
 import { readdirSync } from 'node:fs';
 import { sep } from 'node:path';
-import { act, cleanup, fireEvent, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
 import { modelKind, serialize } from '@stc/core';
 import type { StateMessage } from '@stc/canvas';
 import type { ModelDoc } from '@stc/schema';
@@ -158,8 +158,14 @@ describe('P1 acceptance criteria (canvas + host against examples/retail-lending)
 
   it('AC2: auto-layout and a node drag on a diagram are one batch each and match `stc apply`', async () => {
     // Models have no diagram until a create-diagram op exists (#64, needs:mike); this one is a test fixture.
-    const { action } = await mount(CUSTOMER, customerWithDiagram());
-    expect((await action(() => fireEvent.click(button('Auto-layout')))).ops).toMatchObject([{ op: 'setLayout', diagramId: 'dgm_main' }]);
+    const { action, sent } = await mount(CUSTOMER, customerWithDiagram());
+    const layout = async () => {
+      const n = sent.length;
+      fireEvent.click(button('Auto-layout'));
+      // ELK lays out asynchronously.
+      await waitFor(() => expect(sent.length).toBeGreaterThan(n));
+    };
+    expect((await action(layout)).ops).toMatchObject([{ op: 'setLayout', diagramId: 'dgm_main' }]);
     expect((await action(() => drag(node('obj_customer'), 47, 61))).ops).toMatchObject([{ op: 'setLayout', diagramId: 'dgm_main' }]);
   });
 

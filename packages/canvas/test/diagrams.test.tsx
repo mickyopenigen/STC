@@ -78,11 +78,11 @@ describe('a model without a diagram', () => {
     expect(customer.diagrams).toEqual([]);
     const { posted, doc, nameInput, create } = setup(customer);
     fireEvent.click(screen.getByText('Auto-layout'));
+    await screen.findByText(/this model has none yet/);
     expect(posted).toEqual([]);
-    expect(screen.getByText(/this model has none yet/)).toBeDefined();
     expect(nameInput().value).toBe('Main');
     await create();
-    expect(posted).toEqual([[{ op: 'addDiagram', name: 'Main', nodes: autoLayoutNodes([], buildGraph(customer, 'logical')) }]]);
+    expect(posted).toEqual([[{ op: 'addDiagram', name: 'Main', nodes: await autoLayoutNodes([], buildGraph(customer, 'logical')) }]]);
     expect(doc().diagrams.map((d) => d.id)).toEqual(['dgm_main']);
     expect(picker().value).toBe('dgm_main');
     expect(screen.queryByLabelText('New diagram name')).toBeNull();
@@ -140,7 +140,8 @@ describe('unsaved and saved moves stay put (#140)', () => {
     const { node } = setup(customer);
     const before = buildGraph(customer, 'logical').nodes.map((n) => ({ ref: n.id, ...n.position }));
     fireEvent.click(screen.getByText('Auto-layout'));
-    for (const n of autoLayoutNodes([], buildGraph(customer, 'logical'))) expect(at(node(n.ref))).toEqual({ x: n.x, y: n.y });
+    await screen.findByText('Cancel');
+    for (const n of await autoLayoutNodes([], buildGraph(customer, 'logical'))) expect(at(node(n.ref))).toEqual({ x: n.x, y: n.y });
     fireEvent.click(screen.getByText('Cancel'));
     for (const n of before) expect(at(node(n.ref))).toEqual({ x: n.x, y: n.y });
   });

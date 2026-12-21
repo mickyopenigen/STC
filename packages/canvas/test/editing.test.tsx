@@ -1,6 +1,6 @@
 // Each UI action emits exactly the expected op batch; read-only elements emit none.
 import { afterEach, describe, expect, it } from 'vitest';
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { applyText, modelKind, serialize } from '@stc/core';
 import type { ModelDoc, ModelOp } from '@stc/schema';
 import { Canvas } from '../src/components/Canvas.js';
@@ -100,25 +100,33 @@ describe('ghost nodes', () => {
 });
 
 describe('diagrams and auto-layout', () => {
-  it('auto-layout emits one setLayout for the chosen diagram', () => {
+  it('auto-layout emits one setLayout for the chosen diagram', async () => {
     const doc = withDiagrams('customer');
     const { ops } = setup(doc);
     fireEvent.change(screen.getByLabelText('Diagram'), { target: { value: 'dgm_b' } });
     fireEvent.click(screen.getByText('Auto-layout'));
-    expect(ops()).toHaveLength(1);
+    await waitFor(() => expect(ops()).toHaveLength(1));
     const [op] = ops()[0]!.ops;
     expect(op).toMatchObject({ op: 'setLayout', diagramId: 'dgm_b' });
     expect(op!.op === 'setLayout' && op.nodes.map((n) => n.ref)).toEqual(['obj_address', 'obj_customer', 'product:obj_account']);
     expectApplies(doc, [ops()[0]!.ops]);
   });
 
-  it('physical layer: auto-layout saves table positions by tbl_ id (D65), drops stale table nodes, never edits physical', () => {
+  it('drops a layout that lands after the user switched diagram', async () => {
+    const { ops } = setup(withDiagrams('customer'));
+    fireEvent.click(screen.getByText('Auto-layout'));
+    fireEvent.change(screen.getByLabelText('Diagram'), { target: { value: 'dgm_b' } });
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(ops()).toEqual([]);
+  });
+
+  it('physical layer: auto-layout saves table positions by tbl_ id (D65), drops stale table nodes, never edits physical', async () => {
     const doc = withDiagrams('customer');
     doc.diagrams[0]!.nodes.push({ ref: 'tbl_gone', x: 0, y: 400 });
     const { ops } = setup(doc, 'physical');
     expect(screen.getByText('New diagram')).toBeTruthy();
     fireEvent.click(screen.getByText('Auto-layout'));
-    expect(ops()).toHaveLength(1);
+    await waitFor(() => expect(ops()).toHaveLength(1));
     const [op] = ops()[0]!.ops;
     expect(op!.op === 'setLayout' && op.nodes.map((n) => n.ref)).toEqual(['obj_customer', 'tbl_address', 'tbl_customer', 'tbl_customer_address', 'tbl_holds']);
     const r = applyText('model', serialize(doc, modelKind), [op!]);

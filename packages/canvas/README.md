@@ -28,7 +28,7 @@ Every action posts one `ops` batch at the state's `version`; the host applies it
 | Action | Ops |
 |---|---|
 | Drag an object, ghost or physical table | `setLayout` with every shown node, snapped to the 20-unit grid; tables by `tbl_` ID (D65), never touching the `physical` section. Table nodes whose table no longer exists are dropped. A drop within half a grid step of the start posts nothing. With no diagram, offers **New diagram** seeded with the dropped layout instead. |
-| **Auto-layout** (dagre, left to right) | `setLayout` for the chosen diagram; positions are grid-snapped and deterministic. With no diagram, offers **New diagram** seeded with the auto-layout instead. |
+| **Auto-layout** (ELK layered, left to right, parents before children) | `setLayout` for the chosen diagram; positions are grid-snapped and deterministic, and a re-run keeps the top-to-bottom order of what is drawn. With no diagram, offers **New diagram** seeded with the auto-layout instead. |
 | **New diagram**, then **Create diagram** | `addDiagram` with the name and every shown node at its drawn place (plus the current diagram's nodes on other layers). Core assigns the `dgm_` id; the canvas switches to the new diagram when the host's state arrives. |
 | **Rename diagram**, then **Rename** | `updateDiagram` `set.name` (nothing when unchanged) |
 | `A` on a selected or focused object (logical) | `addAttribute` named "New attribute" ("New attribute 2", … when taken), type `string`; the new row is then selected with the rename bar open (Escape keeps the name) |

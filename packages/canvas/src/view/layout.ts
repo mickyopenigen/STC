@@ -1,5 +1,5 @@
 // Layout ops: the only model change the diagram itself proposes. Pure; the host applies (and core snaps).
-import dagre from '@dagrejs/dagre';
+import ELK from 'elkjs/lib/elk.bundled.js';
 import type { DiagramNode, ModelOp } from '@stc/schema';
 import { GRID, NODE_W, nodeHeight, rowCount as rows, snap, type ViewGraph } from './graph.js';
 
@@ -34,20 +34,56 @@ export function movedNodes(existing: readonly DiagramNode[], graph: ViewGraph, i
 /** Every shown node at its drawn place (plus `existing` nodes of other layers): the seed for a new diagram. */
 export const shownNodes = (existing: readonly DiagramNode[], graph: ViewGraph): DiagramNode[] => merged(existing, new Map(graph.nodes.map((n) => [n.id, n.position])));
 
-/** Grid-snapped, deterministic positions for every shown node (dagre, left to right). */
-export function autoLayout(graph: ViewGraph): Map<string, Pos> {
-  const g = new dagre.graphlib.Graph();
-  g.setGraph({ rankdir: 'LR', nodesep: 2 * GRID, ranksep: 4 * GRID, marginx: GRID, marginy: GRID });
-  g.setDefaultEdgeLabel(() => ({}));
-  for (const n of graph.nodes) g.setNode(n.id, { width: NODE_W, height: nodeHeight(rows(n)) });
-  for (const e of graph.edges) g.setEdge(e.source, e.target);
-  dagre.layout(g);
-  // dagre gives centres; diagram coordinates are top-left corners.
-  return new Map(graph.nodes.map((n) => [n.id, { x: snap(g.node(n.id).x - NODE_W / 2), y: snap(g.node(n.id).y - nodeHeight(rows(n)) / 2) }]));
+type Size = { width: number; height: number };
+
+const elk = new ELK();
+// Header handles sit 15px down each side (theme.css `.stc-node > .react-flow__handle`); edges attach only there.
+const HANDLE_Y = 15;
+// Fixed options (randomSeed included) so the same graph always lays out the same.
+const OPTIONS = {
+  'elk.algorithm': 'layered',
+  'elk.direction': 'RIGHT',
+  'elk.edgeRouting': 'ORTHOGONAL',
+  'elk.randomSeed': '1',
+  'elk.padding': `[top=${GRID},left=${GRID},bottom=${GRID},right=${GRID}]`,
+  'elk.spacing.nodeNode': String(2 * GRID),
+  // Room for an edge label between the crow's-foot markers.
+  'elk.layered.spacing.nodeNodeBetweenLayers': String(6 * GRID),
+  // One layered graph, not packed components: a new unconnected object then joins a layer instead of reshuffling the packing.
+  'elk.separateConnectedComponents': 'false',
+  // Keep the drawn top-to-bottom order within each layer, so a re-run after adding an object barely moves the rest.
+  'elk.layered.crossingMinimization.semiInteractive': 'true',
+  'elk.layered.nodePlacement.favorStraightEdges': 'true',
+};
+
+/**
+ * Grid-snapped, deterministic positions for every shown node (ELK layered, left to right). Edges run parent
+ * (source) to child, so parents rank first. `sizes` are measured node sizes; estimates stand in for the rest.
+ */
+export async function autoLayout(graph: ViewGraph, sizes: ReadonlyMap<string, Size> = new Map()): Promise<Map<string, Pos>> {
+  const byId = <T extends { id: string }>(xs: readonly T[]): T[] => [...xs].sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+  const size = (n: ViewGraph['nodes'][number]): Size => sizes.get(n.id) ?? { width: NODE_W, height: nodeHeight(rows(n)) };
+  const out = await elk.layout({
+    id: 'root',
+    layoutOptions: OPTIONS,
+    children: byId(graph.nodes).map((n) => ({
+      id: n.id,
+      ...size(n),
+      layoutOptions: { 'elk.portConstraints': 'FIXED_POS', 'elk.position': `(${n.position.x}, ${n.position.y})` },
+      ports: [
+        { id: `${n.id}#in`, x: 0, y: HANDLE_Y, width: 0, height: 0, layoutOptions: { 'elk.port.side': 'WEST' } },
+        { id: `${n.id}#out`, x: size(n).width, y: HANDLE_Y, width: 0, height: 0, layoutOptions: { 'elk.port.side': 'EAST' } },
+      ],
+    })),
+    edges: byId(graph.edges).map((e) => ({ id: e.id, sources: [`${e.source}#out`], targets: [`${e.target}#in`] })),
+  });
+  const at = new Map((out.children ?? []).map((c) => [c.id, { x: snap(c.x ?? 0), y: snap(c.y ?? 0) }]));
+  return new Map(graph.nodes.map((n) => [n.id, at.get(n.id)!]));
 }
 
-export const autoLayoutNodes = (existing: readonly DiagramNode[], graph: ViewGraph): DiagramNode[] => merged(existing, autoLayout(graph));
+export const autoLayoutNodes = async (existing: readonly DiagramNode[], graph: ViewGraph, sizes?: ReadonlyMap<string, Size>): Promise<DiagramNode[]> =>
+  merged(existing, await autoLayout(graph, sizes));
 
-export function autoLayoutOps(diagramId: string, existing: readonly DiagramNode[], graph: ViewGraph): ModelOp[] {
-  return [{ op: 'setLayout', diagramId, nodes: autoLayoutNodes(existing, graph) }];
+export async function autoLayoutOps(diagramId: string, existing: readonly DiagramNode[], graph: ViewGraph): Promise<ModelOp[]> {
+  return [{ op: 'setLayout', diagramId, nodes: await autoLayoutNodes(existing, graph) }];
 }

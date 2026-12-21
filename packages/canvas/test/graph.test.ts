@@ -52,9 +52,9 @@ describe('buildGraph', () => {
     const bridge = g.nodes.find((n) => n.id === 'tbl_customer_address')!.data as TableNodeData;
     expect(bridge.columns.every((c) => c.fk)).toBe(true);
     expect(g.edges.map((e) => [e.source, e.target, e.data.fromEnd, e.data.toEnd])).toEqual([
-      ['tbl_customer_address', 'tbl_customer', 'many', 'one'],
-      ['tbl_customer_address', 'tbl_address', 'many', 'one'],
-      ['tbl_holds', 'tbl_customer', 'many', 'one'],
+      ['tbl_customer', 'tbl_customer_address', 'one', 'many'],
+      ['tbl_address', 'tbl_customer_address', 'one', 'many'],
+      ['tbl_customer', 'tbl_holds', 'one', 'many'],
     ]);
     // Labelled with the relationship or registry link name, not its id (#119).
     expect(g.edges.map((e) => e.data.label)).toEqual(['Customer address', 'Customer address', 'holds']);

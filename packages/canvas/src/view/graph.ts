@@ -281,11 +281,12 @@ function physicalGraph(doc: ModelDoc, positions: Map<string, { x: number; y: num
       .filter((f) => shown.has(f.references.table))
       .map((f, i) => ({
         id: `${t.id}#fk${i}`,
-        source: t.id,
-        target: f.references.table,
+        // Drawn from the referenced (parent) table to the FK table, as logical edges run from parent to child.
+        source: f.references.table,
+        target: t.id,
         type: 'crowsfoot' as const,
         // The FK side is "many" unless the realized relationship is 1:1.
-        data: { label: realized(f.realizes)?.name ?? f.realizes, fromEnd: realized(f.realizes)?.cardinality === '1:1' ? ('one' as const) : ('many' as const), toEnd: 'one' as const },
+        data: { label: realized(f.realizes)?.name ?? f.realizes, fromEnd: 'one' as const, toEnd: realized(f.realizes)?.cardinality === '1:1' ? ('one' as const) : ('many' as const) },
       })),
   );
   return { nodes, edges };
