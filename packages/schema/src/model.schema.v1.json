@@ -998,8 +998,11 @@
           ]
         },
         "history": {
-          "description": "Keep history: one row per version with valid-from/valid-to/is-current columns (named by params.scd2, else settings.scd2). A modifier, not a pattern: it combines with the pattern and replaces pattern scd2, which older files upgrade to on load (D68). Omitted or false means no history. Model formatVersion 1.9 (D56).",
-          "type": "boolean"
+          "title": "History",
+          "description": "The type of history the table keeps. scd2 (keep every version): one row per version with valid-from/valid-to/is-current columns (named by params.scd2, else settings.scd2). Each type's settings live under its name in params and settings. A modifier, not a pattern: it combines with the pattern and replaces pattern scd2 and the boolean history: true, which older files upgrade to on load (D68). Omitted means no history. Model formatVersion 1.9 (D56).",
+          "enum": [
+            "scd2"
+          ]
         },
         "params": {
           "title": "ObjectPhysicalizationParams",
@@ -1079,7 +1082,7 @@
             },
             "scd2": {
               "title": "History column names",
-              "description": "Renames the columns that track each version of a row (only when the object keeps history). Default: the model setting, else valid_from, valid_to and is_current.",
+              "description": "Renames the columns that track each version of a row (only when the object keeps history type scd2). Default: the model setting, else valid_from, valid_to and is_current.",
               "$ref": "#/$defs/scd2Settings"
             }
           },
@@ -1494,7 +1497,7 @@
     },
     "scd2Settings": {
       "title": "Scd2Settings",
-      "description": "Physical column names that history (physicalization.history, D68) adds.",
+      "description": "Physical column names that history type scd2 (physicalization.history: scd2, D68) adds.",
       "type": "object",
       "properties": {
         "validFrom": {

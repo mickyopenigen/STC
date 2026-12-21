@@ -426,8 +426,8 @@
     "items": [
       {
         "id": "o-phys-pattern",
-        "t": "Customer popover → Physicalization → Pattern: 1:1, then tick Keep history (versions).",
-        "e": "Options (none), 1:1. Keep history (versions) is ticked.",
+        "t": "Customer popover → Physicalization → Pattern: 1:1, then set History to Keep every version (SCD2).",
+        "e": "Options (none), 1:1. History says Keep every version (SCD2).",
         "s": "“1:1” here means one table per object, which reads like a cardinality."
       },
       {

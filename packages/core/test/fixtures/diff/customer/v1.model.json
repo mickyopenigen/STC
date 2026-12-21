@@ -164,7 +164,7 @@
       ],
       "name": "Customer",
       "physicalization": {
-        "history": true,
+        "history": "scd2",
         "params": {
           "columns": [
             {

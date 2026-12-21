@@ -72,7 +72,7 @@
       ],
       "name": "Borrower",
       "physicalization": {
-        "history": true,
+        "history": "scd2",
         "pattern": "1:1"
       },
       "temporalPattern": "scd2"

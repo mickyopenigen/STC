@@ -43,13 +43,20 @@ export function upgradeBusinessKey(v: unknown): { ok: true; value: unknown } | {
 }
 
 /**
- * Before formatVersion 1.9 history was pattern `scd2`; now it is `history: true` on pattern `1:1` (D68), and
- * `params.scd2` keeps the column names. A rewritten file says 1.9, since its content is in 1.9 form.
+ * Before formatVersion 1.9 history was pattern `scd2`; now it is the named type `history: "scd2"` on pattern `1:1` (D68),
+ * and `params.scd2` keeps the column names. Early 1.9 files said `history: true` (now `"scd2"`) or `false` (dropped).
+ * A rewritten pre-1.9 file says 1.9, since its content is in 1.9 form.
  */
 export function upgradeHistory(v: unknown): unknown {
-  const scd2 = (o: unknown): o is Obj & { physicalization: Obj } => isObj(o) && isObj(o.physicalization) && o.physicalization.pattern === 'scd2';
-  if (!isObj(v) || !Array.isArray(v.objects) || !v.objects.some(scd2)) return v;
-  const objects = v.objects.map((o: unknown) => (scd2(o) ? { ...o, physicalization: { ...o.physicalization, pattern: '1:1', history: true } } : o));
+  const old = (o: unknown): o is Obj & { physicalization: Obj } =>
+    isObj(o) && isObj(o.physicalization) && (o.physicalization.pattern === 'scd2' || typeof o.physicalization.history === 'boolean');
+  if (!isObj(v) || !Array.isArray(v.objects) || !v.objects.some(old)) return v;
+  const objects = v.objects.map((o: unknown) => {
+    if (!old(o)) return o;
+    const { history, ...p } = o.physicalization;
+    if (p.pattern === 'scd2') return { ...o, physicalization: { ...p, pattern: '1:1', history: 'scd2' } };
+    return { ...o, physicalization: history === true ? { ...p, history: 'scd2' } : p };
+  });
   const minor = typeof v.formatVersion === 'string' ? /^1\.(\d+)$/.exec(v.formatVersion)?.[1] : undefined;
   return { ...v, objects, ...(minor !== undefined && Number(minor) < 9 && { formatVersion: '1.9' }) };
 }

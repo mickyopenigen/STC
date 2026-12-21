@@ -44,8 +44,8 @@ const warnings = () => [...document.querySelectorAll('.stc-field-warning')].map(
 
 const product = exampleModel('product');
 // Loan keeping history (D68), so every object param applies.
-const scd2Loan = apply(product, setPhysicalization('obj_loan', { pattern: '1:1', history: true }));
-const loanParams = (params: ObjectPhysicalization['params']) => setPhysicalization('obj_loan', { pattern: '1:1', history: true, ...(params ? { params } : {}) });
+const scd2Loan = apply(product, setPhysicalization('obj_loan', { pattern: '1:1', history: 'scd2' }));
+const loanParams = (params: ObjectPhysicalization['params']) => setPhysicalization('obj_loan', { pattern: '1:1', history: 'scd2', ...(params ? { params } : {}) });
 
 describe('relationship params', () => {
   it('Foreign key points to: Business key, with the resulting columns; Default unsets it', () => {
@@ -148,7 +148,7 @@ describe('only the params the pattern uses', () => {
     columns: [{ attr: o.attributes[0]!.id, physicalName: 'pinned' }],
     discriminatorColumn: 'kind',
   });
-  const every = (doc: ModelDoc, id: string, pattern: ObjectPhysicalization['pattern'], history?: true) =>
+  const every = (doc: ModelDoc, id: string, pattern: ObjectPhysicalization['pattern'], history?: 'scd2') =>
     setPhysicalization(id, { pattern, ...(history ? { history } : {}), params: allFor(doc.objects.find((o) => o.id === id)!) });
   const sub: ModelOpBatch = [{ op: 'updateObject', id: 'obj_loan', set: { supertype: 'obj_account' } }];
   const keys = Object.keys(objectParams) as (keyof typeof objectParams)[];
@@ -162,7 +162,7 @@ describe('only the params the pattern uses', () => {
 
   it.each<[string, ModelOpBatch, string]>([
     ['1:1', every(product, 'obj_loan', '1:1'), 'obj_loan'],
-    ['1:1 keeping history', every(product, 'obj_loan', '1:1', true), 'obj_loan'],
+    ['1:1 keeping history', every(product, 'obj_loan', '1:1', 'scd2'), 'obj_loan'],
     ['a subtype.rollup supertype', [...sub, ...every(product, 'obj_account', 'subtype.rollup')], 'obj_account'],
     ['a subtype rolled up into its supertype', [...sub, ...setPhysicalization('obj_account', { pattern: 'subtype.rollup' }), ...every(product, 'obj_loan', '1:1')], 'obj_loan'],
     ['a subtype split from its supertype', [...sub, ...setPhysicalization('obj_account', { pattern: 'subtype.split' }), ...every(product, 'obj_loan', '1:1')], 'obj_loan'],

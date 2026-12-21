@@ -71,10 +71,11 @@ describe('canvas actions emit one op batch each', () => {
     expect(screen.getByRole('alert').textContent).toBe('Enter a number.');
     fireEvent.click(screen.getByRole('checkbox', { name: 'conceptual' }));
     expect(batch()).toEqual([{ op: 'setLayers', id: 'obj_customer', layers: ['conceptual', 'logical'] }]);
-    fireEvent.click(screen.getByRole('checkbox', { name: 'Keep history (versions)' })); // Customer keeps history (D68)
+    expect(field('History').value).toBe('scd2'); // Customer keeps history (D68)
+    fireEvent.change(field('History'), { target: { value: '' } }); // History: None
     expect(batch()).toEqual([{ op: 'setPhysicalization', target: 'obj_customer', physicalization: { pattern: '1:1' } }]);
     type('Parameters (JSON)', '{"partitionBy":[]}'); // a params edit keeps history
-    expect(batch()).toEqual([{ op: 'setPhysicalization', target: 'obj_customer', physicalization: { history: true, pattern: '1:1', params: { partitionBy: [] } } }]);
+    expect(batch()).toEqual([{ op: 'setPhysicalization', target: 'obj_customer', physicalization: { history: 'scd2', pattern: '1:1', params: { partitionBy: [] } } }]);
     fireEvent.change(field('Pattern'), { target: { value: '' } });
     expect(batch()).toEqual([{ op: 'setPhysicalization', target: 'obj_customer', physicalization: null }]);
   });

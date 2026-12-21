@@ -14,14 +14,14 @@ function subtypes(input: ObjectInput, ctx: PhysCtx, rollup: boolean): ObjectInpu
     .map((object, i): ObjectInput => ({ kind: 'object', object, path: `/objects/${i}` }))
     .filter((s) => s.object.supertype === o.id && s.object.layers.includes('logical'))
     .sort((a, b) => (a.object.id < b.object.id ? -1 : 1));
-  if (o.physicalization?.history) ctx.invalid(`${path}/physicalization/history`, o.id, `${o.id} keeps history with ${o.physicalization.pattern}, which STC cannot physicalize yet.`, `Turn off history on ${o.id} for now, or give it pattern 1:1.`, physicalizationFix(ctx.model, `${path}/physicalization/history`, `Turn off history on ${o.id}`));
+  if (o.physicalization?.history) ctx.invalid(`${path}/physicalization/history`, o.id, `${o.id} keeps history (${o.physicalization.history}) with ${o.physicalization.pattern}, which STC cannot physicalize yet.`, `Turn off history on ${o.id} for now, or give it pattern 1:1.`, physicalizationFix(ctx.model, `${path}/physicalization/history`, `Turn off history on ${o.id}`));
   if (!subs.length) ctx.invalid(`${path}/physicalization/pattern`, o.id, `${o.id} uses ${o.physicalization?.pattern}, but no logical object has it as supertype.`, `Set supertype ${o.id} on its subtypes, or give ${o.id} pattern 1:1.`);
   for (const { object: s, path: sp } of subs) {
     const p = s.physicalization;
     if (p && p.pattern !== '1:1') ctx.invalid(`${sp}/physicalization/pattern`, s.id, `${s.id} is physicalized by its supertype's ${o.physicalization?.pattern}; its own pattern can only be 1:1.`, `Set the pattern of ${s.id} to 1:1.`, physicalizationFix(ctx.model, `${sp}/physicalization/pattern`, `Set the pattern of ${s.id} to 1:1`, '1:1'));
     // D68: under rollup the supertype's history decides; a split subtype's own history waits for #155.
-    if (p?.history && rollup) ctx.ignored(`${sp}/physicalization/history`, s.id, `${s.id} is rolled up into ${o.id}'s table, so ${o.id}'s history setting decides for it.`, `Turn off history on ${s.id}; set it on ${o.id} instead.`, physicalizationFix(ctx.model, `${sp}/physicalization/history`, `Turn off history on ${s.id}`));
-    if (p?.history && !rollup) ctx.invalid(`${sp}/physicalization/history`, s.id, `${s.id} keeps history under ${o.id}'s subtype.split, which STC cannot physicalize yet.`, `Turn off history on ${s.id} for now.`, physicalizationFix(ctx.model, `${sp}/physicalization/history`, `Turn off history on ${s.id}`));
+    if (p?.history && rollup) ctx.ignored(`${sp}/physicalization/history`, s.id, `${s.id} keeps history (${p.history}) but is rolled up into ${o.id}'s table, so ${o.id}'s history setting decides for it.`, `Turn off history on ${s.id}; set it on ${o.id} instead.`, physicalizationFix(ctx.model, `${sp}/physicalization/history`, `Turn off history on ${s.id}`));
+    if (p?.history && !rollup) ctx.invalid(`${sp}/physicalization/history`, s.id, `${s.id} keeps history (${p.history}) under ${o.id}'s subtype.split, which STC cannot physicalize yet.`, `Turn off history on ${s.id} for now.`, physicalizationFix(ctx.model, `${sp}/physicalization/history`, `Turn off history on ${s.id}`));
     const q = p?.params;
     if (rollup && (q?.partitionBy || q?.clusterBy || q?.tableProperties || q?.surrogateKey || q?.auditColumns || q?.scd2)) {
       ctx.ignored(`${sp}/physicalization/params`, s.id, `${s.id} is rolled up into ${o.id}'s table, so only params.columns apply to it.`, `Remove every param except columns from ${s.id}.`);
