@@ -1033,8 +1033,8 @@
               }
             },
             "discriminatorColumn": {
-              "title": "Subtype column",
-              "description": "Names the column that records which subtype each row is (pattern subtype.rollup only). Default: the supertype name followed by _type.",
+              "title": "Kind column name",
+              "description": "Column that records which kind each row is (Store kinds as: one table for all kinds, subtype.rollup). Default: <object>_type.",
               "type": "string",
               "minLength": 1
             },

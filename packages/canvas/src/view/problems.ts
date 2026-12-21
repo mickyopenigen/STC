@@ -41,6 +41,25 @@ export function problemTarget(doc: ModelDoc, d: Diagnostic): ProblemTarget {
   return { element: null, group: 'Model', selection: null };
 }
 
+/**
+ * Core's subtype diagnostics in the canvas's plain words (#152): "kind" for subtype, the "Store kinds as" names for
+ * the subtype.* patterns, names for ids. The codes are unchanged; anything else returns undefined (use core's message).
+ */
+export function plainText(doc: ModelDoc, d: Diagnostic): string | undefined {
+  const o = doc.objects.find((x) => x.id === d.objectId);
+  if (!o) return undefined;
+  if (d.code === 'SUPERTYPE_INVALID') return `${o.name}: "Is a kind of" must name an existing object, and kinds cannot loop back to themselves. Pick another object, or Nothing (standalone).`;
+  if (d.code !== 'PHYS_PARAM_IGNORED') return undefined;
+  if (d.path.endsWith('/params/discriminatorColumn')) return `${o.name}: Kind column name only applies when kinds are stored as one table for all kinds, so it is ignored. Clear it.`;
+  const sup = doc.objects.find((x) => x.id === o.supertype)?.name;
+  if (!sup) return undefined;
+  const rolled = `${o.name} is stored in ${sup}'s table (one table for all kinds)`;
+  if (d.path.endsWith('/physicalization/history')) return `${rolled}, so ${sup}'s history setting decides for it. Turn history off on ${o.name}.`;
+  if (d.path.endsWith('/physicalization/params')) return `${rolled}, so only its column names can be changed. Clear its other settings.`;
+  if (d.path.endsWith('/params/surrogateKey')) return `${o.name} shares ${sup}'s key, so it cannot have its own surrogate key. Clear it.`;
+  return undefined;
+}
+
 /** Error and warning counts per node/edge id. */
 export function problemCounts(doc: ModelDoc, diags: readonly Diagnostic[]): Map<string, ProblemCounts> {
   const out = new Map<string, ProblemCounts>();

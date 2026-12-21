@@ -5,7 +5,7 @@ import type { DiagramNode, ModelDoc, ModelOp } from '@stc/schema';
 import { addAttribute, addDiagram, addObject, connect, newAttributeName, newObjectName, removeAttribute, removeObject, renameDiagram } from '../edit/ops.js';
 import type { HostPort, StateMessage } from '../protocol.js';
 import { buildGraph, connectEnd, GRID, neighbourhood, pickDiagram, VIEW_LAYERS, type ViewEdge, type ViewLayer } from '../view/graph.js';
-import { problemCounts, problemTarget, type ProblemCounts, type ProblemTarget } from '../view/problems.js';
+import { plainText, problemCounts, problemTarget, type ProblemCounts, type ProblemTarget } from '../view/problems.js';
 import { autoLayoutNodes, movedNodes, shownNodes } from '../view/layout.js';
 import { CanvasEnvContext, RevealContext, SelectContext, ShowVvlContext, type CanvasEnv, type Selection } from './context.js';
 import { FIELD_LABELS, PropertiesPanel } from './PropertiesPanel.js';
@@ -80,7 +80,7 @@ export function DiagnosticsBanner({ title, diagnostics, doc }: { title: string; 
       <ul>
         {diagnostics.map((d, i) => (
           <li key={i}>
-            <code>{d.code}</code> {(doc && schemaFixText(doc, d)) ?? (d.path && <code>{d.path}</code>)} {d.message}
+            <code>{d.code}</code> {(doc && plainText(doc, d)) ?? <>{(doc && schemaFixText(doc, d)) ?? (d.path && <code>{d.path}</code>)} {d.message}</>}
           </li>
         ))}
       </ul>

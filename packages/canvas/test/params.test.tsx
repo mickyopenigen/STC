@@ -8,6 +8,7 @@ import type { ModelDoc, ModelObject, ModelOpBatch, ObjectPhysicalization } from 
 import { objectParams, relationshipParams } from '@stc/schema/params';
 import { PropertiesPanel } from '../src/components/PropertiesPanel.js';
 import { setPhysicalization } from '../src/edit/ops.js';
+import { plainText } from '../src/view/problems.js';
 import { exampleModels, exampleModel } from './examples.js';
 
 afterEach(cleanup);
@@ -156,7 +157,7 @@ describe('only the params the pattern uses', () => {
   it('1:1 without history hides history columns and subtype column while unset', () => {
     panel(apply(product, setPhysicalization('obj_loan', { pattern: '1:1' })), 'object', 'obj_loan');
     expect(screen.queryByRole('group', { name: 'History column names' })).toBeNull();
-    expect(screen.queryByLabelText('Subtype column')).toBeNull();
+    expect(screen.queryByLabelText('Kind column name')).toBeNull();
     expect(screen.getByRole('group', { name: 'Surrogate key' })).toBeTruthy();
   });
 
@@ -176,6 +177,23 @@ describe('only the params the pattern uses', () => {
     panel(doc, 'object', id);
     for (const k of keys) expect(screen.getAllByText(objectParams[k].title, { exact: false }).length).toBeGreaterThan(0);
     expect(warnings().map((w) => w.split(' does not apply')[0]).sort()).toEqual(ignored.map((k) => objectParams[k as keyof typeof objectParams].title).sort());
+  });
+
+  it("core's subtype PHYS_PARAM_IGNORED warnings read in plain words, by name (#152)", () => {
+    const plain = (ops: ModelOpBatch) =>
+      physicalize(apply(product, ops))
+        .diagnostics.filter((d) => d.code === 'PHYS_PARAM_IGNORED')
+        .map((d) => plainText(apply(product, ops), d));
+    const rolled = plain([...sub, ...setPhysicalization('obj_account', { pattern: 'subtype.rollup' }), ...setPhysicalization('obj_loan', { pattern: '1:1', history: 'scd2', params: { partitionBy: ['att_loan_id'] } })]);
+    expect(rolled.sort()).toEqual([
+      "Loan is stored in Account's table (one table for all kinds), so Account's history setting decides for it. Turn history off on Loan.",
+      "Loan is stored in Account's table (one table for all kinds), so only its column names can be changed. Clear its other settings.",
+    ]);
+    const split = plain([...sub, ...setPhysicalization('obj_account', { pattern: 'subtype.split', params: { discriminatorColumn: 'kind' } }), ...setPhysicalization('obj_loan', { pattern: '1:1', params: { surrogateKey: { strategy: 'identity' } } })]);
+    expect(split.sort()).toEqual([
+      'Account: Kind column name only applies when kinds are stored as one table for all kinds, so it is ignored. Clear it.',
+      "Loan shares Account's key, so it cannot have its own surrogate key. Clear it.",
+    ]);
   });
 
   it('a relationship link-table param set on an FK relationship is shown with the warning core gives', () => {
