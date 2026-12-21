@@ -383,6 +383,16 @@ export const CODES = {
       'In alter mode the DDL target compares two physical layers and emits ALTER statements. Dropping a table or column, changing a type other than by widening, or re-partitioning can lose data, so it is refused by default. ' +
       'If the model change is intended, review the data impact and compile again with --allow-destructive; otherwise revert the change that caused it.',
   },
+  ALTER_NEEDS_BACKFILL: {
+    severity: 'warning',
+    gates: ['check'],
+    description: 'An alter-mode DDL compile adds NOT NULL columns to existing tables; alter.contract.sql sets them NOT NULL, so fill them after alter.expand.sql (D69).',
+    fix: 'Fill the listed columns with your own UPDATE or MERGE between alter.expand.sql and alter.contract.sql, or set settings.diagnostics.ALTER_NEEDS_BACKFILL to off.',
+    explain:
+      'Alter mode writes two files (D69). alter.expand.sql adds every new column as nullable, because Delta rejects NOT NULL in ADD COLUMN and existing rows read a new column as NULL. alter.contract.sql then sets NOT NULL on the columns the model has as NOT NULL. ' +
+      'Between the two, existing rows need values in those columns, and only your team knows the business rules for them, so STC never generates the fill. ' +
+      'Run alter.expand.sql, fill the listed columns (details.columns in --json) with your own UPDATE or MERGE, then run alter.contract.sql. Set the code to off once your deploy handles it, or to error to stop the compile.',
+  },
   DQ_CHECK_INVALID: {
     severity: 'error',
     gates: ALL,
@@ -429,6 +439,8 @@ export interface Diagnostic {
   file?: string;
   /** P1: from the pointer map. */
   range?: { start: Pos; end: Pos };
+  /** Code-specific data for tools, e.g. ALTER_NEEDS_BACKFILL `{ columns: [{ table, column }] }`. */
+  details?: Record<string, unknown>;
 }
 
 /** settings.diagnostics levels, honoured for warning-class codes only. */

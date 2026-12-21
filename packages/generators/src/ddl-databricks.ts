@@ -1,4 +1,4 @@
-import { diag, diff, modelKind, parseRef, type Diagnostic, type RegistryView } from '@stc/core';
+import { diag, diff, modelKind, parseRef, withDiagnosticLevels, type Diagnostic, type RegistryView } from '@stc/core';
 import type { Attribute, ModelDoc, PhysicalObject, Vvl } from '@stc/schema';
 import type { Artifact, CompileTarget } from './index.js';
 
@@ -25,8 +25,9 @@ const lit = (s: string): string => "'" + s.replace(/\\/g, '\\\\').replace(/'/g, 
 const value = (v: number | string): string => (typeof v === 'number' ? String(v) : lit(v));
 
 /**
- * Physical-layer Databricks DDL. create: one file per table plus an ordered deploy.sql. alter: one alter.sql taking
- * the `from` version to this one, refusing destructive changes unless `allowDestructive`.
+ * Physical-layer Databricks DDL. create: one file per table plus an ordered deploy.sql. alter (D69): alter.expand.sql
+ * and alter.contract.sql taking the `from` version to this one, refusing destructive changes unless `allowDestructive`;
+ * the team fills new NOT NULL columns between the two (ALTER_NEEDS_BACKFILL).
  */
 export const ddlDatabricks: CompileTarget<DdlDatabricksOptions> = {
   id: 'ddl-databricks',
@@ -49,14 +50,19 @@ export const ddlDatabricks: CompileTarget<DdlDatabricksOptions> = {
 
   check(model, registry, options) {
     const diags = registry ? [] : [...unresolvable(model, options), ...(options.from ? unresolvable(options.from, options) : [])];
-    if (diags.length || options.mode !== 'alter' || !options.from || options.allowDestructive) return diags;
-    return alter(options.from, model, registry, options).refusals;
+    if (diags.length || options.mode !== 'alter' || !options.from) return diags;
+    const r = alter(options.from, model, registry, options);
+    return withDiagnosticLevels(model.settings.diagnostics, [...(options.allowDestructive ? [] : r.refusals), ...r.backfill]);
   },
 
   compile(model, registry, options) {
     if (options.mode === 'alter') {
       if (!options.from) throw new Error('ddl-databricks: alter mode needs options.from.');
-      return [sql(model, 'alter.sql', ', alter mode', alter(options.from, model, registry, options).statements)];
+      const r = alter(options.from, model, registry, options);
+      return [
+        sql(model, 'alter.expand.sql', ', alter mode, expand step: run first', r.expand),
+        sql(model, 'alter.contract.sql', ', alter mode, contract step: run after alter.expand.sql and the fill of new NOT NULL columns', r.contract),
+      ];
     }
     const tables = render(model, registry, options);
     const fks = (x: Table): string[] => [...x.fks.map((c) => addCon(x.full, c)), ...x.omitted];
@@ -97,8 +103,9 @@ interface Table {
   t: PhysicalObject;
   full: string;
   comment: string | undefined;
-  /** Column definitions and comments, by column ID. */
+  /** Column definitions and comments, by column ID; `loose` drops NOT NULL, for ADD COLUMN on an existing table. */
   defs: Map<string, string>;
+  loose: Map<string, string>;
   comments: Map<string, string | undefined>;
   pk: Con | undefined;
   checks: Con[];
@@ -127,12 +134,12 @@ function render(model: ModelDoc, registry: RegistryView | undefined, options: Dd
 
   return model.physical.map((t) => {
     const comments = new Map(t.columns.map((c) => [c.id, description(c.realizes)]));
-    const defs = new Map(
-      t.columns.map((c) => {
-        const comment = comments.get(c.id);
-        return [c.id, `${q(c.name)} ${c.physicalType}${c.nullable ? '' : ' NOT NULL'}${comment ? ` COMMENT ${lit(comment)}` : ''}`];
-      }),
-    );
+    const def = (c: PhysicalObject['columns'][number], nullable: boolean): [string, string] => {
+      const comment = comments.get(c.id);
+      return [c.id, `${q(c.name)} ${c.physicalType}${nullable ? '' : ' NOT NULL'}${comment ? ` COMMENT ${lit(comment)}` : ''}`];
+    };
+    const defs = new Map(t.columns.map((c) => def(c, c.nullable)));
+    const loose = new Map(t.columns.map((c) => def(c, true)));
     const checks: Con[] = [];
     if (options.checks)
       for (const c of t.columns) {
@@ -158,7 +165,7 @@ function render(model: ModelDoc, registry: RegistryView | undefined, options: Dd
       else fks.push({ name, body: `FOREIGN KEY (${cols(t, fk.columns)}) REFERENCES ${tableName(fk.references.table)} (${refCols})` });
     }
     const pk = t.primaryKey?.length ? { name: `${t.name}_pk`, body: `PRIMARY KEY (${cols(t, t.primaryKey)})` } : undefined;
-    return { t, full: tableName(t.id), comment: description(t.realizes[0]), defs, comments, pk, checks, fks, omitted };
+    return { t, full: tableName(t.id), comment: description(t.realizes[0]), defs, loose, comments, pk, checks, fks, omitted };
   });
 }
 
@@ -203,11 +210,18 @@ function widens(from: string, to: string): boolean {
 
 /**
  * ALTER statements taking the deployed `from` version to `model`, driven by core's semantic diff of the physical
- * section. Comments and constraints derive from the logical layer too, so they are compared as rendered. Order:
- * renames, dropped constraints (FKs first), dropped tables, column and table changes, new tables, new constraints
- * (FKs last).
+ * section, split expand/contract (D69). Comments and constraints derive from the logical layer too, so they are
+ * compared as rendered. expand must run on a populated table, so it never tightens or drops a column: renames, dropped
+ * FKs, column and table changes (new columns nullable), new tables. contract runs after the team's fill: SET NOT NULL
+ * on new columns, then on existing ones, dropped and re-added constraints, destructive drops, then new FKs (last, so
+ * every referenced table and key exists).
  */
-function alter(from: ModelDoc, model: ModelDoc, registry: RegistryView | undefined, options: DdlDatabricksOptions): { statements: string[]; refusals: Diagnostic[] } {
+function alter(
+  from: ModelDoc,
+  model: ModelDoc,
+  registry: RegistryView | undefined,
+  options: DdlDatabricksOptions,
+): { expand: string[]; contract: string[]; refusals: Diagnostic[]; backfill: Diagnostic[] } {
   const before = new Map(render(from, registry, options).map((x) => [x.t.id, x]));
   const tables = render(model, registry, options);
   const after = new Map(tables.map((x) => [x.t.id, x]));
@@ -221,8 +235,10 @@ function alter(from: ModelDoc, model: ModelDoc, registry: RegistryView | undefin
   const refuse = (objectId: string, message: string): void => {
     refusals.push(diag('DDL_DESTRUCTIVE_CHANGE', '/physical', objectId, message, 'Review the data impact, then pass --allow-destructive to emit it.'));
   };
-  const renames: string[] = [], dropFks: string[] = [], dropCons: string[] = [], drops: string[] = [];
-  const alters: string[] = [], creates: string[] = [], addCons: string[] = [], addFks: string[] = [];
+  const renames: string[] = [], dropFks: string[] = [], alters: string[] = [], creates: string[] = [];
+  const fills: string[] = [], tightens: string[] = [], dropCons: string[] = [], addCons: string[] = [], destructive: string[] = [], addFks: string[] = [];
+  const unfilled: { table: string; column: string }[] = [];
+  const setNotNull = (x: Table, name: string): string => `ALTER TABLE ${x.full} ALTER COLUMN ${q(name)} SET NOT NULL;`;
   const constraints = (xs: Con[], ys: Con[], full: string, drop: string[], add: string[]): void => {
     const key = (c: Con): string => `${c.name}\u0000${c.body}`;
     const [ka, kb] = [new Set(xs.map(key)), new Set(ys.map(key))];
@@ -235,10 +251,11 @@ function alter(from: ModelDoc, model: ModelDoc, registry: RegistryView | undefin
       const [a, b] = [before.get(c.id), after.get(c.id)];
       if (a && !surviving(c.id)) {
         refuse(c.id, recreate.has(c.id) ? `Table ${a.full} changes its partitioning, so it would be dropped and recreated.` : `Table ${a.full} would be dropped.`);
-        drops.push(`DROP TABLE ${a.full};`);
+        destructive.push(`DROP TABLE ${a.full};`);
       }
       if (b && !surviving(c.id)) {
-        creates.push(...createOf(b));
+        // A recreated table can only be created after its drop; a new one is empty, so its NOT NULLs can go in expand.
+        (a ? destructive : creates).push(...createOf(b));
         addFks.push(...b.fks.map((f) => addCon(b.full, f)), ...b.omitted);
       }
       if (!a || !b || !surviving(c.id) || c.kind !== 'changed') continue;
@@ -262,20 +279,30 @@ function alter(from: ModelDoc, model: ModelDoc, registry: RegistryView | undefin
       if ((c.kind === 'removed' || c.kind === 'moved') && surviving(oldParent)) {
         const name = column(a!, c.id).name;
         refuse(c.id, `Column ${name} of ${a!.full} would be dropped.`);
-        alters.push(`ALTER TABLE ${after.get(oldParent)!.full} DROP COLUMN ${q(name)};`);
+        destructive.push(`ALTER TABLE ${after.get(oldParent)!.full} DROP COLUMN ${q(name)};`);
       }
       if (!b || !surviving(c.parentId!)) continue;
-      if (c.kind === 'added' || c.kind === 'moved') alters.push(`ALTER TABLE ${b.full} ADD COLUMN ${b.defs.get(c.id)};`);
+      // Delta rejects NOT NULL in ADD COLUMN and existing rows read a new column as NULL: add it nullable, the team fills it, contract sets NOT NULL.
+      if (c.kind === 'added' || c.kind === 'moved') {
+        const y = column(b, c.id);
+        alters.push(`ALTER TABLE ${b.full} ADD COLUMN ${b.loose.get(c.id)};`);
+        if (!y.nullable) {
+          fills.push(setNotNull(b, y.name));
+          unfilled.push({ table: b.t.name, column: y.name });
+        }
+      }
       if (c.kind !== 'changed') continue;
       const [x, y] = [column(a!, c.id), column(b, c.id)];
       if (x.name !== y.name) renames.push(`ALTER TABLE ${b.full} RENAME COLUMN ${q(x.name)} TO ${q(y.name)};`);
       if (x.physicalType !== y.physicalType && !widens(x.physicalType, y.physicalType)) {
         refuse(c.id, `Column ${y.name} of ${b.full} changes type ${x.physicalType} -> ${y.physicalType}, which is not a widening, so it would be dropped and re-added.`);
-        alters.push(`ALTER TABLE ${b.full} DROP COLUMN ${q(y.name)};`, `ALTER TABLE ${b.full} ADD COLUMN ${b.defs.get(c.id)};`);
+        // shortcut: the re-added column is empty, so its SET NOT NULL fails on a populated table; a fill between them needs a third step.
+        destructive.push(`ALTER TABLE ${b.full} DROP COLUMN ${q(y.name)};`, `ALTER TABLE ${b.full} ADD COLUMN ${b.loose.get(c.id)};`, ...(y.nullable ? [] : [setNotNull(b, y.name)]));
         continue;
       }
       if (x.physicalType !== y.physicalType) alters.push(`ALTER TABLE ${b.full} ALTER COLUMN ${q(y.name)} TYPE ${y.physicalType};`);
-      if (x.nullable !== y.nullable) alters.push(`ALTER TABLE ${b.full} ALTER COLUMN ${q(y.name)} ${y.nullable ? 'DROP' : 'SET'} NOT NULL;`);
+      if (x.nullable && !y.nullable) tightens.push(setNotNull(b, y.name));
+      else if (!x.nullable && y.nullable) alters.push(`ALTER TABLE ${b.full} ALTER COLUMN ${q(y.name)} DROP NOT NULL;`);
     }
   }
 
@@ -288,5 +315,25 @@ function alter(from: ModelDoc, model: ModelDoc, registry: RegistryView | undefin
     constraints(a.fks, b.fks, b.full, dropFks, addFks);
     constraints([...(a.pk ? [a.pk] : []), ...a.checks], [...(b.pk ? [b.pk] : []), ...b.checks], b.full, dropCons, addCons);
   }
-  return { statements: [...renames, ...dropFks, ...dropCons, ...drops, ...alters, ...creates, ...addCons, ...addFks], refusals };
+  const list = unfilled.map((u) => `${u.table}.${u.column}`).join(', ');
+  const backfill = unfilled.length
+    ? [
+        {
+          ...diag(
+            'ALTER_NEEDS_BACKFILL',
+            '/physical',
+            null,
+            `Fill ${list} before running alter.contract.sql: it sets them NOT NULL, and existing rows have no value in them.`,
+            'Run alter.expand.sql, fill the columns with your own UPDATE or MERGE, then run alter.contract.sql.',
+          ),
+          details: { columns: unfilled },
+        },
+      ]
+    : [];
+  return {
+    expand: [...renames, ...dropFks, ...alters, ...creates],
+    contract: [...fills, ...tightens, ...dropCons, ...addCons, ...destructive, ...addFks],
+    refusals,
+    backfill,
+  };
 }

@@ -111,6 +111,10 @@
         },
         "file": {
           "type": "string"
+        },
+        "details": {
+          "description": "Code-specific data for tools, e.g. ALTER_NEEDS_BACKFILL columns: [{ table, column }].",
+          "type": "object"
         }
       },
       "required": [

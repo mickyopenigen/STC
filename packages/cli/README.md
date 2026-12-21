@@ -443,7 +443,7 @@ with `NOT NULL`, comments from object and attribute descriptions, `PARTITIONED B
 
 | Option | Default | Meaning |
 |--------|---------|---------|
-| `--mode create\|alter` | `create` | `create`: full DDL. `alter`: one `alter.sql` from the `--from` version to this one. |
+| `--mode create\|alter` | `create` | `create`: full DDL. `alter`: `alter.expand.sql` and `alter.contract.sql` from the `--from` version to this one (D69). |
 | `--from <file\|git-ref>` | | Required with `--mode alter`: a model file, or else a Git ref at which this model file is read (`git show <ref>:<file>`). |
 | `--allow-destructive` | off | Alter mode: emit destructive changes instead of refusing them. |
 | `--catalog <c>` | `main` | Unity Catalog catalog. |
@@ -455,13 +455,58 @@ with `REF_CROSS_UNCHECKED`. Each golden DDL file is parsed in CI with sqlglot's 
 (`python tools/check-ddl.py`).
 
 **Alter mode** diffs the physical layers of the two versions (core's semantic diff, by ID) and emits only the
-statements that change: table and column renames, dropped constraints (FKs first), column adds, type widening
-(`ALTER COLUMN ... TYPE`, which needs `delta.enableTypeWidening`), `SET`/`DROP NOT NULL`, comments, clustering,
-table properties, new tables, then new constraints (FKs last). A dropped table or column, a type change that is
-not a widening (integers up, `FLOAT` to `DOUBLE`, `DATE` to `TIMESTAMP_NTZ`, `DECIMAL` keeping or growing scale
-and integer digits), or a partitioning change (the table is dropped and recreated) is refused with
-`DDL_DESTRUCTIVE_CHANGE` (exit 1, nothing written) unless `--allow-destructive`; a narrowed column is then
-dropped and re-added. A `--from` that is neither a file nor a known ref exits 3.
+statements that change, split into two files that it always writes both of (D69; the contract file may hold only
+its header). Run them in order, with your own fill in between:
+
+1. `alter.expand.sql` runs on a populated table and never tightens or drops a column: table and column renames,
+   dropped FKs, new columns (always nullable, because Delta rejects `NOT NULL` in `ADD COLUMN`), type widening
+   (`ALTER COLUMN ... TYPE`, which needs `delta.enableTypeWidening`), `DROP NOT NULL`, comments, clustering, table
+   properties and new tables.
+2. **The fill is yours.** Existing rows have no value in the new columns. STC never generates the `UPDATE` or
+   `MERGE`, because the fill can carry business rules only your team knows.
+3. `alter.contract.sql`: `SET NOT NULL` on the new columns, then on existing columns that become `NOT NULL`,
+   dropped and re-added constraints (primary-key swaps, CHECKs), destructive drops, then new FKs.
+
+When the contract file sets `NOT NULL` on new columns, the compile warns `ALTER_NEEDS_BACKFILL` (exit 0, both files
+written), naming each `table.column`; `--json` lists them in `details.columns` so a pipeline can build a checklist.
+Set `settings.diagnostics.ALTER_NEEDS_BACKFILL` to `off` to silence it, or to `error` to make the compile exit 1 and
+write nothing. The setting changes only the diagnostic: the SQL is byte-identical either way.
+
+```json
+$ stc compile ddl-databricks product/product.model.json --mode alter --from main --out build --json
+{
+  "data": {
+    "artifacts": [
+      { "mediaType": "application/sql", "path": "alter.expand.sql" },
+      { "mediaType": "application/sql", "path": "alter.contract.sql" }
+    ],
+    "out": "build",
+    "target": "ddl-databricks"
+  },
+  "diagnostics": [
+    {
+      "code": "ALTER_NEEDS_BACKFILL",
+      "details": { "columns": [{ "column": "term_months", "table": "loan" }] },
+      "file": "product/product.model.json",
+      "hint": "Run alter.expand.sql, fill the columns with your own UPDATE or MERGE, then run alter.contract.sql.",
+      "message": "Fill loan.term_months before running alter.contract.sql: it sets them NOT NULL, and existing rows have no value in them.",
+      "objectId": null,
+      "path": "/physical",
+      "severity": "warning"
+    }
+  ],
+  "exitCode": 0,
+  "ok": true,
+  "writes": ["build/alter.expand.sql", "build/alter.contract.sql"]
+}
+```
+
+A dropped table or column, a type change that is not a widening (integers up, `FLOAT` to `DOUBLE`, `DATE` to
+`TIMESTAMP_NTZ`, `DECIMAL` keeping or growing scale and integer digits), or a partitioning change (the table is
+dropped and recreated) is refused with `DDL_DESTRUCTIVE_CHANGE` (exit 1, nothing written) unless
+`--allow-destructive`; the drop then goes in the contract file, and a narrowed column is dropped and re-added there
+(its `SET NOT NULL` fails if the table has rows: the old values are gone). A `--from` that is neither a file nor a
+known ref exits 3.
 
 ```json
 $ stc compile ddl-databricks product/product.model.json --mode alter --from main --json
