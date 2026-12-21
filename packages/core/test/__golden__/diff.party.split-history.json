@@ -1,0 +1,185 @@
+[
+  {
+    "kind": "changed",
+    "section": "meta",
+    "entity": "model",
+    "id": "party",
+    "fields": [
+      {
+        "path": "/formatVersion",
+        "before": "1.2",
+        "after": "1.9"
+      }
+    ]
+  },
+  {
+    "kind": "changed",
+    "section": "objects",
+    "entity": "object",
+    "id": "obj_party",
+    "fields": [
+      {
+        "path": "/physicalization/history",
+        "after": "scd2"
+      }
+    ]
+  },
+  {
+    "kind": "changed",
+    "section": "objects",
+    "entity": "object",
+    "id": "obj_person",
+    "fields": [
+      {
+        "path": "/physicalization",
+        "after": {
+          "history": "scd2",
+          "pattern": "1:1"
+        }
+      }
+    ]
+  },
+  {
+    "kind": "changed",
+    "section": "physical",
+    "entity": "physicalObject",
+    "id": "tbl_loan_application",
+    "fields": [
+      {
+        "path": "/foreignKeys",
+        "before": [
+          {
+            "columns": [
+              "col_loan_application__party_number"
+            ],
+            "realizes": "rel_person_application",
+            "references": {
+              "columns": [
+                "col_person__party_number"
+              ],
+              "table": "tbl_person"
+            }
+          }
+        ],
+        "after": [
+          {
+            "columns": [
+              "col_loan_application__person_sk"
+            ],
+            "realizes": "rel_person_application",
+            "references": {
+              "columns": [
+                "col_person__surrogate_key"
+              ],
+              "table": "tbl_person"
+            }
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "kind": "changed",
+    "section": "physical",
+    "entity": "physicalObject",
+    "id": "tbl_party",
+    "fields": [
+      {
+        "path": "/primaryKey",
+        "before": [
+          "col_party__party_number"
+        ],
+        "after": [
+          "col_party__surrogate_key"
+        ]
+      }
+    ]
+  },
+  {
+    "kind": "changed",
+    "section": "physical",
+    "entity": "physicalObject",
+    "id": "tbl_person",
+    "fields": [
+      {
+        "path": "/primaryKey",
+        "before": [
+          "col_person__party_number"
+        ],
+        "after": [
+          "col_person__surrogate_key"
+        ]
+      }
+    ]
+  },
+  {
+    "kind": "removed",
+    "section": "physical",
+    "entity": "physicalColumn",
+    "id": "col_loan_application__party_number",
+    "parentId": "tbl_loan_application"
+  },
+  {
+    "kind": "added",
+    "section": "physical",
+    "entity": "physicalColumn",
+    "id": "col_loan_application__person_sk",
+    "parentId": "tbl_loan_application"
+  },
+  {
+    "kind": "added",
+    "section": "physical",
+    "entity": "physicalColumn",
+    "id": "col_party__is_current",
+    "parentId": "tbl_party"
+  },
+  {
+    "kind": "added",
+    "section": "physical",
+    "entity": "physicalColumn",
+    "id": "col_party__surrogate_key",
+    "parentId": "tbl_party"
+  },
+  {
+    "kind": "added",
+    "section": "physical",
+    "entity": "physicalColumn",
+    "id": "col_party__valid_from",
+    "parentId": "tbl_party"
+  },
+  {
+    "kind": "added",
+    "section": "physical",
+    "entity": "physicalColumn",
+    "id": "col_party__valid_to",
+    "parentId": "tbl_party"
+  },
+  {
+    "kind": "added",
+    "section": "physical",
+    "entity": "physicalColumn",
+    "id": "col_person__is_current",
+    "parentId": "tbl_person"
+  },
+  {
+    "kind": "added",
+    "section": "physical",
+    "entity": "physicalColumn",
+    "id": "col_person__surrogate_key",
+    "parentId": "tbl_person"
+  },
+  {
+    "kind": "added",
+    "section": "physical",
+    "entity": "physicalColumn",
+    "id": "col_person__valid_from",
+    "parentId": "tbl_person"
+  },
+  {
+    "kind": "added",
+    "section": "physical",
+    "entity": "physicalColumn",
+    "id": "col_person__valid_to",
+    "parentId": "tbl_person"
+  }
+]

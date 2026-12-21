@@ -1,7 +1,7 @@
 import { uniqueId, type RegistryView } from '@stc/core';
 import type { DqOp, Expectation, ExpectationCheck, Expr } from '@stc/schema';
 import type { ModelDoc } from '@stc/schema';
-import { isScd2 } from './resolve.js';
+import { isScd2, rolledUpInto } from './resolve.js';
 
 export type AddExpectationOp = Extract<DqOp, { op: 'addExpectation' }>;
 
@@ -45,9 +45,10 @@ export function seed(model: ModelDoc, registry?: RegistryView): AddExpectationOp
     }
     const pk = o.attributes.filter((a) => a.keyRole === 'primary').map((a) => a.id);
     // An scd2 key repeats per version; noOverlap covers it instead.
-    if (pk.length && !isScd2(o)) add(`${slug(o.id)}_primary_key`, `${o.name} primary key is unique`, { kind: 'unique', attrs: pk as [string, ...string[]] });
+    if (pk.length && !isScd2(o, model)) add(`${slug(o.id)}_primary_key`, `${o.name} primary key is unique`, { kind: 'unique', attrs: pk as [string, ...string[]] });
     for (const r of o.rules ?? []) add(`${slug(o.id)}_${r.name}`, `${o.name}: ${r.name}`, { kind: 'rowRule', object: o.id, expr: r.expr });
-    if (isScd2(o)) {
+    // A rolled-up subtype's versions are rows of its supertype's table, which the supertype's checks already cover.
+    if (isScd2(o, model) && !rolledUpInto(o, model)) {
       add(`${slug(o.id)}_no_overlap`, `${o.name} versions do not overlap`, { kind: 'noOverlap', object: o.id });
       add(`${slug(o.id)}_no_gaps`, `${o.name} versions leave no gaps`, { kind: 'noGaps', object: o.id });
     }

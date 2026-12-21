@@ -10,7 +10,6 @@ import { physicalizationFix } from './fix.js';
 import { namingProblem, physicalName } from './naming.js';
 import { bridge, pinMatches, withForeignKey, type BridgeInput, type Connection, type End } from './patterns/bridge.js';
 import { keyAttributes, oneToOne } from './patterns/one-to-one.js';
-import { scd2 } from './patterns/scd2.js';
 import { realizedBySupertype, subtypeRollup, subtypeSplit } from './patterns/subtype.js';
 import { physicalType, type TypedValue } from './types.js';
 
@@ -49,7 +48,7 @@ export interface PatternDef {
   expand(input: PatternInput, ctx: PhysCtx): PhysicalObject[];
 }
 
-export const PATTERNS: readonly PatternDef[] = [oneToOne, bridge, scd2, subtypeRollup, subtypeSplit];
+export const PATTERNS: readonly PatternDef[] = [oneToOne, bridge, subtypeRollup, subtypeSplit];
 
 export interface PhysicalizeResult {
   /** Sorted by ID. */
@@ -94,12 +93,18 @@ export function physicalize(model: ModelDoc, registry?: RegistryView, patterns: 
     // without key attributes by its surrogate whatever the setting.
     const refs = ctx.setting('fkReferences', c.params, c.paramsPath).value ?? 'surrogateKey';
     const withKeys = (e: NonNullable<typeof c.from>): End | undefined => {
+      // A table with history repeats its key attributes per version, so an FK onto them is not unique on its own (Mike, #86).
+      const versioned = (): void => {
+        if (!e.table.columns.some((x) => x.role === 'validFrom')) return;
+        ctx.diags.push(diag('SCD2_FK_BUSINESS_KEY', c.path, c.source, `${c.source} references the history (scd2) table of ${e.object.id} by its primary-key attributes rather than its surrogate key, and they repeat across versions; give ${e.object.id} a surrogate key (or set fkReferences to surrogateKey), or join on the key attributes with the valid-from/valid-to filters applied to both tables.`, `Give ${e.object.id} a surrogate key, or apply bi-temporal filters on both sides of the join.`));
+      };
       const sk = e.table.columns.find((x) => x.role === 'surrogateKey');
       const bySk = (col: PhysicalColumn): End => ({ ...e, keys: [{ slug: `${e.table.id.slice('tbl_'.length)}_sk`, col }] });
       if (sk && refs === 'surrogateKey') return bySk(sk);
       // A subtype.split subtype table is keyed by its supertype's key, held in the FK its own object realizes.
       const inherited = e.table.foreignKeys?.find((f) => f.realizes === e.object.id);
       if (inherited) {
+        versioned();
         return {
           ...e,
           keys: inherited.columns.flatMap((id) => e.table.columns.filter((x) => x.id === id)).map((col) =>
@@ -112,10 +117,7 @@ export function physicalize(model: ModelDoc, registry?: RegistryView, patterns: 
         return col ? [{ attr: a.id, slug: a.id.slice('att_'.length), col }] : [];
       });
       if (keys.length) {
-        // A table with history repeats its key attributes per version, so this FK is not unique on its own (Mike, #86).
-        if (e.table.generatedBy.pattern === 'scd2') {
-          ctx.diags.push(diag('SCD2_FK_BUSINESS_KEY', c.path, c.source, `${c.source} references the history (scd2) table of ${e.object.id} by its primary-key attributes rather than its surrogate key, and they repeat across versions; give ${e.object.id} a surrogate key (or set fkReferences to surrogateKey), or join on the key attributes with the valid-from/valid-to filters applied to both tables.`, `Give ${e.object.id} a surrogate key, or apply bi-temporal filters on both sides of the join.`));
-        }
+        versioned();
         return { ...e, keys };
       }
       if (sk) return bySk(sk);
@@ -288,13 +290,7 @@ function objectTables(model: ModelDoc, ctx: PhysCtx, pattern: (id: string) => Pa
     .map((object, i) => ({ object, path: `/objects/${i}` }))
     .filter(({ object }) => object.layers.includes('logical') && !realizedBySupertype(object, model.objects))
     .sort((a, b) => byId(a.object, b.object))
-    .flatMap(({ object, path }) => pattern(patternOf(object)).expand({ kind: 'object', object, path }, ctx));
-}
-
-/** The pattern that expands `o`. 1:1 with history scd2 runs as pattern scd2, so tables keep generatedBy scd2 from before D68. */
-function patternOf(o: ModelObject): string {
-  const p = o.physicalization;
-  return p?.history === 'scd2' && p.pattern === '1:1' ? 'scd2' : (p?.pattern ?? '1:1');
+    .flatMap(({ object, path }) => pattern(object.physicalization?.pattern ?? '1:1').expand({ kind: 'object', object, path }, ctx));
 }
 
 /** Table names are unique per model and column names per table (case-insensitive, as in Databricks). */

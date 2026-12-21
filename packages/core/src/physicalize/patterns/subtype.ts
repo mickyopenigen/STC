@@ -3,7 +3,7 @@ import type { PatternDef, PatternInput, PhysCtx } from '../engine.js';
 import { physicalizationFix } from '../fix.js';
 import { physicalName } from '../naming.js';
 import { withForeignKey, type End } from './bridge.js';
-import { attributeColumns, columnId, objectTable } from './one-to-one.js';
+import { attributeColumns, columnId, keyAttributes, objectTable } from './one-to-one.js';
 
 type ObjectInput = Extract<PatternInput, { kind: 'object' }>;
 
@@ -14,14 +14,12 @@ function subtypes(input: ObjectInput, ctx: PhysCtx, rollup: boolean): ObjectInpu
     .map((object, i): ObjectInput => ({ kind: 'object', object, path: `/objects/${i}` }))
     .filter((s) => s.object.supertype === o.id && s.object.layers.includes('logical'))
     .sort((a, b) => (a.object.id < b.object.id ? -1 : 1));
-  if (o.physicalization?.history) ctx.invalid(`${path}/physicalization/history`, o.id, `${o.id} keeps history (${o.physicalization.history}) with ${o.physicalization.pattern}, which STC cannot physicalize yet.`, `Turn off history on ${o.id} for now, or give it pattern 1:1.`, physicalizationFix(ctx.model, `${path}/physicalization/history`, `Turn off history on ${o.id}`));
   if (!subs.length) ctx.invalid(`${path}/physicalization/pattern`, o.id, `${o.id} uses ${o.physicalization?.pattern}, but no logical object has it as supertype.`, `Set supertype ${o.id} on its subtypes, or give ${o.id} pattern 1:1.`);
   for (const { object: s, path: sp } of subs) {
     const p = s.physicalization;
     if (p && p.pattern !== '1:1') ctx.invalid(`${sp}/physicalization/pattern`, s.id, `${s.id} is physicalized by its supertype's ${o.physicalization?.pattern}; its own pattern can only be 1:1.`, `Set the pattern of ${s.id} to 1:1.`, physicalizationFix(ctx.model, `${sp}/physicalization/pattern`, `Set the pattern of ${s.id} to 1:1`, '1:1'));
-    // D68: under rollup the supertype's history decides; a split subtype's own history waits for #155.
+    // D68: under rollup the supertype's history decides; under split each subtype table versions on its own.
     if (p?.history && rollup) ctx.ignored(`${sp}/physicalization/history`, s.id, `${s.id} keeps history (${p.history}) but is rolled up into ${o.id}'s table, so ${o.id}'s history setting decides for it.`, `Turn off history on ${s.id}; set it on ${o.id} instead.`, physicalizationFix(ctx.model, `${sp}/physicalization/history`, `Turn off history on ${s.id}`));
-    if (p?.history && !rollup) ctx.invalid(`${sp}/physicalization/history`, s.id, `${s.id} keeps history (${p.history}) under ${o.id}'s subtype.split, which STC cannot physicalize yet.`, `Turn off history on ${s.id} for now.`, physicalizationFix(ctx.model, `${sp}/physicalization/history`, `Turn off history on ${s.id}`));
     const q = p?.params;
     if (rollup && (q?.partitionBy || q?.clusterBy || q?.tableProperties || q?.surrogateKey || q?.auditColumns || q?.scd2)) {
       ctx.ignored(`${sp}/physicalization/params`, s.id, `${s.id} is rolled up into ${o.id}'s table, so only params.columns apply to it.`, `Remove every param except columns from ${s.id}.`);
@@ -58,13 +56,18 @@ export const subtypeRollup: PatternDef = {
       role: 'discriminator',
     };
     const extra = [discriminator, ...subs.flatMap((s) => attributeColumns(s.object, s.path, t.id, taken, ctx, true))];
-    const at = t.columns.findIndex((c) => c.role === 'audit');
+    const at = t.columns.findIndex((c) => c.role === 'validFrom' || c.role === 'audit');
     const columns = at < 0 ? [...t.columns, ...extra] : [...t.columns.slice(0, at), ...extra, ...t.columns.slice(at)];
     return [{ ...t, realizes: [o.id, ...subs.map((s) => s.object.id)], columns }];
   },
 };
 
-/** A supertype table plus one table per subtype with its own attributes, keyed by the supertype's key (PK and FK). */
+/**
+ * A supertype table plus one table per subtype with its own attributes, linked to the supertype by its key (FK). The
+ * link is the supertype's primary key, or its business key when the supertype keeps history (its primary key then
+ * names one version). A subtype without history takes the link as its primary key; one with history versions on its
+ * own surrogate key (D68).
+ */
 export const subtypeSplit: PatternDef = {
   id: 'subtype.split',
   expand(input, ctx) {
@@ -72,8 +75,12 @@ export const subtypeSplit: PatternDef = {
     const { object: o, path } = input;
     const subs = subtypes(input, ctx, false);
     const sup = objectTable(o, path, ctx, 'subtype.split');
-    const keys = (sup.primaryKey ?? []).flatMap((id) => sup.columns.filter((c) => c.id === id));
-    if (!keys.length) ctx.invalid(path, o.id, `${o.id} uses subtype.split, which needs a primary or surrogate key to share with its subtypes.`, `Give ${o.id} a primary key (Key: primary), or set settings.surrogateKey.strategy.`);
+    const versioned = !!o.physicalization?.history;
+    const keys = versioned
+      ? sup.columns.filter((c) => c.realizes !== undefined && keyAttributes(o).some((a) => a.id === c.realizes))
+      : (sup.primaryKey ?? []).flatMap((id) => sup.columns.filter((c) => c.id === id));
+    if (!keys.length && versioned) ctx.invalid(path, o.id, `${o.id} keeps history with subtype.split, so its subtypes link to it by its business key, and it has none.`, `Give ${o.id} a primary key (Key: primary).`);
+    else if (!keys.length) ctx.invalid(path, o.id, `${o.id} uses subtype.split, which needs a primary or surrogate key to share with its subtypes.`, `Give ${o.id} a primary key (Key: primary), or set settings.surrogateKey.strategy.`);
     const end: End = {
       end: 'to',
       modelId: ctx.model.model.id,
@@ -87,8 +94,12 @@ export const subtypeSplit: PatternDef = {
       const out = withForeignKey(t, end, c, ctx, false);
       // Key columns first; they carry the supertype key attribute they mirror so relationships can reference them.
       const fk = out.columns.filter((x) => x.role === 'foreignKey').map((x, i) => ({ ...x, ...(end.keys[i]?.attr && { realizes: end.keys[i].attr }) }));
-      const columns = [...fk, ...out.columns.filter((x) => x.role !== 'foreignKey')];
-      return { ...out, columns, ...(fk.length ? { primaryKey: fk.map((x) => x.id) } : {}) };
+      const sk = out.columns.filter((x) => x.role === 'surrogateKey');
+      const columns = [...sk, ...fk, ...out.columns.filter((x) => x.role !== 'surrogateKey' && x.role !== 'foreignKey')];
+      // With history and no surrogate key, the link repeats per version, so valid-from joins it (SCD2_NO_SURROGATE).
+      const from = out.columns.find((x) => x.role === 'validFrom');
+      const primaryKey = sk.length ? sk : from ? [...fk, from] : fk;
+      return { ...out, columns, ...(fk.length || sk.length ? { primaryKey: primaryKey.map((x) => x.id) } : {}) };
     });
     return [sup, ...tables];
   },

@@ -38,10 +38,21 @@ export function vvlOf(attr: Attribute, attrModel: ModelDoc, s: Scope): Vvl | und
   return m?.vvls.find((v) => v.id === id);
 }
 
-/** Business key of an object with history: its primary-key attributes (D67). */
-export function businessKey(o: ModelObject): string[] {
-  return o.attributes.filter((a) => a.keyRole === 'primary').map((a) => a.id);
+const supertypeOf = (o: ModelObject, m: ModelDoc): ModelObject | undefined => (o.supertype === undefined ? undefined : m.objects.find((x) => x.id === o.supertype));
+const keyOf = (o: ModelObject): string[] => o.attributes.filter((a) => a.keyRole === 'primary').map((a) => a.id);
+
+/** Business key of an object with history: its primary-key attributes (D67), else its supertype's, which a subtype's table carries. */
+export function businessKey(o: ModelObject, m: ModelDoc): string[] {
+  const own = keyOf(o);
+  const sup = supertypeOf(o, m);
+  return own.length || !sup ? own : keyOf(sup);
 }
 
-/** Keeps history scd2 (D68), so its table has validity intervals. */
-export const isScd2 = (o: ModelObject): boolean => o.physicalization?.history === 'scd2';
+/** The supertype whose subtype.rollup table holds `o`'s rows, if any. */
+export function rolledUpInto(o: ModelObject, m: ModelDoc): ModelObject | undefined {
+  const sup = supertypeOf(o, m);
+  return sup?.physicalization?.pattern === 'subtype.rollup' ? sup : undefined;
+}
+
+/** Keeps history scd2 (D68), so its table has validity intervals; a subtype rolled up into its supertype's table follows the supertype. */
+export const isScd2 = (o: ModelObject, m: ModelDoc): boolean => (rolledUpInto(o, m) ?? o).physicalization?.history === 'scd2';

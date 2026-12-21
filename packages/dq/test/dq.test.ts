@@ -61,6 +61,15 @@ describe('toSql (duckdb)', () => {
     expectGolden(import.meta.url, 'retail-lending.duckdb.sql', sql(product) + '\n' + sql(customer));
   });
 
+  it('versions of a split subtype with history are keyed by its supertype business key (D68)', () => {
+    const party = loadOk<ModelDoc>(read(new URL('../../core/test/__golden__/physical.subtype.split.history.party.json', import.meta.url)), modelKind);
+    const e = seed(party).map(asExpectation).find((x) => x.check.kind === 'noOverlap' && x.check.object === 'obj_person');
+    expect(toSql(e!, 'duckdb', party)).toContain('FROM "party"."person" QUALIFY max(coalesce("valid_to", CAST(\'infinity\' AS TIMESTAMP))) OVER (PARTITION BY "party_number"');
+    const rolled = loadOk<ModelDoc>(read(new URL('../../core/test/__golden__/physical.subtype.rollup.history.party.json', import.meta.url)), modelKind);
+    const own = { ...rolled, objects: rolled.objects.map((o) => (o.id === 'obj_person' ? { ...o, physicalization: { pattern: '1:1' as const, history: 'scd2' as const } } : o)) };
+    expect(seed(own).filter((x) => x.check.kind === 'noOverlap').map((x) => x.check)).toEqual([{ kind: 'noOverlap', object: 'obj_party' }]);
+  });
+
   it('quotes identifiers and string literals', () => {
     const e = { id: 'exp_q', name: 'q', severity: 'error', source: 'human', check: { kind: 'rowRule', object: 'obj_facility', expr: { op: 'eq', left: { attr: 'att_reference' }, right: { value: "O'Brien" } } } } as const;
     expect(toSql(e, 'duckdb', lending, view)).toBe(`SELECT * FROM "lending"."facility" WHERE ("reference" = 'O''Brien') IS FALSE`);
