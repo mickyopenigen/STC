@@ -426,8 +426,8 @@
     "items": [
       {
         "id": "o-phys-pattern",
-        "t": "Customer popover → Physicalization → Pattern: scd2.",
-        "e": "Options (none), 1:1, scd2.",
+        "t": "Customer popover → Physicalization → Pattern: 1:1, then tick Keep history (versions).",
+        "e": "Options (none), 1:1. Keep history (versions) is ticked.",
         "s": "“1:1” here means one table per object, which reads like a cardinality."
       },
       {
@@ -493,7 +493,7 @@
     "items": [
       {
         "id": "prob-badge",
-        "t": "Make a mistake: in Customer's Physicalization parameters enter {\"columns\": [{\"attr\": \"att_customer_number\", \"physicalName\": \"valid_from\"}]} (a column name scd2 already uses). Look at Customer's name bar.",
+        "t": "Make a mistake: in Customer's Physicalization parameters enter {\"columns\": [{\"attr\": \"att_customer_number\", \"physicalName\": \"valid_from\"}]} (a column name history already uses). Look at Customer's name bar.",
         "e": "A red count badge (errors) or amber one (warnings). Edges can carry badges too."
       },
       {

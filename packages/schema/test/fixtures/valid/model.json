@@ -162,7 +162,8 @@
           ],
           "partitionBy": ["att_status"]
         },
-        "pattern": "scd2"
+        "history": true,
+        "pattern": "1:1"
       },
       "rules": [
         {

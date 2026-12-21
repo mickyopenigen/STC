@@ -1,6 +1,6 @@
 {
   "$schema": "https://schemas.stc.invalid/model.schema.v1.json",
-  "formatVersion": "1.0",
+  "formatVersion": "1.9",
   "model": {
     "description": "Fictional retail-lending customer domain.",
     "id": "customer",
@@ -164,6 +164,7 @@
       ],
       "name": "Customer",
       "physicalization": {
+        "history": true,
         "params": {
           "columns": [
             {
@@ -175,7 +176,7 @@
             "att_status"
           ]
         },
-        "pattern": "scd2"
+        "pattern": "1:1"
       },
       "rules": [
         {

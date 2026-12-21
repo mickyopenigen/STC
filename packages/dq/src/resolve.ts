@@ -38,9 +38,10 @@ export function vvlOf(attr: Attribute, attrModel: ModelDoc, s: Scope): Vvl | und
   return m?.vvls.find((v) => v.id === id);
 }
 
-/** Business key of an scd2 object: its primary-key attributes (D67). */
+/** Business key of an object with history: its primary-key attributes (D67). */
 export function businessKey(o: ModelObject): string[] {
   return o.attributes.filter((a) => a.keyRole === 'primary').map((a) => a.id);
 }
 
-export const isScd2 = (o: ModelObject): boolean => o.physicalization?.pattern === 'scd2';
+/** Keeps history (D68), so its table has validity intervals. */
+export const isScd2 = (o: ModelObject): boolean => o.physicalization?.history === true;

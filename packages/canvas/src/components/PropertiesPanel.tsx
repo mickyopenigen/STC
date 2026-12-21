@@ -249,7 +249,9 @@ function PhysicalizationEditor({
 }) {
   const pattern = value?.pattern;
   const set = (p: unknown, params: unknown) => {
-    const next = { ...(p !== undefined ? { pattern: p } : {}), ...(params !== undefined ? { params } : {}) };
+    // history (D68) rides along with any pattern or params edit.
+    const keep = value && 'history' in value && value.history ? { history: true } : {};
+    const next = { ...keep, ...(p !== undefined ? { pattern: p } : {}), ...(params !== undefined ? { params } : {}) };
     const empty = patternRequired ? p === undefined : !Object.keys(next).length;
     emit(edit.setPhysicalization(target, empty ? null : (next as ObjectPhysicalization)));
   };
@@ -342,7 +344,7 @@ export function PropertiesPanel({ doc, selection, select, emit }: PropertiesPane
     // Subtype patterns only for a supertype; a subtype its supertype's subtype.* pattern realizes gets only 1:1 (#147, SPEC Subtypes).
     const sup = doc.objects.find((o) => o.id === object.supertype);
     const via = sup?.layers.includes('logical') && sup.physicalization?.pattern.startsWith('subtype.') ? sup.physicalization.pattern : undefined;
-    const patterns = via ? ['1:1'] : doc.objects.some((o) => o.supertype === object.id) ? ['1:1', 'scd2', 'subtype.rollup', 'subtype.split'] : ['1:1', 'scd2'];
+    const patterns = via ? ['1:1'] : doc.objects.some((o) => o.supertype === object.id) ? ['1:1', 'subtype.rollup', 'subtype.split'] : ['1:1'];
     return (
       <aside className="stc-panel" aria-label={`Properties of object ${object.name}`}>
         <h2>{object.name}</h2>
@@ -441,6 +443,21 @@ export function PropertiesPanel({ doc, selection, select, emit }: PropertiesPane
             <p className="stc-muted">
               Its tables come from {sup!.name}&apos;s {via}, so its pattern can only be 1:1{via === 'subtype.rollup' ? ' and only params.columns apply' : ''}.
             </p>
+          )}
+          {/* shortcut: 1:1 only until #155 physicalizes history under subtype patterns; #156 owns the full switch. */}
+          {phys?.pattern === '1:1' && !via && (
+            <label className="stc-field">
+              <input
+                type="checkbox"
+                checked={!!phys.history}
+                onChange={(e) => {
+                  const next = { ...phys, history: true };
+                  if (!e.target.checked) delete (next as { history?: boolean }).history;
+                  emit(edit.setPhysicalization(object.id, next));
+                }}
+              />{' '}
+              Keep history (versions)
+            </label>
           )}
           {phys?.pattern === 'subtype.rollup' && (
             <Field

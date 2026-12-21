@@ -41,3 +41,21 @@ export function upgradeBusinessKey(v: unknown): { ok: true; value: unknown } | {
   });
   return errors.length ? { ok: false, errors } : { ok: true, value: { ...v, objects } };
 }
+
+/**
+ * Before formatVersion 1.9 history was pattern `scd2`; now it is `history: true` on pattern `1:1` (D68), and
+ * `params.scd2` keeps the column names. A rewritten file says 1.9, since its content is in 1.9 form.
+ */
+export function upgradeHistory(v: unknown): unknown {
+  const scd2 = (o: unknown): o is Obj & { physicalization: Obj } => isObj(o) && isObj(o.physicalization) && o.physicalization.pattern === 'scd2';
+  if (!isObj(v) || !Array.isArray(v.objects) || !v.objects.some(scd2)) return v;
+  const objects = v.objects.map((o: unknown) => (scd2(o) ? { ...o, physicalization: { ...o.physicalization, pattern: '1:1', history: true } } : o));
+  const minor = typeof v.formatVersion === 'string' ? /^1\.(\d+)$/.exec(v.formatVersion)?.[1] : undefined;
+  return { ...v, objects, ...(minor !== undefined && Number(minor) < 9 && { formatVersion: '1.9' }) };
+}
+
+/** Every model upgrade, oldest first. */
+export function upgradeModel(v: unknown): ReturnType<typeof upgradeBusinessKey> {
+  const r = upgradeBusinessKey(v);
+  return r.ok ? { ok: true, value: upgradeHistory(r.value) } : r;
+}

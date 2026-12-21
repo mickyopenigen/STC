@@ -989,10 +989,13 @@
         "pattern": {
           "enum": [
             "1:1",
-            "scd2",
             "subtype.rollup",
             "subtype.split"
           ]
+        },
+        "history": {
+          "description": "Keep history: one row per version with valid-from/valid-to/is-current columns (named by params.scd2, else settings.scd2). A modifier, not a pattern: it combines with the pattern and replaces pattern scd2, which older files upgrade to on load (D68). Omitted or false means no history. Model formatVersion 1.9 (D56).",
+          "type": "boolean"
         },
         "params": {
           "title": "ObjectPhysicalizationParams",
@@ -1447,7 +1450,7 @@
     },
     "scd2Settings": {
       "title": "Scd2Settings",
-      "description": "Physical column names the scd2 pattern adds.",
+      "description": "Physical column names that history (physicalization.history, D68) adds.",
       "type": "object",
       "properties": {
         "validFrom": {

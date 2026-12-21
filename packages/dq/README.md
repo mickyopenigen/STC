@@ -21,7 +21,7 @@ toSql(expectation, 'duckdb', model, registry?): string // failing-rows query; ne
   `ctx.registry.model(doc.model)`; without a registry it warns `REF_CROSS_UNCHECKED` on `/model`.
 - **`seed`:** per attribute `notNull` (nullable false), `inVvl` (vvlRef), `range` (min/max), `format`
   (pattern), `unique`, each scoped by the attribute's `applicableWhen`; per object a primary-key `unique`
-  (not on scd2 objects), a `rowRule` per rule, and `noOverlap` + `noGaps` for scd2; `referential` per
+  (not on objects with history), a `rowRule` per rule, and `noOverlap` + `noGaps` for objects with history; `referential` per
   relationship and per registry link this model owns. All severity `error`, source `generated`, IDs from the
   model IDs. Same model, same ops.
 - **`checkSatisfiable`:** duplicate IDs; references (`REF_DANGLING`, `REF_CROSS_*`, `VVL_CODE_UNKNOWN`);
@@ -39,7 +39,7 @@ toSql(expectation, 'duckdb', model, registry?): string // failing-rows query; ne
 - **`unique`** ignores rows with a NULL key column. **`aggregate`** fails when the comparison is not TRUE,
   so an aggregate over no rows (NULL) fails. **`referential`** checks every FK realizing the relationship,
   skipping FKs with a NULL column (MATCH SIMPLE).
-- **scd2 intervals** are half-open `[valid_from, valid_to)`, `valid_to` NULL on the current version, per
+- **History (scd2) intervals** are half-open `[valid_from, valid_to)`, `valid_to` NULL on the current version, per
   business key (the primary-key attributes, `keyRole: "primary"`). `noOverlap` fails a version that starts
   before an earlier one ends; `noGaps` fails a version whose successor starts after it ends.
 
