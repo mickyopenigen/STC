@@ -49,9 +49,13 @@ export function plainText(doc: ModelDoc, d: Diagnostic): string | undefined {
   const o = doc.objects.find((x) => x.id === d.objectId);
   if (!o) return undefined;
   if (d.code === 'SUPERTYPE_INVALID') return `${o.name}: "Is a kind of" must name an existing object, and kinds cannot loop back to themselves. Pick another object, or Nothing (standalone).`;
+  const supOf = doc.objects.find((x) => x.id === o.supertype);
+  // A kind with its own pattern while its supertype's subtype.* pattern stores it (#164).
+  if (d.code === 'PHYS_PARAM_INVALID' && d.path.endsWith('/physicalization/pattern') && supOf?.physicalization?.pattern.startsWith('subtype.') && o.physicalization?.pattern !== '1:1')
+    return `${o.name} is a kind of ${supOf.name}, so ${supOf.name}'s settings decide how it is stored; it cannot have its own pattern. Reset it to stored with ${supOf.name}.`;
   if (d.code !== 'PHYS_PARAM_IGNORED') return undefined;
   if (d.path.endsWith('/params/discriminatorColumn')) return `${o.name}: Kind column name only applies when kinds are stored as one table for all kinds, so it is ignored. Clear it.`;
-  const sup = doc.objects.find((x) => x.id === o.supertype)?.name;
+  const sup = supOf?.name;
   if (!sup) return undefined;
   const rolled = `${o.name} is stored in ${sup}'s table (one table for all kinds)`;
   if (d.path.endsWith('/physicalization/history')) return `${rolled}, so ${sup}'s history setting decides for it. Turn history off on ${o.name}.`;
