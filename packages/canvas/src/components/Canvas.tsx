@@ -272,17 +272,22 @@ export function Canvas({ state, layer, onLayerChange, host, rejected, landscapeR
   const graph = useMemo(
     () =>
       doc
-        ? buildGraph(doc, layer, { ...(diagram ? { diagramId: diagram.id } : {}), ...(registry ? { registry } : {}), ...(ghosts ? { ghosts } : {}) })
+        ? // Without a diagram, the seed being named is the layout shown, so unsaved moves and auto-layout stay drawn (#140).
+          buildGraph(!diagram && seed ? { ...doc, diagrams: [{ id: 'dgm_unsaved', name: '', nodes: seed }] } : doc, layer, {
+            ...(diagram ? { diagramId: diagram.id } : {}),
+            ...(registry ? { registry } : {}),
+            ...(ghosts ? { ghosts } : {}),
+          })
         : null,
-    [doc, layer, diagram, registry, ghosts],
+    [doc, layer, diagram, seed, registry, ghosts],
   );
   const editable = doc !== null && layer !== 'physical';
   // Diagram and layout actions work on every layer.
   const layoutable = doc !== null;
-  // The diagram's nodes, less table nodes whose table re-physicalization removed: the next layout save drops them (D65).
+  // The diagram's nodes (or, without one, the unsaved seed), less table nodes whose table re-physicalization removed: the next layout save drops them (D65).
   const kept = useMemo(
-    () => (diagram?.nodes ?? []).filter((n) => !n.ref.startsWith('tbl_') || doc?.physical.some((t) => t.id === n.ref)),
-    [diagram, doc],
+    () => (diagram?.nodes ?? seed ?? []).filter((n) => !n.ref.startsWith('tbl_') || doc?.physical.some((t) => t.id === n.ref)),
+    [diagram, seed, doc],
   );
   const selectedAttr = selection?.kind === 'attribute' ? selection.id : undefined;
   const selected = useMemo(

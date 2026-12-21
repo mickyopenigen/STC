@@ -182,6 +182,16 @@ const steps = {
     const ok = text.includes('Positions are saved in a diagram, and this model has none yet') && value === 'Main';
     return (ok ? PASS : DIFFERS)(`Bar: "${text.replace(/\s+/g, ' ')}", name pre-filled "${value}".`);
   },
+  'move-kept': async () => {
+    const before = await node('Customer').boundingBox();
+    await header('Loan').click();
+    await settle();
+    const l = await centre(header('Loan'));
+    await drag(l, { x: l.x + 3, y: l.y + 3 });
+    const after = await node('Customer').boundingBox();
+    const ok = before.x === after.x && before.y === after.y && (await page.locator('.stc-rename').isVisible());
+    return (ok ? PASS : FAIL)(`Customer at ${before.x},${before.y} before the click and nudge, ${after.x},${after.y} after (#140).`);
+  },
   'create-diagram': async () => {
     const rej = await act(() => page.getByRole('button', { name: 'Create diagram' }).click());
     const sel = toolbar().getByLabel('Diagram');
