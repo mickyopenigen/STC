@@ -301,6 +301,54 @@ describe('VVL manager', () => {
   });
 });
 
+describe('VVL pill and imported VVLs (#143)', () => {
+  const reference = exampleModel('reference');
+  const i = reference.vvls.findIndex((v) => v.id === 'vvl_country');
+  const country = { ref: 'reference:vvl_country', modelName: 'Reference', vvl: reference.vvls[i]!, path: `/vvls/${i}` };
+  // Address › Country uses reference:vvl_country in the example.
+  const pill = (container: HTMLElement) => container.querySelector<HTMLButtonElement>('button.stc-vvl-pill[aria-label="Allowed values of Country: Country"]')!;
+
+  it('the pill tooltip lists the codes, cut after 10', () => {
+    const { container } = setup(exampleModel('customer'), 'logical', { importedVvls: [country] });
+    expect(pill(container).title).toBe('Allowed values (Country): DE, GB, IE, NL');
+    cleanup();
+    const many = { ...country, vvl: { ...country.vvl, values: Array.from({ length: 13 }, (_, n) => ({ code: `C${n}` })) } };
+    const again = setup(exampleModel('customer'), 'logical', { importedVvls: [many] });
+    expect(pill(again.container).title).toBe('Allowed values (Country): C0, C1, C2, C3, C4, C5, C6, C7, C8, C9 and 3 more');
+  });
+
+  it('clicking the pill opens the panel at that VVL, highlighted and focused, and emits no ops', () => {
+    const { container, posted } = setup(exampleModel('customer'), 'logical', { importedVvls: [country] });
+    expect(pill(container).tagName).toBe('BUTTON'); // a native button: Tab reaches it, Enter and Space activate it
+    fireEvent.keyDown(pill(container), { key: 'Enter' }); // not the node's Enter (open properties) nor its Delete
+    fireEvent.keyDown(pill(container), { key: 'Delete' });
+    expect(screen.queryByRole('dialog', { name: 'Properties' })).toBeNull();
+    fireEvent.click(pill(container));
+    const section = screen.getByRole('region', { name: 'VVL Country from Reference (read-only)' });
+    expect(section.className).toContain('stc-vvl-focus');
+    expect(document.activeElement).toBe(section);
+    expect(posted).toEqual([]);
+  });
+
+  it('imported values render read-only, with a link to the defining model', () => {
+    const { posted } = setup(exampleModel('customer'), 'logical', { importedVvls: [country] });
+    fireEvent.click(screen.getByText('Valid value lists'));
+    const section = screen.getByRole('region', { name: 'VVL Country from Reference (read-only)' });
+    expect([...section.querySelectorAll('tbody tr')].map((r) => r.textContent)).toEqual(['DEGermanyactive', 'GBUnited Kingdomactive', 'IEIrelandactive', 'NLNetherlandsactive']);
+    expect(section.textContent).toContain('Countries the fictional lender serves.');
+    expect(section.querySelectorAll('input, form').length).toBe(0);
+    expect(screen.getByLabelText('Uses of Country').textContent).toBe('Address › Country');
+    fireEvent.click(screen.getByText('Defined in Reference'));
+    expect(posted).toEqual([{ type: 'goToSource', location: { file: 'model', modelId: 'reference', id: 'vvl_country', path: country.path } }]);
+  });
+
+  it('an import the host could not resolve shows as not found', () => {
+    setup(exampleModel('customer'));
+    fireEvent.click(screen.getByText('Valid value lists'));
+    expect(screen.getByRole('region', { name: 'VVL reference:vvl_country (not found)' }).textContent).toContain('Not found');
+  });
+});
+
 describe('landscape', () => {
   it('shows registry models as clusters', () => {
     const { container } = setup(exampleModel('customer'));

@@ -55,7 +55,7 @@ describe('Canvas', () => {
     render(<Canvas state={stateFor(doc)} layer="logical" onLayerChange={() => {}} host={fakeHost().host} />);
     expect(document.querySelectorAll('svg[role="img"][aria-label="primary key"]').length).toBeGreaterThan(0);
     expect(screen.getByText('string(12)')).toBeTruthy();
-    expect(screen.getByTitle('Valid value list: Country')).toBeTruthy();
+    expect(screen.getByTitle('Allowed values (Country): GB')).toBeTruthy();
   });
 
   it('layer toggle is a labelled radio group that reports the chosen layer', () => {

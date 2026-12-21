@@ -2,7 +2,7 @@
 // The TextDocument is the source of truth: the canvas sends op batches, the host applies them through core and
 // writes the result back as one minimal edit (one undo step), then posts fresh state.
 import { applyText, CODES, load, modelKind, physicalizeText, validateText, type Diagnostic, type RegistryView } from '@stc/core';
-import type { CanvasToHost, GhostObject, HostToCanvas, StateMessage } from '@stc/canvas';
+import type { CanvasToHost, GhostObject, HostToCanvas, ImportedVvl, StateMessage } from '@stc/canvas';
 import type { ModelDoc } from '@stc/schema';
 
 /** The parts of a TextDocument a session needs. */
@@ -23,6 +23,7 @@ export function buildState(text: string, version: number, registry?: RegistryVie
   // Every diagnostic carries a hint (the code's generic fix when core has no specific one), for Problems and the canvas.
   const diagnostics = withHints(validateText('model', text, { gate: 'validate', registry }));
   const ghosts = loaded.ok && registry ? ghostsFor(loaded.doc, registry) : [];
+  const importedVvls = loaded.ok && registry ? importedVvlsFor(loaded.doc, registry) : [];
   return {
     type: 'state',
     version,
@@ -31,6 +32,7 @@ export function buildState(text: string, version: number, registry?: RegistryVie
     ...(registry ? { registry: registry.doc } : {}),
     physicalStale: diagnostics.some((d) => d.code === 'PHYSICAL_DRIFT' || d.code === 'PHYSICAL_ENGINE_VERSION'),
     ...(ghosts.length ? { ghosts } : {}),
+    ...(importedVvls.length ? { importedVvls } : {}),
   };
 }
 
@@ -45,6 +47,17 @@ export function ghostsFor(doc: ModelDoc, registry: RegistryView): GhostObject[] 
     const objects = registry.model(ref.slice(0, at))?.objects ?? [];
     const i = objects.findIndex((o) => o.id === ref.slice(at + 1));
     return i < 0 ? [] : [{ ref, object: objects[i]!, path: `/objects/${i}` }];
+  });
+}
+
+/** VVLs this model imports, in import order. One the registry cannot resolve is left out (the validator reports it). */
+export function importedVvlsFor(doc: ModelDoc, registry: RegistryView): ImportedVvl[] {
+  return doc.imports.flatMap((imp) => {
+    const source = registry.model(imp.model);
+    return imp.vvls.flatMap((id) => {
+      const i = source?.vvls.findIndex((v) => v.id === id) ?? -1;
+      return i < 0 ? [] : [{ ref: `${imp.model}:${id}`, modelName: source!.model.name, vvl: source!.vvls[i]!, path: `/vvls/${i}` }];
+    });
   });
 }
 

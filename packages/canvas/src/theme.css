@@ -102,6 +102,12 @@ body { background: var(--stc-bg); color: var(--stc-fg); font-family: var(--stc-f
 .stc-handle { width: 10px; height: 10px; background: var(--stc-accent); border: 1px solid var(--stc-bg); }
 /* Connect: row handles show on hover; the drop target and line turn accent (valid) or error (invalid). */
 .stc-rows > li { position: relative; }
+/* A row with a VVL pill: the pill is a button beside the row button (buttons do not nest). */
+.stc-rows > li:has(> .stc-vvl-pill) { display: flex; align-items: center; }
+.stc-rows > li > .stc-row { min-width: 0; }
+.stc-vvl-pill { border: 0; margin-right: 8px; cursor: pointer; font-family: inherit; }
+.stc-vvl-pill:hover { text-decoration: underline; }
+.stc-vvl-pill:focus-visible, .stc-vvl-focus { outline: 2px solid var(--stc-accent); outline-offset: 2px; }
 .stc-row-handle { width: 8px; height: 8px; opacity: 0; }
 .react-flow__node:hover .stc-row-handle, .stc-row-handle.connectingfrom, .stc-row-handle.connectingto { opacity: 1; }
 .react-flow__handle.connectingto:not(.valid) { background: var(--stc-error-border); }
