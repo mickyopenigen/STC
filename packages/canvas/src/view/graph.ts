@@ -1,7 +1,7 @@
 // Pure projection of a model onto what the canvas draws for one layer. No React, no DOM, no model logic
 // beyond reading: the canvas never derives or changes model state.
-import type { Attribute, Cardinality, ModelDoc, ModelObject, PhysicalObject, RegistryDoc, Relationship } from '@stc/schema';
-import type { GhostObject } from '../protocol.js';
+import type { Attribute, Cardinality, ModelDoc, ModelObject, PhysicalObject, RegistryDoc, Relationship, Vvl } from '@stc/schema';
+import type { GhostObject, ImportedVvl } from '../protocol.js';
 
 export type ViewLayer = 'conceptual' | 'logical' | 'physical';
 export const VIEW_LAYERS: readonly ViewLayer[] = ['conceptual', 'logical', 'physical'];
@@ -22,8 +22,12 @@ export interface AttrRow {
   name: string;
   type: string;
   key?: 'primary' | 'alternate';
-  /** Name of the referenced VVL, or the raw ref when it is not local. */
+  /** Name of the referenced VVL, or the raw ref when it is neither local nor resolved by the host. */
   vvl?: string;
+  /** The attribute's vvlRef as written, to open the VVL panel at it. */
+  vvlRef?: string;
+  /** The VVL's codes, when it is known. */
+  vvlCodes?: string[];
   nullable: boolean;
 }
 
@@ -175,6 +179,7 @@ export interface GraphOptions {
   diagramId?: string;
   registry?: RegistryDoc;
   ghosts?: readonly GhostObject[];
+  importedVvls?: readonly ImportedVvl[];
 }
 
 export function buildGraph(doc: ModelDoc, layer: ViewLayer, opts: GraphOptions = {}): ViewGraph {
@@ -189,15 +194,19 @@ export function buildGraph(doc: ModelDoc, layer: ViewLayer, opts: GraphOptions =
 
 const spaced = (g: ViewGraph): ViewGraph => ({ ...g, nodes: clearOverlaps(g.nodes) });
 
-function attrRows(o: ModelObject, vvlNames: ReadonlyMap<string, string>): AttrRow[] {
-  return o.attributes.map((a) => ({
-    id: a.id,
-    name: a.name,
-    type: typeLabel(a),
-    nullable: a.nullable ?? true,
-    ...(a.keyRole ? { key: a.keyRole } : {}),
-    ...(a.vvlRef !== undefined ? { vvl: vvlNames.get(a.vvlRef) ?? a.vvlRef } : {}),
-  }));
+function attrRows(o: ModelObject, vvls: ReadonlyMap<string, Vvl>): AttrRow[] {
+  return o.attributes.map((a) => {
+    const v = a.vvlRef === undefined ? undefined : vvls.get(a.vvlRef);
+    return {
+      id: a.id,
+      name: a.name,
+      type: typeLabel(a),
+      nullable: a.nullable ?? true,
+      ...(a.keyRole ? { key: a.keyRole } : {}),
+      ...(a.vvlRef !== undefined ? { vvl: v?.name ?? a.vvlRef, vvlRef: a.vvlRef } : {}),
+      ...(v ? { vvlCodes: v.values.map((x) => x.code) } : {}),
+    };
+  });
 }
 
 function logicalGraph(
@@ -207,12 +216,12 @@ function logicalGraph(
   ghostRefs: string[],
   opts: GraphOptions,
 ): ViewGraph {
-  const vvlNames = new Map(doc.vvls.map((v) => [v.id, v.name]));
+  const vvls = new Map<string, Vvl>([...doc.vvls.map((v) => [v.id, v] as const), ...(opts.importedVvls ?? []).map((i) => [i.ref, i.vvl] as const)]);
   const objects = doc.objects.filter((o) => (o.layers as string[]).includes(layer));
   const place = placer(objects.flatMap((o) => (positions.has(o.id) ? [{ y: positions.get(o.id)!.y, h: nodeHeight(o.attributes.length) }] : [])));
 
   const nodes: ViewNode[] = objects.map((o) => {
-    const attributes = layer === 'conceptual' ? null : attrRows(o, vvlNames);
+    const attributes = layer === 'conceptual' ? null : attrRows(o, vvls);
     const position = positions.get(o.id) ?? place(nodeHeight(attributes?.length ?? 0));
     return { id: o.id, type: 'object', position, data: { kind: 'object', id: o.id, name: o.name, attributes } };
   });

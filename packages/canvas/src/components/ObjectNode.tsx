@@ -1,7 +1,7 @@
 import { memo, useContext } from 'react';
 import { Handle, Position, type Node, type NodeProps } from '@xyflow/react';
 import type { AttrRow, ObjectNodeData } from '../view/graph.js';
-import { SelectContext } from './context.js';
+import { SelectContext, ShowVvlContext } from './context.js';
 import type { ProblemCounts } from '../view/problems.js';
 import { ProblemBadge } from './Problems.js';
 
@@ -37,16 +37,30 @@ export function RowHandles({ id, isKey }: { id: string; isKey: boolean }) {
   );
 }
 
-/** Attribute rows. With `onSelect` each row is a button that selects that attribute (local objects only). */
+const SHOWN_CODES = 10;
+/** The VVL pill's tooltip: its codes, cut after SHOWN_CODES. */
+export function vvlTitle(a: AttrRow): string {
+  if (!a.vvlCodes) return `Allowed values: ${a.vvl} (list not found)`;
+  const more = a.vvlCodes.length - SHOWN_CODES;
+  const codes = a.vvlCodes.slice(0, SHOWN_CODES).join(', ') || 'none yet';
+  return `Allowed values (${a.vvl}): ${codes}${more > 0 ? ` and ${more} more` : ''}`;
+}
+
+/**
+ * Attribute rows. With `onSelect` each row is a button that selects that attribute (local objects only), and with
+ * `onVvl` its VVL pill is a button beside it (not inside: buttons do not nest) that opens the VVL panel.
+ */
 export function AttrList({
   rows,
   selectedId,
   onSelect,
+  onVvl,
   connectable = false,
 }: {
   rows: readonly AttrRow[];
   selectedId?: string;
   onSelect?(id: string): void;
+  onVvl?(vvlRef: string): void;
   connectable?: boolean;
 }) {
   return (
@@ -62,12 +76,26 @@ export function AttrList({
               {!a.nullable && <span aria-label="required"> *</span>}
             </span>
             <span className="stc-row-type">{a.type}</span>
-            {a.vvl !== undefined && (
-              <span className="stc-badge" title={`Valid value list: ${a.vvl}`}>
+            {a.vvl !== undefined && !(onSelect && onVvl) && (
+              <span className="stc-badge" title={vvlTitle(a)}>
                 {a.vvl}
               </span>
             )}
           </>
+        );
+        const pill = onSelect && onVvl && a.vvlRef !== undefined && (
+          <button
+            type="button"
+            className="stc-badge stc-vvl-pill"
+            title={vvlTitle(a)}
+            aria-label={`Allowed values of ${a.name}: ${a.vvl}`}
+            onClick={(e) => {
+              e.stopPropagation(); // not a click on the object
+              onVvl(a.vvlRef!);
+            }}
+          >
+            {a.vvl}
+          </button>
         );
         return onSelect ? (
           <li key={a.id}>
@@ -84,6 +112,7 @@ export function AttrList({
             >
               {cells}
             </button>
+            {pill}
             {connectable && <RowHandles id={a.id} isKey={!!a.key} />}
           </li>
         ) : (
@@ -98,6 +127,7 @@ export function AttrList({
 
 export const ObjectNode = memo(function ObjectNode({ data, isConnectable }: NodeProps<Node<ObjectNodeData>>) {
   const select = useContext(SelectContext);
+  const showVvl = useContext(ShowVvlContext);
   return (
     <div className="stc-node" role="group" aria-label={`Object ${data.name}`}>
       <Anchors connectable={isConnectable} />
@@ -115,6 +145,7 @@ export const ObjectNode = memo(function ObjectNode({ data, isConnectable }: Node
           rows={data.attributes}
           {...(data.selectedAttr ? { selectedId: data.selectedAttr } : {})}
           onSelect={(id) => select({ kind: 'attribute', id })}
+          onVvl={showVvl}
           connectable={isConnectable}
         />
       )}

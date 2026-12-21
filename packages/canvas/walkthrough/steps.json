@@ -332,8 +332,8 @@
       },
       {
         "id": "vvl-imported",
-        "t": "Note the Imported (read-only) section.",
-        "s": "Only appears when the model imports lists from another model (needs a registry; not reachable in this walkthrough)."
+        "t": "Note the Imported from other models (read-only) section.",
+        "s": "Only appears when the model imports lists from another model (needs a registry; step 17 checks it on the customer example)."
       },
       {
         "id": "vvl-close",
@@ -698,6 +698,27 @@
         "id": "sub-split",
         "t": "Account popover → Physicalization → Pattern: subtype.split. Open Loan Account's popover, then switch to Physical.",
         "e": "Account's Pattern offers subtype.rollup and subtype.split. Loan Account's offers only 1:1 and says its tables come from Account's subtype.split. Physical shows tables account and loan_account, both marked subtype.split, loan_account keyed by Account's key."
+      }
+    ]
+  },
+  {
+    "step": "17",
+    "title": "Allowed values from another model",
+    "items": [
+      {
+        "id": "vvl-imp-tooltip",
+        "t": "Open the customer example (live.html?model=customer; in VS Code, customer.model.json in examples/retail-lending). On Logical, hover the Country pill on Address › Country.",
+        "e": "Tooltip: “Allowed values (Country): DE, GB, IE, NL”."
+      },
+      {
+        "id": "vvl-imp-pill",
+        "t": "Tab to the pill and press Enter (or click it).",
+        "e": "The Valid value lists panel opens at Country under Imported from other models, highlighted: its description, a Code / Label / Status table, no edit controls, and “Defined in Reference”."
+      },
+      {
+        "id": "vvl-imp-source",
+        "t": "Press Defined in Reference.",
+        "e": "reference.model.json opens beside the canvas at the Country list."
       }
     ]
   }

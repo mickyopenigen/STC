@@ -19,6 +19,9 @@ const sections = JSON.parse(readFileSync(new URL('steps.json', import.meta.url),
 // ── page helpers ──────────────────────────────────────────────────────────
 
 let page;
+// The page of the starter model, while step 17 drives the customer example on its own page; and the harness URL.
+let starter;
+let base;
 const settle = (ms = 300) => page.waitForTimeout(ms);
 const doc = async () => JSON.parse(await page.evaluate(() => window.stcLive.text()));
 const log = () => page.evaluate(() => window.stcLive.log.length);
@@ -604,7 +607,7 @@ const steps = {
     await row('Loan', 'Status').click();
     await settle();
     const rej2 = await choose('Valid value list', 'vvl_loan_status');
-    const badge = await row('Loan', 'Status').locator('.stc-badge').innerText().catch(() => '(none)');
+    const badge = await row('Loan', 'Status').locator('xpath=..').locator('.stc-vvl-pill').innerText().catch(() => '(none)');
     return (badge === 'Loan Status' ? PASS : FAIL)(`Badge on Status row: "${badge}"${rej + rej2 ? `; rejected ${rej}${rej2}` : ''}.${await popCovers('Loan')}`);
   },
   'vvl-usedby': async () => {
@@ -620,7 +623,7 @@ const steps = {
     const [t, cls] = [await tr.innerText(), await tr.getAttribute('class')];
     return (t.includes('deprecated') && cls === 'stc-deprecated' ? PASS : FAIL)(`Row: "${t.replace(/\s+/g, ' ')}", class ${cls}; no undo/delete control.${rej ? ` Rejected ${rej}` : ''}`);
   },
-  'vvl-imported': async () => UNREACHABLE(`Needs a model importing VVLs (registry); the section is ${(await page.getByText('Imported (read-only)').count()) ? 'shown' : 'absent'} here as expected.`),
+  'vvl-imported': async () => UNREACHABLE(`Needs a model importing VVLs (registry; see step 17); the section is ${(await page.getByText('Imported from other models (read-only)').count()) ? 'shown' : 'absent'} here as expected.`),
   'vvl-close': async () => {
     await closeProps();
     await page.getByRole('button', { name: 'Valid value lists' }).click();
@@ -1134,6 +1137,34 @@ const steps = {
       `Account patterns: ${o.join(', ')}; Loan Account patterns: ${sub.join(', ')}, note "${said}"; subtype.split tables: ${split.join(' | ')}; loan_account rows: ${cols.map((c) => c.replace(/\s+/g, ' ')).join(', ')}${rej ? `; rejected ${rej}` : ''}.`,
     );
   },
+  // 17
+  'vvl-imp-tooltip': async () => {
+    starter = page;
+    page = await browser.newPage({ viewport: { width: 1280, height: 800 }, colorScheme: 'light' });
+    page.setDefaultTimeout(4000);
+    await page.goto(`${base}live.html?model=customer`);
+    await page.locator('.stc-toolbar').waitFor();
+    await layer('Logical');
+    const title = await node('Address').locator('.stc-vvl-pill').getAttribute('title');
+    return (title === 'Allowed values (Country): DE, GB, IE, NL' ? PASS : FAIL)(`Country pill tooltip: "${title}".`);
+  },
+  'vvl-imp-pill': async () => {
+    await node('Address').locator('.stc-vvl-pill').focus();
+    await page.keyboard.press('Enter');
+    await settle();
+    const sec = page.getByRole('region', { name: 'VVL Country from Reference (read-only)' });
+    const [cls, focused, rows, edits] = [await sec.getAttribute('class'), await sec.evaluate((e) => e === document.activeElement), await sec.locator('tbody tr').count(), await sec.locator('input, form').count()];
+    const t = (await sec.innerText()).replace(/\s+/g, ' ');
+    const ok = cls?.includes('stc-vvl-focus') && focused && rows === 4 && edits === 0 && t.includes('Defined in Reference');
+    return (ok ? PASS : FAIL)(`Enter on the pill: section class "${cls}", focused ${focused}, ${rows} value rows, ${edits} edit controls. "${t}"`);
+  },
+  'vvl-imp-source': async () => {
+    const n = await log();
+    await page.getByRole('button', { name: 'Defined in Reference' }).click();
+    await settle();
+    const m = (await since(n)).find((x) => x.message.type === 'goToSource');
+    return VSCODE(`Opening reference.model.json is VS Code's. The canvas posted ${m ? JSON.stringify(m.message) : 'nothing'}.`);
+  },
 };
 
 // ── run ───────────────────────────────────────────────────────────────────
@@ -1153,7 +1184,8 @@ try {
   page.on('console', (m) => m.type() === 'error' && !m.text().includes('404') && problems.push(`console: ${m.text()}`));
   page.on('pageerror', (e) => problems.push(`page error: ${e.message}`));
   await page.addInitScript(() => window.addEventListener('error', (e) => console.error(`window error: ${e.message}`)));
-  await page.goto(`${server.resolvedUrls.local[0]}live.html`);
+  base = server.resolvedUrls.local[0];
+  await page.goto(`${base}live.html`);
   await page.locator('.stc-toolbar').waitFor();
   for (const [i, item] of all.entries()) {
     const n = await log();
@@ -1184,7 +1216,7 @@ try {
   }
 } finally {
   writeFileSync(`${out}/results.json`, JSON.stringify(results, null, 2) + '\n');
-  writeFileSync(`${out}/model.json`, await page?.evaluate(() => window.stcLive.text()).catch(() => '') ?? '');
+  writeFileSync(`${out}/model.json`, await (starter ?? page)?.evaluate(() => window.stcLive.text()).catch(() => '') ?? '');
   await browser.close();
   await server.close();
 }

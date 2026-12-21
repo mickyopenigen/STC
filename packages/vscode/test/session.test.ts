@@ -5,7 +5,7 @@ import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { ModelDoc } from '@stc/schema';
 import { workspaceRegistry } from '../src/registry.js';
-import { batchEdit, buildState, ghostsFor, minimalEdit, Session } from '../src/session.js';
+import { batchEdit, buildState, ghostsFor, importedVvlsFor, minimalEdit, Session } from '../src/session.js';
 import { exampleText, FakeDoc, MODELS, session } from './fake.js';
 
 const REFERENCE = 'reference/reference.model.json';
@@ -187,6 +187,20 @@ describe('ghosts and views', () => {
     expect(ghosts).toEqual([{ ref: 'product:obj_account', object: reg!.view.model('product')!.objects[i], path: `/objects/${i}` }]);
     expect(buildState(JSON.stringify(doc), 1, reg!.view).ghosts).toEqual(ghosts);
     expect(buildState(exampleText(REFERENCE), 1, reg!.view).ghosts).toBeUndefined();
+  });
+
+  it('resolves imported VVLs through the registry (customer imports reference:vvl_country); a missing one is left out', async () => {
+    const reg = await workspaceRegistry(join(MODELS, 'customer'), (p) => readFile(p, 'utf8').catch(() => undefined));
+    const text = exampleText('customer/customer.model.json');
+    const ref = reg!.view.model('reference')!;
+    const i = ref.vvls.findIndex((v) => v.id === 'vvl_country');
+    const country = { ref: 'reference:vvl_country', modelName: 'Reference', vvl: ref.vvls[i], path: `/vvls/${i}` };
+    expect(buildState(text, 1, reg!.view).importedVvls).toEqual([country]);
+    expect(country.vvl).toMatchObject({ name: 'Country', description: expect.any(String), values: expect.arrayContaining([{ code: 'GB', label: 'United Kingdom' }]) });
+    const doc = JSON.parse(text) as ModelDoc;
+    doc.imports = [{ model: 'reference', vvls: ['vvl_nope', 'vvl_country'] }, { model: 'nowhere', vvls: ['vvl_x'] }];
+    expect(importedVvlsFor(doc, reg!.view)).toEqual([country]);
+    expect(buildState(text, 1).importedVvls).toBeUndefined();
   });
 
   it('holds a landscape request until the canvas has had its first state', async () => {

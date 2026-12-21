@@ -7,7 +7,7 @@ import type { HostPort, StateMessage } from '../protocol.js';
 import { buildGraph, connectEnd, GRID, neighbourhood, pickDiagram, VIEW_LAYERS, type ViewEdge, type ViewLayer } from '../view/graph.js';
 import { problemCounts, problemTarget, type ProblemCounts, type ProblemTarget } from '../view/problems.js';
 import { autoLayoutNodes, movedNodes, shownNodes } from '../view/layout.js';
-import { CanvasEnvContext, SelectContext, type CanvasEnv, type Selection } from './context.js';
+import { CanvasEnvContext, SelectContext, ShowVvlContext, type CanvasEnv, type Selection } from './context.js';
 import { FIELD_LABELS, PropertiesPanel } from './PropertiesPanel.js';
 import { PropertiesPopover } from './Popover.js';
 import { ProblemsDrawer } from './Problems.js';
@@ -193,6 +193,12 @@ export function Canvas({ state, layer, onLayerChange, host, rejected, landscapeR
   const [diagramId, setDiagramId] = useState<string>();
   const [mode, setMode] = useState<'diagram' | 'landscape'>('diagram');
   const [showVvls, setShowVvls] = useState(false);
+  // The VVL a pill click opened the panel at; a fresh object per click, so a second click on it scrolls again.
+  const [vvlFocus, setVvlFocus] = useState<{ ref: string }>();
+  const showVvl = useCallback((ref: string) => {
+    setShowVvls(true);
+    setVvlFocus({ ref });
+  }, []);
   // What the properties popover shows; the highlighted node is the selected object or the selected attribute's object.
   const [selection, select] = useState<Selection>(null);
   // Whether the properties popover is open; it follows the selection and closes when the selection clears.
@@ -277,6 +283,7 @@ export function Canvas({ state, layer, onLayerChange, host, rejected, landscapeR
 
   const registry = state?.registry;
   const ghosts = state?.ghosts;
+  const importedVvls = state?.importedVvls;
   const diagram = doc ? pickDiagram(doc, diagramId) : undefined;
   const graph = useMemo(
     () =>
@@ -286,9 +293,10 @@ export function Canvas({ state, layer, onLayerChange, host, rejected, landscapeR
             ...(diagram ? { diagramId: diagram.id } : {}),
             ...(registry ? { registry } : {}),
             ...(ghosts ? { ghosts } : {}),
+            ...(importedVvls ? { importedVvls } : {}),
           })
         : null,
-    [doc, layer, diagram, seed, registry, ghosts],
+    [doc, layer, diagram, seed, registry, ghosts, importedVvls],
   );
   const editable = doc !== null && layer !== 'physical';
   // Diagram and layout actions work on every layer.
@@ -418,7 +426,8 @@ export function Canvas({ state, layer, onLayerChange, host, rejected, landscapeR
       e.preventDefault();
       return closePopover();
     }
-    if (target.closest('input, textarea, select, .stc-panel, .stc-popover')) return;
+    // The VVL pill is its own button: Enter and Space press it, not the node's shortcuts.
+    if (target.closest('input, textarea, select, .stc-panel, .stc-popover, .stc-vvl-pill')) return;
     if (e.ctrlKey || e.metaKey || e.altKey) return;
     const obj = localObject(target.closest<HTMLElement>('.react-flow__node')?.dataset.id ?? selected);
     if (!obj) return;
@@ -480,7 +489,7 @@ export function Canvas({ state, layer, onLayerChange, host, rejected, landscapeR
           </button>
         )}
         {doc && (
-          <button type="button" aria-pressed={showVvls} onClick={() => setShowVvls(!showVvls)}>
+          <button type="button" aria-pressed={showVvls} onClick={() => (setShowVvls(!showVvls), setVvlFocus(undefined))}>
             Valid value lists
           </button>
         )}
@@ -589,6 +598,7 @@ export function Canvas({ state, layer, onLayerChange, host, rejected, landscapeR
         {mode === 'diagram' && env && (
           <CanvasEnvContext.Provider value={env}>
             <SelectContext.Provider value={choose}>
+            <ShowVvlContext.Provider value={showVvl}>
             <CrowsFootMarkers />
             {nodes.length === 0 && <div className="stc-empty">No {LAYER_LABEL[layer].toLowerCase()} elements in this model.</div>}
             <div className="stc-flow" aria-describedby="stc-shortcuts">
@@ -651,10 +661,20 @@ export function Canvas({ state, layer, onLayerChange, host, rejected, landscapeR
                 )}
               </ReactFlow>
             </div>
+            </ShowVvlContext.Provider>
             </SelectContext.Provider>
           </CanvasEnvContext.Provider>
         )}
-        {doc && showVvls && <VvlManager doc={doc} editable emit={emit} goTo={(location) => host.post({ type: 'goToSource', location })} />}
+        {doc && showVvls && (
+          <VvlManager
+            doc={doc}
+            editable
+            emit={emit}
+            goTo={(location) => host.post({ type: 'goToSource', location })}
+            {...(importedVvls ? { imported: importedVvls } : {})}
+            {...(vvlFocus ? { focus: vvlFocus } : {})}
+          />
+        )}
       </div>
     </div>
   );

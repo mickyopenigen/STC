@@ -1,15 +1,34 @@
 // Live harness (`pnpm --filter @stc/canvas dev`, then /live.html): the canvas against a fake host that applies op
 // batches the way the extension does, so the UI can be driven end to end in a plain browser (walkthrough/run.ts).
+// `?model=customer` (any retail-lending model id) opens that example with the example registry instead of an empty model.
 // Not part of the webview bundle. It reuses the extension's own Session (pure, no `vscode` module) rather than a copy,
 // so version checks, rejected batches and re-physicalizing after logical batches (D63) behave exactly as in VS Code.
 import '@xyflow/react/dist/style.css';
 import './theme.css';
 import { createRoot } from 'react-dom/client';
-import { applyText, slugify } from '@stc/core';
+import { applyText, createRegistryView, load, modelKind, registryKind, slugify, type RegistryView } from '@stc/core';
 import type { ModelDoc } from '@stc/schema';
 import { Session } from '../../vscode/src/session.js';
 import { App } from './App.js';
 import type { CanvasToHost, HostToCanvas } from './protocol.js';
+
+// The retail-lending example files, by path under examples/retail-lending/models.
+const files = Object.fromEntries(
+  Object.entries(import.meta.glob<string>('../../../examples/retail-lending/models/**/*.json', { query: '?raw', import: 'default', eager: true })).map(([p, t]) => [p.replace(/^.*\/models\//, ''), t]),
+);
+const example = new URLSearchParams(location.search).get('model');
+let registry: RegistryView | undefined;
+let exampleText: string | undefined;
+if (example) {
+  const reg = load(files['registry.json']!, registryKind);
+  if (!reg.ok) throw new Error('example registry does not load');
+  const models = new Map(reg.doc.models.flatMap((m) => {
+    const l = load(files[m.path]!, modelKind);
+    return l.ok ? [[m.id, l.doc] as const] : [];
+  }));
+  registry = createRegistryView(reg.doc, models);
+  exampleText = files[reg.doc.models.find((m) => m.id === example)!.path]!;
+}
 
 // The empty model `STC: New Model` writes (packages/vscode/src/extension.ts newModel).
 const name = new URLSearchParams(location.search).get('name') ?? 'Lending Starter';
@@ -29,7 +48,7 @@ const created = applyText('model', JSON.stringify(empty), []);
 if (!created.ok) throw new Error(created.errors[0]!.message);
 
 // The TextDocument: text, a version bumped on every edit, and an undo stack standing in for VS Code's Ctrl+Z.
-let text = created.text;
+let text = exampleText ?? created.text;
 let version = 1;
 const history: string[] = [];
 const listeners = new Set<(m: HostToCanvas) => void>();
@@ -53,7 +72,7 @@ const session = new Session(
     },
   },
   toCanvas,
-  async () => undefined,
+  async () => registry,
 );
 const host = {
   post: (message: CanvasToHost) => {

@@ -17,6 +17,9 @@ export type Selection = { kind: 'object' | 'attribute' | 'relationship'; id: str
 /** Stable selection setter for nodes, kept apart from CanvasEnv so selecting does not re-render every node. `open` also opens the properties popover. */
 export const SelectContext = createContext<(s: Selection, open?: boolean) => void>(() => {});
 
+/** Opens the VVL panel at a vvlRef (local id or `<modelId>:<vvlId>`). Stable, like SelectContext. */
+export const ShowVvlContext = createContext<(vvlRef: string) => void>(() => {});
+
 export function useCanvasEnv(): CanvasEnv {
   const env = useContext(CanvasEnvContext);
   if (!env) throw new Error('useCanvasEnv outside <Canvas>');
