@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import type { ModelDoc } from '@stc/schema';
 import { describe, expect, it } from 'vitest';
 import { applyOps as applyOpsFn, applyText, createRegistryView, load, modelKind, physicalizeText, registryKind } from '../src/index.js';
-import { drivenBy, vvlKey, vvlUsage } from '../src/query/index.js';
+import { drivenBy, fkMappings, vvlKey, vvlUsage } from '../src/query/index.js';
 
 const models = new URL('../../../examples/retail-lending/models/', import.meta.url);
 const reg = load(readFileSync(new URL('registry.json', models), 'utf8'), registryKind);
@@ -168,6 +168,89 @@ describe('@stc/core/query entry', () => {
   it('imports nothing that pulls in the schema validators (the canvas bundles it)', () => {
     const src = readFileSync(new URL('../src/query/index.ts', import.meta.url), 'utf8');
     const imports = [...src.matchAll(/^import (type )?.* from '([^']+)';$/gm)].map((m) => `${m[1] ?? ''}${m[2]}`);
-    expect(imports).toEqual(['type @stc/schema', '../ids/refs.js', 'type ../registry/view.js', '../validate/codes.js']);
+    // physicalize (for fkMappings) reaches only pure engine modules, none of them the validators.
+    expect(imports).toEqual(['type @stc/schema', '../ids/refs.js', '../physicalize/engine.js', '../physicalize/patterns/bridge.js', 'type ../registry/view.js', '../validate/codes.js']);
+  });
+});
+
+describe('fkMappings', () => {
+  type Rel = ModelDoc['relationships'][number];
+  const withRel = (d: ModelDoc, set: Partial<Rel>): ModelDoc => ({ ...d, relationships: d.relationships.map((r) => ({ ...r, ...set })) });
+  const withSettings = (d: ModelDoc, settings: ModelDoc['settings']): ModelDoc => ({ ...d, settings: { ...d.settings, ...settings } });
+  const pairs = (d: ModelDoc) =>
+    fkMappings(d)
+      .get('rel_account_loans')!
+      .ends.flatMap((e) => e.pairs.map((p) => `${e.end} ${p.column} -> ${e.table}.${p.references.column} ${p.key.kind}/${p.name.kind}`));
+
+  it('business key: loan.account_number references Account’s primary-key attribute, nullable unless toOptional is false', () => {
+    expect(fkMappings(product).get('rel_account_loans')).toEqual({
+      table: 'loan',
+      bridge: false,
+      ends: [
+        {
+          end: 'from',
+          object: 'obj_account',
+          table: 'account',
+          pairs: [
+            {
+              column: 'account_number',
+              type: 'STRING',
+              nullable: true,
+              references: { column: 'account_number', type: 'STRING' },
+              key: { kind: 'businessKey', attr: 'att_account_number' },
+              name: { kind: 'derived' },
+            },
+          ],
+        },
+      ],
+    });
+    expect(fkMappings(withRel(product, { toOptional: false })).get('rel_account_loans')!.ends[0]!.pairs[0]!.nullable).toBe(false);
+  });
+
+  it('surrogate key (identity and uuid) with fkReferences either way, as a setting or a relationship override', () => {
+    const identity = withSettings(product, { surrogateKey: { strategy: 'identity' } });
+    expect(pairs(identity)).toEqual(['from account_sk -> account.account_sk surrogateKey/derived']);
+    expect(pairs(withSettings(identity, { fkReferences: 'businessKey' }))).toEqual(['from account_number -> account.account_number businessKey/derived']);
+    const uuid = withSettings(product, { surrogateKey: { strategy: 'uuid' }, fkReferences: 'businessKey' });
+    expect(pairs(uuid)).toEqual(['from account_number -> account.account_number businessKey/derived']);
+    expect(pairs(withRel(uuid, { physicalization: { params: { fkReferences: 'surrogateKey' } } }))).toEqual(['from account_sk -> account.account_sk surrogateKey/derived']);
+  });
+
+  it('a pinned name, and an attribute declared with fkOf', () => {
+    const pinned = withRel(product, { physicalization: { params: { fkColumns: [{ end: 'from', attr: 'att_account_number', name: 'acct_no' }] } } });
+    expect(pairs(pinned)).toEqual(['from acct_no -> account.account_number businessKey/pinned']);
+    const declared: ModelDoc = {
+      ...product,
+      objects: product.objects.map((o) =>
+        o.id === 'obj_loan' ? { ...o, attributes: [...o.attributes, { id: 'att_acct_no', name: 'Acct no', logicalType: 'string' as const, fkOf: { relationship: 'rel_account_loans' } }] } : o,
+      ),
+    };
+    expect(fkMappings(declared).get('rel_account_loans')!.ends[0]!.pairs[0]!.name).toEqual({ kind: 'fkOf', attr: 'att_acct_no' });
+    expect(pairs(declared)).toEqual(['from acct_no -> account.account_number businessKey/fkOf']);
+  });
+
+  it('M:N: a bridge table with an FK to each end', () => {
+    const m = fkMappings(withRel(product, { cardinality: 'M:N' })).get('rel_account_loans')!;
+    expect([m.table, m.bridge]).toEqual(['account_loans', true]);
+    expect(m.ends.map((e) => [e.end, e.object, e.pairs.map((p) => `${p.column} -> ${e.table}.${p.references.column}`)])).toEqual([
+      ['from', 'obj_account', ['account_number -> account.account_number']],
+      ['to', 'obj_loan', ['loan_id -> loan.loan_id']],
+    ]);
+  });
+
+  it('composite key: one pair per primary-key attribute', () => {
+    const composite: ModelDoc = {
+      ...product,
+      objects: product.objects.map((o) =>
+        o.id === 'obj_account' ? { ...o, attributes: o.attributes.map((a) => (a.id === 'att_opened_on' ? { ...a, keyRole: 'primary' as const, nullable: false } : a)) } : o,
+      ),
+    };
+    expect(pairs(composite)).toEqual(['from account_number -> account.account_number businessKey/derived', 'from opened_on -> account.opened_on businessKey/derived']);
+  });
+
+  it('ignores a stale stored physical section, and has no entry when no FK can be derived', () => {
+    expect(pairs({ ...product, physical: [] })).toEqual(pairs(product));
+    const noKey: ModelDoc = { ...product, objects: product.objects.map((o) => (o.id === 'obj_account' ? { ...o, attributes: o.attributes.map((a) => ({ ...a, keyRole: undefined })) } : o)) };
+    expect(fkMappings(noKey).has('rel_account_loans')).toBe(false);
   });
 });

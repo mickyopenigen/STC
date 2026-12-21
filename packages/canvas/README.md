@@ -17,9 +17,11 @@ The diagram webview for `*.model.json` (P1). It renders host state and emits mes
 
 - **Conceptual** shows objects whose `layers` include `conceptual`, without attributes.
 - **Logical** shows objects with attribute rows: a key icon, the type, a required marker and a VVL badge.
-- **Physical** shows the generated tables and is read-only. Hovering over or focusing a table or column shows what drives it (`drivenBy`), with "Go to source" links. Tables can be moved: the diagram stores their positions by `tbl_` ID (D65), which is presentation only. A table the diagram does not place sits where its object sits.
+- **Physical** shows the generated tables and is read-only. Hovering over or focusing a table or column shows what drives it (`drivenBy`), with "Go to source" links. Tables can be moved: the diagram stores their positions by `tbl_` ID (D65), which is presentation only. A table the diagram does not place sits where its object sits. Key columns carry tags read from the stored layer: `PK`, whose tooltip says what the key is and what references it (or "Not referenced by any table yet"), and `FK → account.account_sk`, whose tooltip names the relationship and every column pair; clicking an FK tag selects and centres the referenced table.
 
-Edges use crow's-foot ends derived from `cardinality`, plus an inner circle (optional) or bar (mandatory) from `fromOptional` / `toOptional` (D58: `fromOptional` is drawn on the `to` end, `toOptional` on the `from` end; nothing when unspecified). Registry links are drawn between objects on the same diagram.
+Edges use crow's-foot ends derived from `cardinality`, plus an inner circle (optional) or bar (mandatory) from `fromOptional` / `toOptional` (D58: `fromOptional` is drawn on the `to` end, `toOptional` on the `from` end; nothing when unspecified). Registry links are drawn between objects on the same diagram. On the logical layer a relationship's tooltip says which end holds the FK and via which columns ("Loan holds the foreign key: Loan → Account via account_number"), from `fkMappings` in `@stc/core/query`.
+
+**Keys.** A relationship's properties have a Keys section (#145): who holds the FK, each column pair with what it references (the parent's business key or surrogate key) and whether its name is pinned or comes from an attribute declared with `fkOf`, plus a link to the parent's key settings. It comes from a fresh physicalize run (`fkMappings`), so it is right even when the stored physical layer is stale. The wording is shared with the physical tags (`src/view/keys.ts`). While a connect drag is in progress a hint says to drop on the parent (the one side).
 
 ## Editing
 
@@ -41,6 +43,7 @@ Every action posts one `ops` batch at the state's `version`; the host applies it
 | `Escape` during a connect drag | Cancels it; nothing is posted |
 | Object properties: **References** an object, then **Add relationship** | The table → table batch above (the keyboard path) |
 | Click a node header, attribute row or relationship edge | Selects it for the properties panel (view state only) |
+| Keys section: **Swap direction** | `updateRelationship` setting `from` and `to` swapped, each optionality flag moving with its end (`unset` when the other end had none). Disabled, with the reason, while an attribute declares the FK (`fkOf`), which core would refuse. |
 | Properties panel fields (SPEC §6) | `updateObject` / `updateAttribute` / `updateRelationship` with `set`, or `unset` when cleared; cardinality and optionality are relationship fields; the VVL picker (local plus imported VVLs) uses `assignVvl`; layers use `setLayers` |
 | Panel attribute list: **Up** / **Down** / **Delete** / **Add attribute** | `moveAttribute` / `removeAttribute` / `addAttribute` |
 | Panel physicalization pattern and params (JSON) | `setPhysicalization` (`null` when cleared) |

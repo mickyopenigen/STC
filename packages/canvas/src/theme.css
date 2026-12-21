@@ -72,6 +72,13 @@ body { background: var(--stc-bg); color: var(--stc-fg); font-family: var(--stc-f
 .stc-key-primary, .stc-key-alternate { color: var(--stc-key); }
 .stc-key-alternate { opacity: 0.6; }
 .stc-key-foreign { color: var(--stc-fk); }
+/* Physical key tags (#145): PK in the key colour, FK (a button to the referenced table) in the FK colour. */
+.stc-key-tag { padding: 0 4px; border: 1px solid currentColor; border-radius: 3px; font: 11px var(--stc-mono); background: none; white-space: nowrap; }
+.stc-key-tag-pk { color: var(--stc-key); }
+.stc-key-tag-fk { color: var(--stc-fk); cursor: pointer; }
+.stc-key-tag:focus-visible { outline: 2px solid var(--stc-accent); outline-offset: 1px; }
+.stc-connect-hint { padding: 4px 8px; background: var(--stc-node-bg); border: 1px solid var(--stc-border); border-radius: 4px; }
+.stc-keys code { white-space: normal; }
 .stc-row-name { flex: 1; white-space: nowrap; }
 .stc-row-type { color: var(--stc-muted); font-family: var(--stc-mono); font-size: 12px; }
 .stc-badge, .stc-chip { padding: 0 5px; border-radius: 8px; font-size: 11px; background: var(--stc-badge-bg); color: var(--stc-badge-fg); }
@@ -82,6 +89,8 @@ body { background: var(--stc-bg); color: var(--stc-fg); font-family: var(--stc-f
 
 .stc-drivenby { position: absolute; left: 0; top: 100%; margin-top: 4px; z-index: 10; min-width: 100%; max-width: 420px; padding: 6px 8px; box-sizing: border-box; overflow: auto;
   background: var(--vscode-editorHoverWidget-background, var(--stc-node-bg)); border: 1px solid var(--vscode-editorHoverWidget-border, var(--stc-border)); border-radius: 4px; }
+/* The node showing the panel stacks above its neighbours, so a wide table below cannot cover its links. */
+.react-flow__node:has(.stc-drivenby) { z-index: 1000 !important; }
 .stc-drivenby-above { top: auto; bottom: 100%; margin: 0 0 4px; }
 .stc-drivenby ul { margin: 2px 0; padding-left: 14px; }
 .stc-drivenby-h { margin-top: 4px; color: var(--stc-muted); }

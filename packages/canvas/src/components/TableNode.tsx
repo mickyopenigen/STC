@@ -1,12 +1,12 @@
 // Physical tables are generated (D23): this node has no edit affordances and no op constructors; its connect
 // handles resolve to logical objects and attributes (view/graph.ts connectEnd).
 // It only explains what drives each element and offers "Go to source".
-import { memo, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { memo, useContext, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { Node, NodeProps } from '@xyflow/react';
 import { drivenBy, type SourceLocation } from '@stc/core/query';
 import type { ModelDoc, RegistryDoc } from '@stc/schema';
 import type { TableNodeData } from '../view/graph.js';
-import { useCanvasEnv } from './context.js';
+import { RevealContext, useCanvasEnv } from './context.js';
 import type { ProblemCounts } from '../view/problems.js';
 import { ProblemBadge } from './Problems.js';
 import { Anchors, KeyIcon, RowHandles } from './ObjectNode.js';
@@ -88,6 +88,7 @@ function DrivenByPanel({ elementId }: { elementId: string }) {
 export const TableNode = memo(function TableNode({ data, isConnectable }: NodeProps<Node<TableNodeData>>) {
   // Which element's "driven by" panel is open: the table or one column. View state only.
   const [active, setActive] = useState<string | null>(null);
+  const reveal = useContext(RevealContext);
   const focusable = (id: string) => ({
     tabIndex: 0,
     onMouseEnter: () => setActive(id),
@@ -117,6 +118,25 @@ export const TableNode = memo(function TableNode({ data, isConnectable }: NodePr
               {!c.nullable && <span aria-label="not null"> *</span>}
             </span>
             <span className="stc-row-type">{c.type}</span>
+            {c.pkTitle && (
+              <span className="stc-key-tag stc-key-tag-pk" role="img" tabIndex={0} title={c.pkTitle} aria-label={`Primary key. ${c.pkTitle}`}>
+                PK
+              </span>
+            )}
+            {c.fkTo && (
+              <button
+                type="button"
+                className="stc-key-tag stc-key-tag-fk nodrag"
+                title={c.fkTo.title}
+                aria-label={`Foreign key to ${c.fkTo.text}. ${c.fkTo.title}. Show that table.`}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  reveal(c.fkTo!.table);
+                }}
+              >
+                FK → {c.fkTo.text}
+              </button>
+            )}
             {connectable && <RowHandles id={c.id} isKey={c.pk} />}
           </li>
         ))}

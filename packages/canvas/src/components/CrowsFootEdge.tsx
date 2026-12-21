@@ -49,15 +49,19 @@ export const CrowsFootEdge = memo(function CrowsFootEdge(props: EdgeProps<Edge<E
   const data = props.data!;
   return (
     <>
-      <BaseEdge
-        id={props.id}
-        path={path}
-        className="stc-edge"
-        markerStart={`url(#${markerId(data.fromEnd, data.fromMark)})`}
-        markerEnd={`url(#${markerId(data.toEnd, data.toMark)})`}
-      />
+      {/* The title is the hover tooltip for the line too (which end holds the FK, #145). */}
+      <g>
+        {data.title && <title>{data.title}</title>}
+        <BaseEdge
+          id={props.id}
+          path={path}
+          className="stc-edge"
+          markerStart={`url(#${markerId(data.fromEnd, data.fromMark)})`}
+          markerEnd={`url(#${markerId(data.toEnd, data.toMark)})`}
+        />
+      </g>
       <EdgeLabelRenderer>
-        <div className="stc-edge-label nodrag nopan" style={{ transform: `translate(-50%, -50%) translate(${labelX}px, ${labelY}px)` }}>
+        <div className="stc-edge-label nodrag nopan" title={data.title} style={{ transform: `translate(-50%, -50%) translate(${labelX}px, ${labelY}px)` }}>
           {data.label}
           <ProblemBadge counts={data.problems as ProblemCounts | undefined} />
         </div>
