@@ -1,14 +1,9 @@
 // Layout ops: the only model change the diagram itself proposes. Pure; the host applies (and core snaps).
 import dagre from '@dagrejs/dagre';
 import type { DiagramNode, ModelOp } from '@stc/schema';
-import { GRID, NODE_W, nodeHeight, snap, type ViewGraph, type ViewNode } from './graph.js';
+import { GRID, NODE_W, nodeHeight, rowCount as rows, snap, type ViewGraph } from './graph.js';
 
 type Pos = { x: number; y: number };
-
-const rows = (n: ViewNode): number => {
-  const d = n.data;
-  return d.kind === 'table' ? d.columns.length : (d.attributes?.length ?? 0);
-};
 
 /**
  * The diagram's nodes with `moved` positions applied, snapped and sorted by ref. Nodes of the diagram that

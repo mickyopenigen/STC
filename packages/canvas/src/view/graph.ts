@@ -130,6 +130,30 @@ export const snap = (n: number): number => Math.round(n / GRID) * GRID;
 export const NODE_W = 260;
 /** Rendered height estimate, for placement and auto-layout. */
 export const nodeHeight = (rows: number): number => HEADER_H + rows * ROW_H;
+/** Rows a node draws: table columns, or object attributes (none on the conceptual layer). */
+export const rowCount = (n: ViewNode): number => (n.data.kind === 'table' ? n.data.columns.length : (n.data.attributes?.length ?? 0));
+
+/**
+ * Pushes each node down, in reading order, until it clears every node placed before it by a grid step, so a
+ * box that grew (attributes added) never covers the one below it. View only: a later layout save keeps it.
+ */
+export function clearOverlaps(nodes: ViewNode[]): ViewNode[] {
+  const placed: { x: number; y: number; h: number }[] = [];
+  const order = [...nodes].sort((a, b) => a.position.y - b.position.y || a.position.x - b.position.x);
+  const moved = new Map<string, { x: number; y: number }>();
+  for (const n of order) {
+    const { x } = n.position;
+    let { y } = n.position;
+    const h = nodeHeight(rowCount(n));
+    // shortcut: boxes are taken as NODE_W wide; a wider box (long names) can still touch its right neighbour.
+    for (let hit; (hit = placed.find((p) => x < p.x + NODE_W && p.x < x + NODE_W && y < p.y + p.h + GRID && p.y < y + h + GRID)); ) {
+      y = Math.ceil((hit.y + hit.h + GRID) / GRID) * GRID;
+    }
+    placed.push({ x, y, h });
+    if (y !== n.position.y) moved.set(n.id, { x, y });
+  }
+  return moved.size ? nodes.map((n) => (moved.has(n.id) ? { ...n, position: moved.get(n.id)! } : n)) : nodes;
+}
 
 /** Places nodes without a diagram position in a fixed grid below the positioned ones (deterministic). */
 function placer(positioned: { y: number; h: number }[]): (h: number) => { x: number; y: number } {
@@ -158,12 +182,14 @@ export interface GraphOptions {
 export function buildGraph(doc: ModelDoc, layer: ViewLayer, opts: GraphOptions = {}): ViewGraph {
   const diagram = pickDiagram(doc, opts.diagramId);
   const positions = new Map((diagram?.nodes ?? []).map((n) => [n.ref, { x: n.x, y: n.y }]));
-  if (layer === 'physical') return physicalGraph(doc, positions, opts.registry);
+  if (layer === 'physical') return spaced(physicalGraph(doc, positions, opts.registry));
   // Ghosts: imported objects this diagram places. Refs qualified with this model's own id are local.
   const own = `${doc.model.id}:`;
   const ghostRefs = (diagram?.nodes ?? []).map((n) => n.ref).filter((r) => r.includes(':') && !r.startsWith(own));
-  return logicalGraph(doc, layer, positions, ghostRefs, opts);
+  return spaced(logicalGraph(doc, layer, positions, ghostRefs, opts));
 }
+
+const spaced = (g: ViewGraph): ViewGraph => ({ ...g, nodes: clearOverlaps(g.nodes) });
 
 function attrRows(o: ModelObject, vvlNames: ReadonlyMap<string, string>): AttrRow[] {
   return o.attributes.map((a) => ({
@@ -244,8 +270,12 @@ function physicalGraph(doc: ModelDoc, positions: Map<string, { x: number; y: num
   });
 
   const shown = new Set(nodes.map((n) => n.id));
-  const cardinalityOf = (ref: string): Cardinality | undefined =>
-    doc.relationships.find((r) => r.id === ref)?.cardinality ?? registry?.links.find((l) => l.id === ref.slice(ref.indexOf(':') + 1))?.cardinality;
+  // An FK realizes a local relationship or a registry link (`<modelId>:<lnk_ id>`); edges show its name.
+  const realized = (ref: string): { cardinality: Cardinality; name: string } | undefined => {
+    const r = doc.relationships.find((x) => x.id === ref);
+    const l = registry?.links.find((x) => x.id === ref.slice(ref.indexOf(':') + 1));
+    return r ? r : l && { cardinality: l.cardinality, name: l.relationship };
+  };
   const edges: ViewEdge[] = doc.physical.flatMap((t) =>
     (t.foreignKeys ?? [])
       .filter((f) => shown.has(f.references.table))
@@ -255,7 +285,7 @@ function physicalGraph(doc: ModelDoc, positions: Map<string, { x: number; y: num
         target: f.references.table,
         type: 'crowsfoot' as const,
         // The FK side is "many" unless the realized relationship is 1:1.
-        data: { label: f.realizes, fromEnd: cardinalityOf(f.realizes) === '1:1' ? ('one' as const) : ('many' as const), toEnd: 'one' as const },
+        data: { label: realized(f.realizes)?.name ?? f.realizes, fromEnd: realized(f.realizes)?.cardinality === '1:1' ? ('one' as const) : ('many' as const), toEnd: 'one' as const },
       })),
   );
   return { nodes, edges };

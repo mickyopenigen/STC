@@ -31,7 +31,7 @@ Every action posts one `ops` batch at the state's `version`; the host applies it
 | **Auto-layout** (dagre, left to right) | `setLayout` for the chosen diagram; positions are grid-snapped and deterministic. With no diagram, offers **New diagram** seeded with the auto-layout instead. |
 | **New diagram**, then **Create diagram** | `addDiagram` with the name and every shown node at its drawn place (plus the current diagram's nodes on other layers). Core assigns the `dgm_` id; the canvas switches to the new diagram when the host's state arrives. |
 | **Rename diagram**, then **Rename** | `updateDiagram` `set.name` (nothing when unchanged) |
-| `A` on a selected or focused object (logical) | `addAttribute` named "New attribute", type `string` |
+| `A` on a selected or focused object (logical) | `addAttribute` named "New attribute" ("New attribute 2", … when taken), type `string`; the new row is then selected with the rename bar open (Escape keeps the name) |
 | `F2`, then **Rename** | `updateObject` `set.name` |
 | `Delete` / `Backspace` on an object | `removeRelationship` for its relationships, `setLayout` without it for each diagram that places it, then `removeObject` (core still refuses other references). On a focused attribute row: `removeAttribute`. |
 | Toolbar **Add object** | `addObject` on the current layer |
@@ -49,7 +49,7 @@ Every action posts one `ops` batch at the state's `version`; the host applies it
 
 Panel text fields commit on blur or Enter and only when the value changed; invalid numbers or JSON show an inline error and post nothing. Expressions, rules and distribution hints are edited as JSON. Op builders live in `src/edit/ops.ts` (layout ops in `src/view/layout.ts`).
 
-**Problems.** Nodes and relationship edges carry error/warning count badges (`--stc-error`, `--stc-warn`). A collapsible Problems drawer (open while there are errors) lists every diagnostic grouped by object, with its hint and quick-fix buttons; a fix posts its `ops` as one batch (with `physicalize` when the fix asks). Clicking a row selects the element, centres it and opens its properties at the attribute when the diagnostic points into one. The drawer replaces the error banner, which remains only when the model cannot be shown (`doc: null`) and for rejected batches. Mapping lives in `src/view/problems.ts`.
+**Problems.** Nodes and relationship edges carry error/warning count badges (`--stc-error`, `--stc-warn`). A collapsible Problems drawer (open while there are errors; it and the banners float over the top-left of the canvas) lists every diagnostic grouped by object, with its hint and quick-fix buttons; a fix posts its `ops` as one batch (with `physicalize` when the fix asks). Clicking a row selects the element, centres it and opens its properties at the attribute when the diagnostic points into one. The drawer replaces the error banner, which remains only when the model cannot be shown (`doc: null`) and for rejected batches. Mapping lives in `src/view/problems.ts`.
 
 - **Diagrams:** the **Diagram** picker switches between the model's named diagrams. Each shows every object of the layer; the diagram stores positions. With no diagram, positions are computed; the first drag or auto-layout asks for a name and creates the diagram (Cancel discards the move). There is no Remove diagram action yet.
 - **Ghost nodes:** a diagram node ref `<modelId>:<objectId>` from another model renders read-only, dotted, with **Open source model** (`goToSource`). They can be moved on this model's diagram.

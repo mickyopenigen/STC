@@ -207,6 +207,40 @@ describe('canvas actions emit one op batch each', () => {
   });
 });
 
+describe('long text and JSON fields (#119)', () => {
+  it('Description is a growing text box: Enter commits, Shift+Enter does not', () => {
+    const { batch, posted } = setup();
+    selectObject('Customer');
+    const el = field('Description');
+    expect(el.tagName).toBe('TEXTAREA');
+    fireEvent.change(el, { target: { value: 'A party that borrows.' } });
+    fireEvent.keyDown(el, { key: 'Enter', shiftKey: true });
+    expect(posted).toEqual([]);
+    fireEvent.keyDown(el, { key: 'Enter' });
+    fireEvent.blur(el); // jsdom's blur() does not fire the handler
+    expect(batch()).toEqual([{ op: 'updateObject', id: 'obj_customer', set: { description: 'A party that borrows.' } }]);
+  });
+
+  it('every JSON field shows a worked example that core accepts', () => {
+    let doc = structuredClone(exampleModel('product'));
+    doc.objects.find((o) => o.id === 'obj_loan')!.physicalization = { pattern: '1:1' }; // Parameters show once a pattern is set
+    setup(doc);
+    const example = (label: string): unknown => JSON.parse((field(label) as HTMLTextAreaElement).placeholder.replace(/^e\.g\. /, ''));
+    selectObject('Loan');
+    const ops: ModelOpBatch = [
+      { op: 'updateObject', id: 'obj_loan', set: { rules: example('Rules (JSON)') as never } },
+      { op: 'setPhysicalization', target: 'obj_loan', physicalization: { pattern: '1:1', params: example('Parameters (JSON)') as never } },
+    ];
+    fireEvent.click(screen.getByText('Principal', { selector: '.stc-row-name' }).closest('button')!);
+    for (const [key, label] of [['distribution', 'Distribution hints (JSON)'], ['applicableWhen', 'Applicable when (JSON)'], ['derivation', 'Derivation (JSON)']] as const)
+      ops.push({ op: 'updateAttribute', id: 'att_principal', set: { [key]: example(label) } });
+    fireEvent.click(button('Back to Loan'));
+    fireEvent.click(button('Account loans'));
+    ops.push({ op: 'setPhysicalization', target: 'rel_account_loans', physicalization: { params: example('Parameters (JSON)') as never } });
+    for (const op of ops) doc = apply(doc, [op]);
+  });
+});
+
 describe('op builders', () => {
   const doc = (): ModelDoc => {
     const d = structuredClone(exampleModel('customer'));

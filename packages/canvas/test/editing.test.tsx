@@ -183,6 +183,36 @@ describe('Add object', () => {
   });
 });
 
+describe('A shortcut (#119)', () => {
+  it('a second A gets a unique name, then the rename bar opens on the new row', () => {
+    const doc = exampleModel('customer');
+    const posted: CanvasToHost[] = [];
+    const props = { layer: 'logical' as const, onLayerChange: () => {}, host: { post: (m: CanvasToHost) => void posted.push(m) } };
+    const stateOf = (d: ModelDoc, version: number): StateMessage => ({ type: 'state', version, doc: d, diagnostics: [], registry: exampleRegistry, physicalStale: false });
+    const { container, rerender } = render(<Canvas state={stateOf(doc, 7)} {...props} />);
+    const press = () => fireEvent.keyDown(container.querySelector<HTMLElement>('.react-flow__node[data-id="obj_customer"]')!, { key: 'a' });
+    let text = serialize(doc, modelKind);
+    for (const [i, name] of ['New attribute', 'New attribute 2'].entries()) {
+      press();
+      const batch = (posted.at(-1) as { ops: ModelOp[] }).ops;
+      expect(batch).toEqual([{ op: 'addAttribute', objectId: 'obj_customer', name, logicalType: 'string' }]);
+      const r = applyText('model', text, batch);
+      if (!r.ok) throw new Error(JSON.stringify(r.errors));
+      text = r.text;
+      rerender(<Canvas state={stateOf(JSON.parse(text) as ModelDoc, 8 + i)} {...props} />);
+      const input = screen.getByLabelText(`Rename ${name}`) as HTMLInputElement;
+      expect(input.value).toBe(name);
+      if (i === 0) fireEvent.keyDown(input, { key: 'Escape' }); // keeps the default name
+      else {
+        fireEvent.change(input, { target: { value: 'Nickname' } });
+        fireEvent.submit(input.form!);
+      }
+    }
+    const added = (JSON.parse(text) as ModelDoc).objects.find((o) => o.id === 'obj_customer')!.attributes.find((a) => a.name === 'New attribute 2')!;
+    expect(posted.at(-1)).toEqual({ type: 'ops', baseVersion: 9, ops: [{ op: 'updateAttribute', id: added.id, set: { name: 'Nickname' } }] });
+  });
+});
+
 describe('search', () => {
   it('jumps to and selects the matching object, or says nothing matched', () => {
     const { node } = setup(exampleModel('customer'));
