@@ -5,6 +5,7 @@ import { ReactFlowProvider, type Edge, type EdgeProps } from '@xyflow/react';
 import { applyText, physicalize } from '@stc/core';
 import type { ModelDoc, ModelOpBatch } from '@stc/schema';
 import { Canvas, edgeInteraction } from '../src/components/Canvas.js';
+import { PropertiesPanel } from '../src/components/PropertiesPanel.js';
 import { GeneralisationEdge } from '../src/components/CrowsFootEdge.js';
 import * as edit from '../src/edit/ops.js';
 import type { CanvasToHost, StateMessage } from '../src/protocol.js';
@@ -441,12 +442,66 @@ describe('subtypes (#147, plain words #152)', () => {
     expect(again.filter((m) => m.type === 'ops').map((m) => (m.type === 'ops' ? m.ops : []))).toEqual([edit.setPhysicalization('obj_loan', { pattern: '1:1', params: { tableName: 'loan_t' } })]);
   });
 
-  it('a parent that keeps history keeps its pattern, with a notice (until #155)', () => {
+  it('a parent that keeps history defaults to a table per kind and keeps its history (D68, #156)', () => {
     const { batch } = setup(product(...edit.setPhysicalization('obj_account', { pattern: '1:1', history: 'scd2' })));
     selectObject('Loan');
     fireEvent.change(field('Is a kind of'), { target: { value: 'obj_account' } });
-    expect(batch()).toEqual(subtype('obj_account'));
-    expect(screen.getByRole('status').textContent).toBe("Account keeps history (scd2), which kinds can't use yet (#148).");
+    expect(batch()).toEqual([...subtype('obj_account'), ...edit.setPhysicalization('obj_account', { pattern: 'subtype.split', history: 'scd2' })]);
+  });
+
+  describe('History on any object D68 allows (#156)', () => {
+    const history = () => screen.queryByLabelText('History') as HTMLSelectElement | null;
+    const keep = (id: string, pattern: 'subtype.rollup' | 'subtype.split' | '1:1') => edit.setPhysicalization(id, { pattern, history: 'scd2' });
+
+    it('a supertype under either "Store kinds as" keeps history, and a params edit keeps it', () => {
+      for (const pattern of ['subtype.rollup', 'subtype.split'] as const) {
+        const { batch } = setup(product(...subtype('obj_account'), ...edit.setPhysicalization('obj_account', { pattern })));
+        selectObject('Account');
+        fireEvent.change(history()!, { target: { value: 'scd2' } });
+        expect(batch()).toEqual(keep('obj_account', pattern));
+        cleanup();
+      }
+    });
+
+    it('a kind stored as a table per kind sets its own history, and its history column names show only while on', () => {
+      const { batch } = setup(product(...subtype('obj_account'), ...split));
+      selectObject('Loan');
+      expect(history()!.value).toBe('');
+      expect(screen.queryByRole('group', { name: 'History column names' })).toBeNull();
+      fireEvent.change(history()!, { target: { value: 'scd2' } });
+      expect(batch()).toEqual(keep('obj_loan', '1:1'));
+      cleanup();
+      const on = setup(product(...subtype('obj_account'), ...split, ...keep('obj_loan', '1:1')));
+      selectObject('Loan');
+      expect(screen.getByRole('group', { name: 'History column names' })).toBeTruthy();
+      fireEvent.change(history()!, { target: { value: '' } });
+      expect(on.batch()).toEqual(edit.setPhysicalization('obj_loan', { pattern: '1:1' }));
+    });
+
+    it("a rolled-up kind has no History control and points to the supertype's; one set anyway stays so it can be turned off", () => {
+      const rollup = edit.setPhysicalization('obj_account', { pattern: 'subtype.rollup' });
+      setup(product(...subtype('obj_account'), ...rollup));
+      selectObject('Loan');
+      expect(history()).toBeNull();
+      expect(screen.getByRole('region', { name: 'Physicalization' }).textContent).toContain("Its history follows Account's History setting.");
+      cleanup();
+      const { batch } = setup(product(...subtype('obj_account'), ...rollup, ...keep('obj_loan', '1:1')));
+      selectObject('Loan');
+      fireEvent.change(history()!, { target: { value: '' } });
+      expect(batch()).toEqual(edit.setPhysicalization('obj_loan', { pattern: '1:1' }));
+    });
+
+    it("shows core's PHYS_PARAM_INVALID for a keyless versioned split supertype next to the control, in plain words", () => {
+      const doc = product(...subtype('obj_account'), ...keep('obj_account', 'subtype.split'), ...edit.setField('attribute', 'att_account_number', 'keyRole', undefined));
+      const diagnostics = physicalize(doc).diagnostics;
+      expect(diagnostics.some((d) => d.code === 'PHYS_PARAM_INVALID' && d.path === '/objects/0')).toBe(true);
+      // The panel directly: on the canvas, the node's error badge changes the header text selectObject matches.
+      render(<PropertiesPanel doc={doc} selection={{ kind: 'object', id: 'obj_account' }} select={() => {}} emit={() => {}} diagnostics={diagnostics} />);
+      const region = screen.getByRole('region', { name: 'Physicalization' });
+      expect(region.querySelector('.stc-field-error')!.textContent).toBe(
+        'Account keeps history, so each of its kinds links to it by its key, and it has none. Set Key to Primary on an attribute, or set History to None.',
+      );
+    });
   });
 
   it('excludes candidates that would close a cycle, however far down the chain', () => {

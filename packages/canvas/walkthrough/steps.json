@@ -698,6 +698,11 @@
         "id": "sub-split",
         "t": "Account popover → Physicalization. Open Loan Account's popover, then switch to Physical.",
         "e": "Account's Pattern already reads Store kinds as: a table per kind, and also offers Store kinds as: one table for all kinds. Loan Account has no Pattern picker and says Stored with Account (a table per kind), with Account as a link. Physical shows tables account and loan_account, both marked subtype.split, loan_account keyed by Account's key."
+      },
+      {
+        "id": "sub-history",
+        "t": "Account popover → Physicalization → History: Keep every version (SCD2). Then the same on Loan Account, and switch to Physical.",
+        "e": "Both popovers offer History (None / Keep every version (SCD2)). Physical shows account and loan_account each with valid_from, valid_to and is_current; loan_account has its own loan_account_sk key."
       }
     ]
   },

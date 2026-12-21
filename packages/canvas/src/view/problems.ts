@@ -53,6 +53,9 @@ export function plainText(doc: ModelDoc, d: Diagnostic): string | undefined {
   // A kind with its own pattern while its supertype's subtype.* pattern stores it (#164).
   if (d.code === 'PHYS_PARAM_INVALID' && d.path.endsWith('/physicalization/pattern') && supOf?.physicalization?.pattern.startsWith('subtype.') && o.physicalization?.pattern !== '1:1')
     return `${o.name} is a kind of ${supOf.name}, so ${supOf.name}'s settings decide how it is stored; it cannot have its own pattern. Reset it to stored with ${supOf.name}.`;
+  // The one PHYS_PARAM_INVALID at the object itself while it keeps history under split: no business key to link kinds by (D68).
+  if (d.code === 'PHYS_PARAM_INVALID' && d.path === `/objects/${doc.objects.indexOf(o)}` && o.physicalization?.pattern === 'subtype.split' && o.physicalization.history === 'scd2')
+    return `${o.name} keeps history, so each of its kinds links to it by its key, and it has none. Set Key to Primary on an attribute, or set History to None.`;
   if (d.code !== 'PHYS_PARAM_IGNORED') return undefined;
   if (d.path.endsWith('/params/discriminatorColumn')) return `${o.name}: Kind column name only applies when kinds are stored as one table for all kinds, so it is ignored. Clear it.`;
   const sup = supOf?.name;
