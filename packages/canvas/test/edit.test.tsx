@@ -405,14 +405,14 @@ describe('subtypes (#147)', () => {
     selectObject('Loan');
     expect(screen.getByText(/only params\.columns apply/)).toBeTruthy();
     selectObject('Account');
-    type('Discriminator column', 'account_kind');
+    type('Subtype column', 'account_kind');
     expect(batch()).toEqual(
       edit.setPhysicalization('obj_account', { pattern: 'subtype.rollup', params: { partitionBy: ['att_account_number'], discriminatorColumn: 'account_kind' } }),
     );
     cleanup();
     const withCol = setup(apply(doc, edit.setPhysicalization('obj_account', { pattern: 'subtype.rollup', params: { discriminatorColumn: 'account_kind' } })));
     selectObject('Account');
-    type('Discriminator column', '');
+    type('Subtype column', '');
     expect(withCol.batch()).toEqual(edit.setPhysicalization('obj_account', { pattern: 'subtype.rollup' }));
   });
 

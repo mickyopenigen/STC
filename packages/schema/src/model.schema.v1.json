@@ -232,10 +232,14 @@
       "type": "object",
       "properties": {
         "key": {
+          "title": "Property name",
+          "description": "Name of the table property.",
           "type": "string",
           "minLength": 1
         },
         "value": {
+          "title": "Property value",
+          "description": "Value of the table property.",
           "type": "string"
         }
       },
@@ -1002,43 +1006,57 @@
           "type": "object",
           "properties": {
             "partitionBy": {
+              "title": "Partition by",
+              "description": "Attributes whose columns split the table into partitions on disk (PARTITIONED BY), which speeds up queries that filter on them. Default: no partitioning.",
               "type": "array",
               "items": {
                 "$ref": "#/$defs/attributeId"
               }
             },
             "clusterBy": {
+              "title": "Cluster by",
+              "description": "Attributes whose columns the table keeps stored together (CLUSTER BY), which speeds up queries that filter or join on them. Default: no clustering.",
               "type": "array",
               "items": {
                 "$ref": "#/$defs/attributeId"
               }
             },
             "tableProperties": {
+              "title": "Table properties",
+              "description": "Extra key/value settings written into the table definition (TBLPROPERTIES). Default: none.",
               "type": "array",
               "items": {
                 "$ref": "#/$defs/keyValue"
               }
             },
             "discriminatorColumn": {
-              "description": "Pins the physical name of the subtype.rollup discriminator column (default <supertype_slug>_type).",
+              "title": "Subtype column",
+              "description": "Names the column that records which subtype each row is (pattern subtype.rollup only). Default: the supertype name followed by _type.",
               "type": "string",
               "minLength": 1
             },
             "columns": {
-              "description": "Per-attribute overrides.",
+              "title": "Column overrides",
+              "description": "Per attribute, pins the column name or physical type instead of the generated one. Default: names follow the naming standard and types the model type mapping.",
               "type": "array",
               "items": {
                 "title": "ColumnOverride",
                 "type": "object",
                 "properties": {
                   "attr": {
+                    "title": "Attribute to override",
+                    "description": "The attribute whose column this overrides.",
                     "$ref": "#/$defs/attributeId"
                   },
                   "physicalName": {
+                    "title": "Column name",
+                    "description": "Column name to use instead of the generated one. Default: the attribute name in the naming standard.",
                     "type": "string",
                     "minLength": 1
                   },
                   "physicalType": {
+                    "title": "Physical type",
+                    "description": "Physical type to use instead of the mapped one, written as the target expects (for example DECIMAL(18,2)). Default: from the type mapping.",
                     "type": "string",
                     "minLength": 1
                   }
@@ -1050,12 +1068,18 @@
               }
             },
             "surrogateKey": {
+              "title": "Surrogate key",
+              "description": "Adds a generated key column that foreign keys in other tables can point to: a generated number (identity), a UUID, or none. Default: the model setting; without one, scd2 tables get a generated number and other tables none.",
               "$ref": "#/$defs/surrogateKeySettings"
             },
             "auditColumns": {
+              "title": "Audit columns",
+              "description": "Extra bookkeeping columns, such as a load timestamp, added to the table. Default: the model setting (none unless set there).",
               "$ref": "#/$defs/auditColumns"
             },
             "scd2": {
+              "title": "History column names",
+              "description": "Renames the columns that track each version of a row (pattern scd2 only). Default: the model setting, else valid_from, valid_to and is_current.",
               "$ref": "#/$defs/scd2Settings"
             }
           },
@@ -1073,15 +1097,21 @@
       "type": "object",
       "properties": {
         "end": {
+          "title": "Relationship end",
+          "description": "Which end the column references: from (the parent), or to (the second end of a link table).",
           "enum": [
             "from",
             "to"
           ]
         },
         "attr": {
+          "title": "Key attribute",
+          "description": "The referenced key attribute; leave it out for the column that references the end's surrogate key.",
           "$ref": "#/$defs/attributeRef"
         },
         "name": {
+          "title": "Column name",
+          "description": "Name to give the foreign key column.",
           "type": "string",
           "minLength": 1
         }
@@ -1097,20 +1127,27 @@
       "type": "object",
       "properties": {
         "fkColumns": {
+          "title": "Foreign key column names",
+          "description": "Renames the generated foreign key columns, one name per referenced key column. Default: each column takes the name of the column it references.",
           "type": "array",
           "items": {
             "$ref": "#/$defs/fkColumnPin"
           }
         },
         "fkReferences": {
+          "title": "Foreign key points to",
+          "description": "Which key of the parent the foreign key columns reference: its surrogate key (one generated column) or its business key (its primary-key attributes; on a versioned scd2 table, join with date filters). Default: the model setting, else the surrogate key when the parent has one.",
           "$ref": "#/$defs/fkReferences"
         },
         "tableName": {
-          "description": "Pins the bridge table's physical name (pattern bridge only); the tbl_ ID is unchanged.",
+          "title": "Link table name",
+          "description": "Renames the table that links the two objects (M:N or pattern bridge only); its id stays the same. Default: built from the relationship name.",
           "type": "string",
           "minLength": 1
         },
         "auditColumns": {
+          "title": "Audit columns",
+          "description": "Extra bookkeeping columns, such as a load timestamp, added to the link table (M:N or pattern bridge only). Default: the model setting (none unless set there).",
           "$ref": "#/$defs/auditColumns"
         }
       },
@@ -1410,6 +1447,8 @@
       "type": "object",
       "properties": {
         "strategy": {
+          "title": "Key kind",
+          "description": "identity: a generated number; uuid: a random unique id; none: no surrogate key column.",
           "enum": [
             "identity",
             "uuid",
@@ -1417,7 +1456,8 @@
           ]
         },
         "name": {
-          "description": "Physical column name; default derived by the engine.",
+          "title": "Column name",
+          "description": "Name of the surrogate key column. Default: the object name followed by _sk.",
           "type": "string",
           "minLength": 1
         }
@@ -1434,10 +1474,14 @@
         "type": "object",
         "properties": {
           "name": {
+            "title": "Column name",
+            "description": "Name of the audit column.",
             "type": "string",
             "minLength": 1
           },
           "logicalType": {
+            "title": "Column type",
+            "description": "Logical type of the audit column; the type mapping turns it into a physical type.",
             "$ref": "#/$defs/logicalType"
           }
         },
@@ -1454,14 +1498,20 @@
       "type": "object",
       "properties": {
         "validFrom": {
+          "title": "Valid from column",
+          "description": "Column holding when this version of the row became true. Default: valid_from.",
           "type": "string",
           "minLength": 1
         },
         "validTo": {
+          "title": "Valid to column",
+          "description": "Column holding when this version stopped being true; empty for the current version. Default: valid_to.",
           "type": "string",
           "minLength": 1
         },
         "isCurrent": {
+          "title": "Is current column",
+          "description": "Column that is true on the current version of each row. Default: is_current.",
           "type": "string",
           "minLength": 1
         }

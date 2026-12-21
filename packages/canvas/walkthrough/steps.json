@@ -410,8 +410,8 @@
       },
       {
         "id": "r-phys",
-        "t": "Under Physicalization, read Pattern: “default (bridge for M:N, FK otherwise)” or bridge; and Parameters (JSON).",
-        "s": "Parameters are free JSON: table name, audit columns and FK references are all typed by hand with no hints."
+        "t": "Under Physicalization, read Pattern: “default (bridge for M:N, FK otherwise)” or bridge; then the parameter fields and Advanced (JSON).",
+        "e": "One labelled field per parameter with help text (Foreign key points to, Foreign key column names; for M:N also Link table name and Audit columns), and the raw JSON under Advanced (JSON) (#150)."
       },
       {
         "id": "r-delete",
@@ -432,7 +432,7 @@
       },
       {
         "id": "o-phys-params",
-        "t": "Parameters (JSON): try {\"surrogateKey\": {\"strategy\": \"none\"}}, then remove it.",
+        "t": "Surrogate key: set Key kind to None, then back to Default (model setting).",
         "e": "With no surrogate key you should see a warning appear in Problems (step 12)."
       },
       {
@@ -493,7 +493,7 @@
     "items": [
       {
         "id": "prob-badge",
-        "t": "Make a mistake: in Customer's Physicalization parameters enter {\"columns\": [{\"attr\": \"att_customer_number\", \"physicalName\": \"valid_from\"}]} (a column name history already uses). Look at Customer's name bar.",
+        "t": "Make a mistake: in Customer's Physicalization, open Advanced (JSON) and enter {\"columns\": [{\"attr\": \"att_customer_number\", \"physicalName\": \"valid_from\"}]} (a column name history already uses). Look at Customer's name bar.",
         "e": "A red count badge (errors) or amber one (warnings). Edges can carry badges too."
       },
       {
@@ -745,6 +745,17 @@
         "id": "fk-tags",
         "t": "Switch to Physical. Read the tags on loan's rows, hover loan_id's PK tag, then click the FK tag.",
         "e": "loan.account_number has “FK → account.account_number”; loan_id's PK tooltip says “Business key. Not referenced by any table yet”. The click selects the account table and centres it."
+      }
+    ]
+  },
+  {
+    "step": "19",
+    "title": "Physicalization parameters as fields",
+    "items": [
+      {
+        "id": "fk-form",
+        "t": "In the product example, give Account a surrogate key (Key kind: Generated number (identity)): Loan's FK now references account_sk. Then open Account loans and set Foreign key points to: Business key (join with date filters on versioned tables).",
+        "e": "The Result line under the field switches from loan.account_sk → account.account_sk to loan.account_number → account.account_number, and after physicalizing the loan table has account_number again."
       }
     ]
   }
