@@ -55,7 +55,7 @@ describe('history upgrade (D68)', () => {
   // Every model file in examples/ and the package fixtures; files that are not models (or meant to fail) drop out at load.
   const files = ['examples', ...readdirSync(new URL('packages/', root)).map((p) => `packages/${p}/test/fixtures`)].flatMap((dir) => {
     try {
-      return readdirSync(new URL(`${dir}/`, root), { recursive: true }).map(String).filter((f) => f.endsWith('.json')).map((f) => `${dir}/${f}`);
+      return readdirSync(new URL(`${dir}/`, root), { recursive: true }).map((f) => String(f).replaceAll('\\', '/')).filter((f) => f.endsWith('.json')).map((f) => `${dir}/${f}`);
     } catch {
       return [];
     }
