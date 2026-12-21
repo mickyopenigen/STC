@@ -1069,7 +1069,7 @@
             },
             "surrogateKey": {
               "title": "Surrogate key",
-              "description": "Adds a generated key column that foreign keys in other tables can point to: a generated number (identity), a UUID, or none. Default: the model setting; without one, scd2 tables get a generated number and other tables none.",
+              "description": "Adds a generated key column that foreign keys in other tables can point to: a generated number (identity), a UUID, or none. Default: the model setting; without one, tables that keep history get a generated number and other tables none.",
               "$ref": "#/$defs/surrogateKeySettings"
             },
             "auditColumns": {
@@ -1079,7 +1079,7 @@
             },
             "scd2": {
               "title": "History column names",
-              "description": "Renames the columns that track each version of a row (pattern scd2 only). Default: the model setting, else valid_from, valid_to and is_current.",
+              "description": "Renames the columns that track each version of a row (only when the object keeps history). Default: the model setting, else valid_from, valid_to and is_current.",
               "$ref": "#/$defs/scd2Settings"
             }
           },
@@ -1136,7 +1136,7 @@
         },
         "fkReferences": {
           "title": "Foreign key points to",
-          "description": "Which key of the parent the foreign key columns reference: its surrogate key (one generated column) or its business key (its primary-key attributes; on a versioned scd2 table, join with date filters). Default: the model setting, else the surrogate key when the parent has one.",
+          "description": "Which key of the parent the foreign key columns reference: its surrogate key (one generated column) or its business key (its primary-key attributes; on a table that keeps history, join with date filters). Default: the model setting, else the surrogate key when the parent has one.",
           "$ref": "#/$defs/fkReferences"
         },
         "tableName": {
