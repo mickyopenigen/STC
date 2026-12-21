@@ -73,8 +73,12 @@ describe('Canvas', () => {
   });
 
   it('warns when the physical layer is stale', () => {
-    render(<Canvas state={stateFor(exampleModel('customer'), { physicalStale: true })} layer="physical" onLayerChange={() => {}} host={fakeHost().host} />);
+    const diagnostics = [{ code: 'VVL_UNKNOWN' as const, severity: 'error' as const, path: '/objects/0', objectId: null, message: 'x' }];
+    render(<Canvas state={stateFor(exampleModel('customer'), { physicalStale: true, diagnostics })} layer="physical" onLayerChange={() => {}} host={fakeHost().host} />);
     expect(screen.getByRole('status').textContent).toContain('STC: Physicalize');
+    // Banner and Problems drawer float over the canvas (theme.css .stc-overlays) instead of pushing it down (#119).
+    expect(screen.getByRole('status').parentElement!.matches('.stc-body > .stc-overlays')).toBe(true);
+    expect(document.querySelector('.stc-body > .stc-overlays > details.stc-problems')).not.toBeNull();
   });
 });
 

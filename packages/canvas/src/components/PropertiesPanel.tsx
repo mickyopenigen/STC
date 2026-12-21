@@ -6,7 +6,7 @@ import * as edit from '../edit/ops.js';
 import type { Selection } from './context.js';
 
 type Options = readonly (readonly [value: string, label: string])[];
-type FieldKind = 'text' | 'number' | 'scalar' | 'bool' | 'list' | 'json' | { options: Options };
+type FieldKind = 'text' | 'longtext' | 'number' | 'scalar' | 'bool' | 'list' | 'json' | { options: Options };
 
 export interface FieldDef {
   key: string;
@@ -17,6 +17,8 @@ export interface FieldDef {
   unsetLabel?: string;
   /** One line under the field explaining it. */
   help?: string;
+  /** A JSON field's worked example, shown as its placeholder (#119). */
+  example?: unknown;
 }
 
 const opts = (values: readonly string[]): { options: Options } => ({ options: values.map((v) => [v, v] as const) });
@@ -24,12 +26,17 @@ const opts = (values: readonly string[]): { options: Options } => ({ options: va
 // SPEC §6 field lists. Expressions (D51), rules and distribution hints are edited as JSON.
 const OBJECT_FIELDS: FieldDef[] = [
   { key: 'name', label: 'Name', kind: 'text', required: true },
-  { key: 'description', label: 'Description', kind: 'text' },
-  { key: 'grain', label: 'Grain', kind: 'text' },
+  { key: 'description', label: 'Description', kind: 'longtext' },
+  { key: 'grain', label: 'Grain', kind: 'longtext' },
   { key: 'volumeEstimate', label: 'Volume estimate', kind: 'number' },
   { key: 'temporalPattern', label: 'Temporal pattern', kind: opts(['snapshot', 'scd2', 'event']) },
   { key: 'realizes', label: 'Realizes (object refs)', kind: 'list' },
-  { key: 'rules', label: 'Rules (JSON)', kind: 'json' },
+  {
+    key: 'rules',
+    label: 'Rules (JSON)',
+    kind: 'json',
+    example: [{ name: 'Principal is positive', expr: { op: 'gt', left: { attr: 'att_principal' }, right: { value: 0 } } }],
+  },
 ];
 
 const attributeFields = (vvls: Options): FieldDef[] => [
@@ -48,16 +55,16 @@ const attributeFields = (vvls: Options): FieldDef[] => [
   },
   { key: 'vvlRef', label: 'Valid value list', kind: { options: vvls }, unsetLabel: '(none)' },
   { key: 'businessName', label: 'Business name', kind: 'text' },
-  { key: 'description', label: 'Description', kind: 'text' },
+  { key: 'description', label: 'Description', kind: 'longtext' },
   { key: 'synonyms', label: 'Synonyms', kind: 'list' },
   { key: 'min', label: 'Min', kind: 'scalar' },
   { key: 'max', label: 'Max', kind: 'scalar' },
   { key: 'pattern', label: 'Pattern (regex)', kind: 'text' },
   { key: 'unique', label: 'Unique', kind: 'bool' },
   { key: 'default', label: 'Default', kind: 'scalar' },
-  { key: 'distribution', label: 'Distribution hints (JSON)', kind: 'json' },
-  { key: 'applicableWhen', label: 'Applicable when (JSON)', kind: 'json' },
-  { key: 'derivation', label: 'Derivation (JSON)', kind: 'json' },
+  { key: 'distribution', label: 'Distribution hints (JSON)', kind: 'json', example: { nullRate: 0.05, cardinality: 1000 } },
+  { key: 'applicableWhen', label: 'Applicable when (JSON)', kind: 'json', example: { op: 'eq', left: { attr: 'att_product_type' }, right: { value: 'MORTGAGE' } } },
+  { key: 'derivation', label: 'Derivation (JSON)', kind: 'json', example: { op: 'gt', left: { attr: 'att_interest_rate' }, right: { value: 0 } } },
   { key: 'classification', label: 'Classification', kind: 'text' },
   { key: 'owner', label: 'Owner', kind: 'text' },
   { key: 'steward', label: 'Steward', kind: 'text' },
@@ -66,13 +73,17 @@ const attributeFields = (vvls: Options): FieldDef[] => [
 
 const relationshipFields = (objects: Options): FieldDef[] => [
   { key: 'name', label: 'Name', kind: 'text', required: true },
-  { key: 'description', label: 'Description', kind: 'text' },
+  { key: 'description', label: 'Description', kind: 'longtext' },
   { key: 'from', label: 'From', kind: { options: objects }, required: true },
   { key: 'to', label: 'To', kind: { options: objects }, required: true },
   { key: 'cardinality', label: 'Cardinality', kind: opts(['1:1', '1:N', 'M:N']), required: true },
   { key: 'fromOptional', label: 'From optional (a from need not have a to)', kind: 'bool', unsetLabel: '(unspecified)' },
   { key: 'toOptional', label: 'To optional (a to need not have a from)', kind: 'bool', unsetLabel: '(unspecified)' },
 ];
+
+// Worked examples use the retail-lending Loan's ids (test/edit.test.tsx applies each one with core).
+const OBJECT_PARAMS_EXAMPLE = { partitionBy: ['att_maturity_date'], columns: [{ attr: 'att_loan_id', physicalName: 'loan_no' }] };
+const RELATIONSHIP_PARAMS_EXAMPLE = { fkReferences: 'businessKey' };
 
 /** Field key -> its label in this panel, for naming a field in plain words (rejected-change banner). */
 export const FIELD_LABELS: Readonly<Record<string, string>> = Object.fromEntries(
@@ -142,7 +153,25 @@ export function Field({ def, value, onCommit }: { def: FieldDef; value: unknown;
       </select>
     );
   } else if (def.kind === 'json') {
-    input = <textarea id={id} key={shown} defaultValue={shown} rows={3} onBlur={(e) => commit(e.target.value)} />;
+    const placeholder = def.example === undefined ? undefined : `e.g. ${JSON.stringify(def.example)}`;
+    input = <textarea id={id} key={shown} className="stc-json" defaultValue={shown} rows={3} placeholder={placeholder} onBlur={(e) => commit(e.target.value)} />;
+  } else if (def.kind === 'longtext') {
+    // Enter commits like a one-line field; Shift+Enter starts a new line.
+    input = (
+      <textarea
+        id={id}
+        key={shown}
+        className="stc-longtext"
+        defaultValue={shown}
+        rows={1}
+        onBlur={(e) => commit(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key !== 'Enter' || e.shiftKey) return;
+          e.preventDefault();
+          e.currentTarget.blur();
+        }}
+      />
+    );
   } else {
     input = <input id={id} key={shown} defaultValue={shown} onBlur={(e) => commit(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()} />;
   }
@@ -180,12 +209,14 @@ function PhysicalizationEditor({
   value,
   patterns,
   patternRequired,
+  example,
   emit,
 }: {
   target: string;
   value: ObjectPhysicalization | RelationshipPhysicalization | undefined;
   patterns: readonly string[];
   patternRequired: boolean;
+  example: unknown;
   emit(ops: ModelOpBatch): void;
 }) {
   const pattern = value?.pattern;
@@ -199,7 +230,7 @@ function PhysicalizationEditor({
       <h3>Physicalization</h3>
       <Field def={{ key: 'pattern', label: 'Pattern', kind: opts(patterns), unsetLabel: patternRequired ? '(none)' : 'default (bridge for M:N, FK otherwise)' }} value={pattern} onCommit={(p) => set(p, value?.params)} />
       {(pattern !== undefined || !patternRequired) && (
-        <Field def={{ key: 'params', label: 'Parameters (JSON)', kind: 'json' }} value={value?.params} onCommit={(params) => set(pattern, params)} />
+        <Field def={{ key: 'params', label: 'Parameters (JSON)', kind: 'json', example }} value={value?.params} onCommit={(params) => set(pattern, params)} />
       )}
     </section>
   );
@@ -328,7 +359,7 @@ export function PropertiesPanel({ doc, selection, select, emit }: PropertiesPane
             <button type="submit">Add relationship</button>
           </form>
         </section>
-        <PhysicalizationEditor target={object.id} value={object.physicalization} patterns={['1:1', 'scd2']} patternRequired emit={emit} />
+        <PhysicalizationEditor target={object.id} value={object.physicalization} patterns={['1:1', 'scd2']} patternRequired example={OBJECT_PARAMS_EXAMPLE} emit={emit} />
       </aside>
     );
   }
@@ -377,7 +408,7 @@ export function PropertiesPanel({ doc, selection, select, emit }: PropertiesPane
           Delete relationship
         </button>
         <Fields defs={relationshipFields(objects)} values={rel} onCommit={(k, v) => emit(edit.setField('relationship', rel.id, k, v))} />
-        <PhysicalizationEditor target={rel.id} value={rel.physicalization} patterns={['bridge']} patternRequired={false} emit={emit} />
+        <PhysicalizationEditor target={rel.id} value={rel.physicalization} patterns={['bridge']} patternRequired={false} example={RELATIONSHIP_PARAMS_EXAMPLE} emit={emit} />
       </aside>
     );
   }

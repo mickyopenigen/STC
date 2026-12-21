@@ -4,6 +4,7 @@ import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import type { ModelDoc } from '@stc/schema';
 import { Canvas } from '../src/components/Canvas.js';
 import { placePopover } from '../src/components/Popover.js';
+import { panelSide } from '../src/components/TableNode.js';
 import type { CanvasToHost, StateMessage } from '../src/protocol.js';
 import { buildGraph, neighbourhood, type ViewLayer } from '../src/view/graph.js';
 import { exampleModel, exampleRegistry } from './examples.js';
@@ -92,6 +93,25 @@ describe('focus mode', () => {
   });
 });
 
+describe('layer switch (#119)', () => {
+  it('drops a selection the new layer does not show, so nothing is left dimmed', () => {
+    const doc = withGhost();
+    const { node, marked, rerender, posted } = setup(doc, 'logical', { ghosts });
+    fireEvent.click(header('Address'));
+    expect(marked('stc-dim').length).toBeGreaterThan(0);
+    const state: StateMessage = { type: 'state', version: 1, doc, diagnostics: [], registry: exampleRegistry, physicalStale: false, ghosts };
+    const show = (layer: ViewLayer) => rerender(<Canvas state={state} layer={layer} onLayerChange={() => {}} host={{ post: (m) => void posted.push(m) }} />);
+    show('physical');
+    expect(marked('stc-dim')).toEqual([]);
+    expect(marked('stc-focus')).toEqual([]);
+    fireEvent.click(node('tbl_address'));
+    expect(marked('stc-focus')).toContain('tbl_address');
+    show('logical');
+    expect(marked('stc-dim')).toEqual([]);
+    expect(posted).toEqual([]);
+  });
+});
+
 describe('properties popover', () => {
   it('opens on double-click with focus inside, suppresses shortcuts, and Escape returns focus to the node', () => {
     const { node, posted, marked } = setup(exampleModel('customer'));
@@ -135,5 +155,14 @@ describe('placePopover', () => {
     expect(placePopover({ x: 700, y: 500, w: 200, h: 100 }, 360, 300, box)).toEqual({ left: 332, top: 292 }); // left, clamped up
     expect(placePopover({ x: 300, y: 50, w: 600, h: 100 }, 360, 300, box)).toEqual({ left: 300, top: 158 }); // below
     expect(placePopover({ x: 300, y: 400, w: 600, h: 150 }, 360, 300, box)).toEqual({ left: 300, top: 92 }); // above
+  });
+});
+
+describe('panelSide (#119)', () => {
+  const view = { top: 0, bottom: 800 };
+  it('opens below when it fits, else above when there is more room, and caps the height at that room', () => {
+    expect(panelSide({ top: 100, bottom: 300 }, view, 200)).toEqual({ above: false, room: 492 });
+    expect(panelSide({ top: 500, bottom: 700 }, view, 200)).toEqual({ above: true, room: 492 });
+    expect(panelSide({ top: 100, bottom: 700 }, view, 200)).toEqual({ above: false, room: 92 }); // less room above: stays below, scrolls
   });
 });

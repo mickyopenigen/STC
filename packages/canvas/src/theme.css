@@ -80,8 +80,9 @@ body { background: var(--stc-bg); color: var(--stc-fg); font-family: var(--stc-f
 /* Object and table anchors sit on the header, clear of the row handles below it (#116). */
 .stc-node > .react-flow__handle { top: 15px; }
 
-.stc-drivenby { position: absolute; left: 0; top: 100%; margin-top: 4px; z-index: 10; min-width: 100%; max-width: 420px; padding: 6px 8px;
+.stc-drivenby { position: absolute; left: 0; top: 100%; margin-top: 4px; z-index: 10; min-width: 100%; max-width: 420px; padding: 6px 8px; box-sizing: border-box; overflow: auto;
   background: var(--vscode-editorHoverWidget-background, var(--stc-node-bg)); border: 1px solid var(--vscode-editorHoverWidget-border, var(--stc-border)); border-radius: 4px; }
+.stc-drivenby-above { top: auto; bottom: 100%; margin: 0 0 4px; }
 .stc-drivenby ul { margin: 2px 0; padding-left: 14px; }
 .stc-drivenby-h { margin-top: 4px; color: var(--stc-muted); }
 .stc-link { background: none; border: 0; padding: 0; color: var(--stc-link); cursor: pointer; font: inherit; text-align: left; }
@@ -112,7 +113,11 @@ body { background: var(--stc-bg); color: var(--stc-fg); font-family: var(--stc-f
 .stc-panel .stc-link { border: 0; background: none; color: var(--stc-link); }
 .stc-panel :focus-visible, .stc-inline-form :focus-visible, .stc-node-header:focus-visible, .stc-row:focus-visible { outline: 2px solid var(--stc-accent); outline-offset: -2px; }
 .stc-field { display: flex; flex-direction: column; gap: 2px; margin: 6px 0; border: 0; padding: 0; }
-.stc-field textarea { font-family: var(--stc-mono); font-size: 12px; }
+.stc-field textarea { font-family: var(--stc-mono); font-size: 12px; resize: vertical; }
+/* Long text and JSON grow with their content up to a limit, then scroll (#119). */
+.stc-field textarea { field-sizing: content; min-height: 1lh; max-height: 16lh; }
+.stc-field textarea.stc-json { min-height: 3lh; }
+.stc-field textarea.stc-longtext { font-family: inherit; font-size: inherit; }
 .stc-field-error { color: var(--stc-error-border); font-size: 12px; }
 .stc-panel-list { margin: 0; padding-left: 18px; }
 .stc-panel-list li { display: flex; gap: 4px; align-items: center; margin: 2px 0; }
@@ -123,9 +128,19 @@ body { background: var(--stc-bg); color: var(--stc-fg); font-family: var(--stc-f
 .stc-harness output { color: var(--stc-muted); font-family: var(--stc-mono); font-size: 12px; }
 .stc-harness .stc-canvas { flex: 1; min-height: 0; }
 
-.stc-body { flex: 1; min-height: 0; display: flex; }
+.stc-body { position: relative; flex: 1; min-height: 0; display: flex; }
+/* Problems drawer and banners float over the top-left of the canvas instead of pushing it down (#119). */
+.stc-overlays { position: absolute; top: 0; left: 0; z-index: 5; width: min(560px, calc(100% - 20px)); max-height: 60%; display: flex; flex-direction: column; pointer-events: none; }
+.stc-overlays > * { pointer-events: auto; box-shadow: 0 2px 8px var(--stc-shadow); }
 .stc-body > .stc-flow { flex: 1; }
-.stc-toolbar { flex-wrap: wrap; }
+/* One row that never wraps: controls keep their size, search and the model name give way first (#119). */
+.stc-toolbar { flex-wrap: nowrap; overflow-x: auto; white-space: nowrap; }
+.stc-toolbar > * { flex-shrink: 0; }
+.stc-toolbar > input[type='search'] { flex-shrink: 1; min-width: 90px; }
+.stc-toolbar > .stc-title, .stc-toolbar > .stc-notice { flex-shrink: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.stc-toolbar > .stc-title { flex-shrink: 10; }
+.stc-depth { padding: 4px 8px; background: var(--stc-node-bg); border: 1px solid var(--stc-border); border-radius: 4px; }
+.stc-depth input { width: 3em; }
 .stc-toolbar button[aria-pressed='true'] { background: var(--stc-accent); color: var(--vscode-button-foreground, #fff); }
 .stc-notice, .stc-muted { color: var(--stc-muted); }
 .stc-inline-form { display: flex; gap: 6px; align-items: center; margin: 6px 0; }
@@ -167,7 +182,7 @@ body { background: var(--stc-bg); color: var(--stc-fg); font-family: var(--stc-f
 .stc-problem-badge { display: inline-block; margin-left: 4px; padding: 0 5px; border-radius: 8px; font-size: 11px; font-weight: 600; color: var(--stc-bg); }
 .stc-problem-error { background: var(--stc-error); }
 .stc-problem-warning { background: var(--stc-warn); }
-.stc-problems { margin: 6px 10px; padding: 4px 10px; border: 1px solid var(--stc-border); border-radius: 4px; max-height: 40%; overflow: auto; }
+.stc-problems { margin: 6px 10px; padding: 4px 10px; background: var(--stc-node-bg); border: 1px solid var(--stc-border); border-radius: 4px; min-height: 0; overflow: auto; }
 .stc-problems:has(.stc-problem-error) { border-color: var(--stc-error-border); }
 .stc-problems summary { cursor: pointer; }
 .stc-problems h3 { margin: 6px 0 2px; font-size: 12px; }

@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
-import { Background, Controls, ReactFlow, useConnection, useOptionsStore, type ColorMode, type Connection, type Edge, type Node, type NodeChange, type ReactFlowInstance } from '@xyflow/react';
+import { Background, Controls, Panel, ReactFlow, useConnection, useOptionsStore, type ColorMode, type Connection, type Edge, type Node, type NodeChange, type ReactFlowInstance } from '@xyflow/react';
 import type { Diagnostic } from '@stc/core';
 import type { DiagramNode, ModelDoc, ModelOp } from '@stc/schema';
-import { addDiagram, addObject, connect, newObjectName, removeAttribute, removeObject, renameDiagram } from '../edit/ops.js';
+import { addAttribute, addDiagram, addObject, connect, newAttributeName, newObjectName, removeAttribute, removeObject, renameDiagram } from '../edit/ops.js';
 import type { HostPort, StateMessage } from '../protocol.js';
 import { buildGraph, connectEnd, GRID, neighbourhood, pickDiagram, VIEW_LAYERS, type ViewLayer } from '../view/graph.js';
 import { problemCounts, problemTarget, type ProblemCounts, type ProblemTarget } from '../view/problems.js';
@@ -147,7 +147,17 @@ function NameForm(props: { label: string; initial: string; submit: string; onSub
       {props.children}
       <label>
         {props.label}{' '}
-        <input name="name" defaultValue={props.initial} autoFocus onFocus={(e) => e.currentTarget.select()} onKeyDown={(e) => e.key === 'Escape' && props.onCancel()} />
+        <input
+          name="name"
+          defaultValue={props.initial}
+          autoFocus
+          onFocus={(e) => e.currentTarget.select()}
+          onKeyDown={(e) => {
+            if (e.key !== 'Escape') return;
+            e.stopPropagation(); // cancels this bar only, not the properties popover
+            props.onCancel();
+          }}
+        />
       </label>
       <button type="submit">{props.submit}</button>
       <button type="button" onClick={props.onCancel}>
@@ -185,14 +195,18 @@ export function Canvas({ state, layer, onLayerChange, host, rejected, landscapeR
     if (openIt) setOpen(true);
   }, []);
   const [drag, setDrag] = useState<{ id: string; position: { x: number; y: number } } | null>(null);
+  // Measured node sizes, handed back with the dragged node: a node object without them is re-measured on every move,
+  // which at zoom other than 1 sets off a ResizeObserver loop error (#119).
+  const sizes = useRef(new Map<string, { width: number; height: number }>());
   // An object or diagram id being renamed.
   const [renaming, setRenaming] = useState<string | null>(null);
   // Positions for a diagram the user is naming: from "New diagram", or a drag or auto-layout on a model without one.
   const [seed, setSeed] = useState<DiagramNode[] | null>(null);
   // Diagram ids before an addDiagram was posted, to switch to the one core adds (it assigns the id).
   const createdFrom = useRef<Set<string> | null>(null);
-  // Object ids before an addObject was posted, to select and show the one core adds; any next state or rejection clears it.
+  // Object (or, after A, attribute) ids before an add was posted, to select the one core adds; any next state or rejection clears it.
   const addedFrom = useRef<Set<string> | null>(null);
+  const attrFrom = useRef<{ objectId: string; ids: Set<string> } | null>(null);
   // Whether the "New object name" bar is open (Add object names first, so the id slug comes from the real name).
   const [adding, setAdding] = useState(false);
   const [query, setQuery] = useState('');
@@ -221,11 +235,21 @@ export function Canvas({ state, layer, onLayerChange, host, rejected, landscapeR
     const obj = objectsBefore && state?.doc?.objects.find((o) => !objectsBefore.has(o.id));
     if (obj) {
       select({ kind: 'object', id: obj.id });
-      void flow?.fitView({ nodes: [{ id: obj.id }], maxZoom: 1, duration: 200 });
+      // Fit the new box together with the boxes in view (only those are rendered), never zooming in.
+      const inView = [...document.querySelectorAll<HTMLElement>('.react-flow__node')].map((e) => ({ id: e.dataset.id! }));
+      if (flow) void flow.fitView({ nodes: [...inView, { id: obj.id }], maxZoom: Math.min(1, flow.getZoom()), duration: 200 });
+    }
+    const attrsBefore = attrFrom.current;
+    attrFrom.current = null;
+    const attr = attrsBefore && state?.doc?.objects.find((o) => o.id === attrsBefore.objectId)?.attributes.find((a) => !attrsBefore.ids.has(a.id));
+    if (attr) {
+      select({ kind: 'attribute', id: attr.id });
+      setRenaming(attr.id);
     }
   }, [state]);
   useEffect(() => {
     addedFrom.current = null;
+    attrFrom.current = null;
   }, [rejected]);
   // / and Ctrl+F reach search from anywhere, including the body after a click on empty canvas; typing in a field keeps them.
   useEffect(() => {
@@ -266,6 +290,10 @@ export function Canvas({ state, layer, onLayerChange, host, rejected, landscapeR
     [doc, selection, selectedAttr],
   );
   const focus = useMemo(() => (graph && selected ? neighbourhood(graph.edges, selected, depth) : null), [graph, selected, depth]);
+  // A selection that is not on this layer (switched layers, or the element went away) would dim every node: drop it.
+  useEffect(() => {
+    if (graph && selected && !graph.nodes.some((n) => n.id === selected)) select(null);
+  }, [graph, selected]);
   // Badge counts ride in node/edge data only where non-zero, so nodes without problems keep their data and skip re-rendering.
   const counts = useMemo(() => (doc && state ? problemCounts(doc, state.diagnostics) : new Map<string, ProblemCounts>()), [doc, state]);
   const focusClass = (set: Set<string> | undefined, id: string) => (set ? (set.has(id) ? 'stc-focus' : 'stc-dim') : '');
@@ -279,7 +307,7 @@ export function Canvas({ state, layer, onLayerChange, host, rejected, landscapeR
             ...n,
             // nopan: a double-click on an object opens its properties instead of zooming.
             className: `${focusClass(focus?.nodes, n.id)}${editable && n.type === 'object' ? ' nopan' : ''}`,
-            ...(drag?.id === n.id ? { position: drag.position } : {}),
+            ...(drag?.id === n.id ? { position: drag.position, measured: sizes.current.get(n.id) } : {}),
             ...(sel || problems ? { data: { ...n.data, ...(sel ? { selectedAttr } : {}), ...(problems ? { problems } : {}) } } : {}),
             // Moving a ghost only changes this model's diagram, so ghosts drag like local objects.
             draggable: layoutable,
@@ -313,6 +341,7 @@ export function Canvas({ state, layer, onLayerChange, host, rejected, landscapeR
   // Ghost (qualified) and physical ids never match: only this model's objects can be edited.
   const localObject = (id: string | null | undefined) => (editable && id ? doc!.objects.find((o) => o.id === id) : undefined);
   const renamingObject = localObject(renaming);
+  const renamingAttr = editable && renaming ? doc!.objects.flatMap((o) => o.attributes).find((a) => a.id === renaming) : undefined;
   const renamingDiagram = layoutable && renaming && renaming === diagram?.id ? diagram : undefined;
   /** Saves layout positions in the shown diagram, or offers to create one when the model has none. */
   const place = (nodes: DiagramNode[] | null) => {
@@ -350,6 +379,7 @@ export function Canvas({ state, layer, onLayerChange, host, rejected, landscapeR
   const onNodesChange = (changes: Iterable<NodeChange>) => {
     for (const c of changes) {
       if (c.type === 'position' && c.position) setDrag({ id: c.id, position: c.position });
+      if (c.type === 'dimensions' && c.dimensions) sizes.current.set(c.id, c.dimensions);
       if (c.type === 'select') select((s) => (c.selected ? { kind: 'object', id: c.id } : s?.kind === 'object' && s.id === c.id ? null : s));
     }
   };
@@ -381,7 +411,10 @@ export function Canvas({ state, layer, onLayerChange, host, rejected, landscapeR
     else if (e.key === 'F2') setRenaming(obj.id);
     // preventDefault below stops Enter from also clicking the focused header button.
     else if (e.key === 'Enter' && target.closest('.react-flow__node')) openFor(target, obj.id);
-    else if (e.key.toLowerCase() === 'a' && layer === 'logical') emit([{ op: 'addAttribute', objectId: obj.id, name: 'New attribute', logicalType: 'string' }]);
+    else if (e.key.toLowerCase() === 'a' && layer === 'logical') {
+      attrFrom.current = { objectId: obj.id, ids: new Set(obj.attributes.map((a) => a.id)) };
+      emit(addAttribute(obj.id, newAttributeName(obj), 'string'));
+    }
     else return;
     e.preventDefault();
   };
@@ -446,12 +479,6 @@ export function Canvas({ state, layer, onLayerChange, host, rejected, landscapeR
         <datalist id="stc-search-list">
           {graph?.nodes.map((n) => <option key={n.id} value={n.data.name} />)}
         </datalist>
-        {selected && mode === 'diagram' && (
-          <label title="How many hops of connections stay highlighted">
-            Connection depth{' '}
-            <input type="number" min={1} max={9} value={depth} onChange={(e) => setDepth(Math.max(1, Math.trunc(Number(e.target.value)) || 1))} />
-          </label>
-        )}
         {editable && mode === 'diagram' && (
           <button
             type="button"
@@ -479,15 +506,16 @@ export function Canvas({ state, layer, onLayerChange, host, rejected, landscapeR
           }}
         />
       )}
-      {(renamingObject ?? renamingDiagram) && (
+      {(renamingObject ?? renamingAttr ?? renamingDiagram) && (
         <NameForm
           key={renaming}
-          label={renamingObject ? `Rename ${renamingObject.name}` : `Rename diagram ${renamingDiagram!.name}`}
-          initial={(renamingObject ?? renamingDiagram)!.name}
+          label={renamingDiagram ? `Rename diagram ${renamingDiagram.name}` : `Rename ${(renamingObject ?? renamingAttr)!.name}`}
+          initial={(renamingObject ?? renamingAttr ?? renamingDiagram)!.name}
           submit="Rename"
           onCancel={() => setRenaming(null)}
           onSubmit={(name) => {
             if (renamingObject && name !== renamingObject.name) emit([{ op: 'updateObject', id: renamingObject.id, set: { name } }]);
+            if (renamingAttr && name !== renamingAttr.name) emit([{ op: 'updateAttribute', id: renamingAttr.id, set: { name } }]);
             if (renamingDiagram && name !== renamingDiagram.name) emit(renameDiagram(renamingDiagram.id, name));
             setRenaming(null);
           }}
@@ -512,23 +540,25 @@ export function Canvas({ state, layer, onLayerChange, host, rejected, landscapeR
         </NameForm>
       )}
       {!doc && <DiagnosticsBanner title="The model cannot be shown until these problems are fixed." diagnostics={state.diagnostics} />}
-      {doc && (
-        <ProblemsDrawer
-          doc={doc}
-          diagnostics={state.diagnostics}
-          open={drawerOpen ?? errors.length > 0}
-          onToggle={setDrawerOpen}
-          reveal={reveal}
-          applyFix={(f) => host.post({ type: 'ops', baseVersion: state.version, ops: f.ops as ModelOp[], ...(f.physicalize ? { physicalize: true } : {}) })}
-        />
-      )}
-      {rejected && rejected.length > 0 && <DiagnosticsBanner title="The last change was rejected." diagnostics={rejected} doc={doc ?? undefined} />}
-      {doc && mode === 'diagram' && layer === 'physical' && state.physicalStale && (
-        <div className="stc-banner stc-banner-warn" role="status">
-          The physical layer is out of date with the logical model. Run <strong>STC: Physicalize</strong> to regenerate it.
-        </div>
-      )}
       <div className="stc-body">
+        <div className="stc-overlays">
+          {doc && (
+            <ProblemsDrawer
+              doc={doc}
+              diagnostics={state.diagnostics}
+              open={drawerOpen ?? errors.length > 0}
+              onToggle={setDrawerOpen}
+              reveal={reveal}
+              applyFix={(f) => host.post({ type: 'ops', baseVersion: state.version, ops: f.ops as ModelOp[], ...(f.physicalize ? { physicalize: true } : {}) })}
+            />
+          )}
+          {rejected && rejected.length > 0 && <DiagnosticsBanner title="The last change was rejected." diagnostics={rejected} doc={doc ?? undefined} />}
+          {doc && mode === 'diagram' && layer === 'physical' && state.physicalStale && (
+            <div className="stc-banner stc-banner-warn" role="status">
+              The physical layer is out of date with the logical model. Run <strong>STC: Physicalize</strong> to regenerate it.
+            </div>
+          )}
+        </div>
         {mode === 'landscape' &&
           (registry ? (
             <Landscape registry={registry} {...(doc ? { doc } : {})} {...(ghosts ? { ghosts } : {})} {...(colorMode ? { colorMode } : {})} />
@@ -584,6 +614,15 @@ export function Canvas({ state, layer, onLayerChange, host, rejected, landscapeR
                 <Background gap={GRID} />
                 <Controls showInteractive={false} />
                 <CancelConnectOnEscape onCancel={cancelConnect} />
+                {/* On the canvas, not the toolbar, so the toolbar does not shift as the selection comes and goes. */}
+                {selected && (
+                  <Panel position="top-right" className="stc-depth">
+                    <label title="How many hops of connections stay highlighted">
+                      Connection depth{' '}
+                      <input type="number" min={1} max={9} value={depth} onChange={(e) => setDepth(Math.max(1, Math.trunc(Number(e.target.value)) || 1))} />
+                    </label>
+                  </Panel>
+                )}
                 {open && editable && anchor && (
                   <PropertiesPopover anchor={anchor} onClose={closePopover}>
                     <PropertiesPanel doc={doc!} selection={selection} select={select} emit={emit} />

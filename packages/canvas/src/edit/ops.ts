@@ -3,7 +3,7 @@
 // model to name targets; core validates and applies. There are deliberately no builders for physical
 // elements (D23): nothing here takes a tbl_/col_ id or writes the `physical` section.
 import { uniqueId } from '@stc/core/query';
-import type { Attribute, DiagramNode, Layer, LogicalType, ModelDoc, ModelOp, ModelOpBatch, ObjectPhysicalization, RelationshipPhysicalization } from '@stc/schema';
+import type { Attribute, DiagramNode, Layer, LogicalType, ModelDoc, ModelObject, ModelOp, ModelOpBatch, ObjectPhysicalization, RelationshipPhysicalization } from '@stc/schema';
 
 export type ElementKind = 'object' | 'attribute' | 'relationship';
 
@@ -14,14 +14,19 @@ const UPDATE = { object: 'updateObject', attribute: 'updateAttribute', relations
 
 export const addObject = (name: string, layer: Layer): ModelOpBatch => [{ op: 'addObject', name, layers: [layer] }];
 
-/** "New object", or "New object 2", 3, … when taken (case-insensitively, as physical table names compare). */
-export function newObjectName(doc: ModelDoc): string {
-  const taken = new Set(doc.objects.map((o) => o.name.toLowerCase()));
+/** `base`, or "`base` 2", 3, … when taken (case-insensitively, as physical names compare). */
+function unusedName(base: string, names: readonly string[]): string {
+  const taken = new Set(names.map((n) => n.toLowerCase()));
   for (let n = 1; ; n++) {
-    const name = n === 1 ? 'New object' : `New object ${n}`;
+    const name = n === 1 ? base : `${base} ${n}`;
     if (!taken.has(name.toLowerCase())) return name;
   }
 }
+
+/** "New object", or "New object 2", 3, … when taken. */
+export const newObjectName = (doc: ModelDoc): string => unusedName('New object', doc.objects.map((o) => o.name));
+/** "New attribute", or "New attribute 2", 3, … when the object already has one. */
+export const newAttributeName = (o: Pick<ModelObject, 'attributes'>): string => unusedName('New attribute', o.attributes.map((a) => a.name));
 
 /** Removes the object together with its local relationships (and their fkOf declarations) and diagram placements, which would otherwise block it. */
 export function removeObject(doc: ModelDoc, id: string): ModelOpBatch {

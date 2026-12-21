@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { ModelDoc } from '@stc/schema';
-import { buildGraph, ends, GRID, typeLabel, VIEW_LAYERS, type ObjectNodeData, type TableNodeData } from '../src/view/graph.js';
+import { buildGraph, clearOverlaps, ends, GRID, nodeHeight, typeLabel, VIEW_LAYERS, type ObjectNodeData, type TableNodeData } from '../src/view/graph.js';
 import { exampleModel, exampleModels, exampleRegistry } from './examples.js';
 
 describe('buildGraph', () => {
@@ -56,6 +56,23 @@ describe('buildGraph', () => {
       ['tbl_customer_address', 'tbl_address', 'many', 'one'],
       ['tbl_holds', 'tbl_customer', 'many', 'one'],
     ]);
+    // Labelled with the relationship or registry link name, not its id (#119).
+    expect(g.edges.map((e) => e.data.label)).toEqual(['Customer address', 'Customer address', 'holds']);
+  });
+
+  it('pushes a box down below one that grew over it, and leaves clear boxes alone (#119)', () => {
+    const doc: ModelDoc = structuredClone(exampleModel('customer'));
+    // Customer (several attributes) sits just above Address and overlaps it: Address moves below it, a grid step clear.
+    doc.diagrams = [{ id: 'dgm_main', name: 'Main', nodes: [{ ref: 'obj_customer', x: 0, y: 0 }, { ref: 'obj_address', x: 100, y: 60 }] }];
+    const g = buildGraph(doc, 'logical');
+    const rows = doc.objects.find((o) => o.id === 'obj_customer')!.attributes.length;
+    const address = g.nodes.find((n) => n.id === 'obj_address')!.position;
+    expect(address.x).toBe(100);
+    expect(address.y).toBeGreaterThanOrEqual(nodeHeight(rows) + GRID);
+    expect(address.y % GRID).toBe(0);
+    expect(clearOverlaps(g.nodes)).toBe(g.nodes); // already clear: same array, nothing moves
+    doc.diagrams[0]!.nodes[1] = { ref: 'obj_address', x: 300, y: 60 }; // beside it: untouched
+    expect(buildGraph(doc, 'logical').nodes.find((n) => n.id === 'obj_address')!.position).toEqual({ x: 300, y: 60 });
   });
 });
 

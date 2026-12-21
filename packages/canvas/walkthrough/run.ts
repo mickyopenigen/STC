@@ -160,9 +160,12 @@ const steps = {
     const boxes = await page.locator('.react-flow__node').count();
     const rows = await page.locator('.react-flow__node .stc-row').count();
     const ids = (await doc()).objects.map((o) => `${o.id}=${o.name}:${o.layers.join('+')}`).join(', ');
-    // Each add centres the new box, which can push the first one off the edge; fit all three for the next steps, as a user would.
-    await page.getByRole('button', { name: 'Fit View' }).click();
-    await settle();
+    // Each add fits the new box together with those already in view, so all three stay on screen without Fit View (#119).
+    const view = await page.locator('.react-flow').boundingBox();
+    const inside = (b) => b && b.x >= view.x && b.y >= view.y && b.x + b.width <= view.x + view.width && b.y + b.height <= view.y + view.height;
+    const off = [];
+    for (const n of ['Customer', 'Loan', 'Repayment']) if (!inside(await node(n).boundingBox().catch(() => null))) off.push(n);
+    if (off.length) misses.push(`off-screen after the adds: ${off.join(', ')}`);
     const ok = boxes === 3 && rows === 0 && !rej && !misses.length && cancelled && prefill === 'New object' && ids.includes('obj_customer=Customer');
     const shots = await Promise.all(['Customer', 'Loan', 'Repayment'].map((n) => node(n).boundingBox()));
     const stacked = shots.some((a, i) => shots.some((b, j) => i < j && overlap(a, b))) ? ' NOTE: boxes overlap each other (computed layout).' : '';
@@ -236,9 +239,19 @@ const steps = {
     return (err.includes('Name is required.') && name === 'Customer' ? PASS : FAIL)(`Error shown: "${err}"; name stays "${name}".`);
   },
   'obj-desc': async () => {
+    // Grows with the text, then scrolls (#119): heights for one line, five lines and forty lines (typed, not saved).
+    const box = field('Description');
+    const sizes = [];
+    for (const n of [1, 5, 40]) {
+      await box.fill(Array.from({ length: n }, (_, i) => `line ${i + 1}`).join('\n'));
+      sizes.push(await box.evaluate((e) => [e.clientHeight, e.scrollHeight]));
+    }
+    const grows = sizes[1][0] > sizes[0][0] && sizes[2][0] > sizes[1][0] && sizes[2][1] > sizes[2][0];
     const rej = await setText('Description', 'A person or business that borrows from us.');
     const v = (await obj('Customer')).description;
-    return (v === 'A person or business that borrows from us.' ? PASS : FAIL)(`description = ${JSON.stringify(v)} ${rej}`);
+    return (v === 'A person or business that borrows from us.' && grows ? PASS : FAIL)(
+      `description = ${JSON.stringify(v)}; box height for 1/5/40 lines: ${sizes.map(([h]) => h).join('/')} px, scrolls at 40: ${sizes[2][1] > sizes[2][0]} ${rej}`,
+    );
   },
   'obj-grain': async () => {
     const rej = await setText('Grain', 'One row per customer version.');
@@ -273,7 +286,8 @@ const steps = {
     const err = (await pop().getByRole('alert').allInnerTexts()).join(' ');
     await field('Rules (JSON)').fill('');
     await field('Rules (JSON)').press('Tab');
-    return PASS(`<${tag.toLowerCase()}>; invalid JSON shows "${err}"; left empty.`);
+    const hint = await field('Rules (JSON)').getAttribute('placeholder');
+    return (hint?.startsWith('e.g. [') ? PASS : FAIL)(`<${tag.toLowerCase()}> with placeholder "${hint}"; invalid JSON shows "${err}"; left empty.`);
   },
   'obj-delete-btn': async () => {
     const btns = await pop().getByRole('button').allInnerTexts();
@@ -334,24 +348,32 @@ const steps = {
     const rowBox = await node('Loan').locator('.stc-row').first().boundingBox();
     const clipped = rowBox && nb && rowBox.y + rowBox.height > nb.y + nb.height + 1;
     const focus = await page.evaluate(() => document.activeElement?.className);
-    const ok = model.length === 1 && onBox.length === 1 && !clipped;
-    const obs = `Popover closed, Loan selected, pressed A: model has [${model.join(', ')}]; box rows before ${before}, after [${onBox.map((r) => r.replace(/\s+/g, ' ')).join(' | ')}]; row inside box: ${!clipped}; focus stays on ${focus}.${rej ? ` Rejected: ${rej}` : ''}`;
+    const rename = page.getByLabel('Rename New attribute', { exact: true });
+    const renaming = (await rename.isVisible()) && (await rename.inputValue()) === 'New attribute';
+    const pressed = await row('Loan', 'New attribute').getAttribute('aria-pressed');
+    if (renaming) await rename.press('Escape');
+    const ok = model.length === 1 && onBox.length === 1 && !clipped && renaming && pressed === 'true';
+    const obs = `Popover closed, Loan selected, pressed A: model has [${model.join(', ')}]; box rows before ${before}, after [${onBox.map((r) => r.replace(/\s+/g, ' ')).join(' | ')}]; row inside box: ${!clipped}; new row selected: ${pressed === 'true'}; rename bar on it: ${renaming} (Esc keeps the name); focus was on ${focus}.${rej ? ` Rejected: ${rej}` : ''}`;
     // Second try with the popover open, as in Mike's report.
     await openProps('Loan');
     await header('Loan').click();
     await settle();
     const rej2 = await act(() => page.keyboard.press('a'));
     const model2 = (await obj('Loan')).attributes.length;
+    const name2 = (await obj('Loan')).attributes.at(-1).name;
+    if (await page.getByLabel('Rename New attribute 2', { exact: true }).isVisible()) await page.getByLabel('Rename New attribute 2', { exact: true }).press('Escape');
     const box2 = await node('Loan').locator('.stc-row').count();
     const diags2 = await page.evaluate(() => window.stcLive.log.filter((m) => m.message.type === 'state').at(-1).message.diagnostics.map((d) => d.code).join(', '));
-    const list2 = await pop().locator('.stc-panel-list').first().locator('li').count().catch(() => -1);
+    const shows2 = await pop().locator('h2').innerText().catch(() => '(closed)');
     await page.screenshot({ path: `${out}/attr-a-key-popover-open.png` });
     // Undo the second one with its Delete button so the walkthrough continues with one "New attribute".
-    if (model2 > 1) await act(() => pop().getByRole('button', { name: 'Delete New attribute' }).last().click());
+    // The popover follows the selection to the new row, so its Delete attribute removes it.
+    if (model2 > 1 && shows2 === name2) await act(() => pop().getByRole('button', { name: 'Delete attribute' }).click());
     await closeProps();
     await header('Loan').click();
-    return (ok ? PASS : FAIL)(
-      `${obs} With the popover open (clicked the Loan name bar, pressed A): model ${model2} attributes, box rows ${box2}, popover list ${list2}, problems: ${diags2 || 'none'}${rej2 ? `, rejected ${rej2}` : ''} (screenshot attr-a-key-popover-open.png); removed the extra row.`,
+    const ok2 = name2 === 'New attribute 2' && shows2 === name2 && !diags2.includes('NAMING_VIOLATION') && !rej2;
+    return (ok && ok2 ? PASS : FAIL)(
+      `${obs} With the popover open (clicked the Loan name bar, pressed A): added "${name2}", model ${model2} attributes, box rows ${box2}, popover shows "${shows2}", problems: ${diags2 || 'none'}${rej2 ? `, rejected ${rej2}` : ''} (screenshot attr-a-key-popover-open.png); removed the extra row.`,
     );
   },
   'attr-row-click': async () => {
@@ -762,8 +784,9 @@ const steps = {
     await layer('Physical');
     const heads = await page.locator('.stc-node-physical > .stc-node-header').allInnerTexts();
     const cust = await table('customer').locator('.stc-row-name').allInnerTexts().catch(() => []);
-    const ok = heads.length === 4 && cust.some((c) => /valid_from|effective|valid/.test(c));
-    return (ok ? PASS : DIFFERS)(`Tables (name + chip): ${heads.map((h) => h.replace(/\s+/g, ' ')).join(' | ')}; customer columns: ${cust.join(', ')}.`);
+    const labels = [...new Set(await page.locator('.react-flow__edgelabel-renderer .stc-edge-label').allInnerTexts())];
+    const ok = heads.length === 4 && cust.some((c) => /valid_from|effective|valid/.test(c)) && labels.length > 0 && !labels.some((l) => l.includes('rel_'));
+    return (ok ? PASS : FAIL)(`Tables (name + chip): ${heads.map((h) => h.replace(/\s+/g, ' ')).join(' | ')}; customer columns: ${cust.join(', ')}; FK line labels: ${labels.join(', ')}.`);
   },
   'p-keys': async () => {
     const pk = await page.locator('.stc-node-physical').getByRole('img', { name: 'primary key' }).count();
@@ -776,14 +799,17 @@ const steps = {
     const t1 = await table('customer').getByRole('note').innerText().catch(() => '(none)');
     await table('customer').locator('.stc-row').first().hover();
     const t2 = await table('customer').getByRole('note').innerText().catch(() => '(none)');
-    const ok = t1.includes('Read-only: edit the source instead.') && t2.includes('Generated by pattern');
-    return (ok ? PASS : FAIL)(`Header: "${t1.replace(/\s+/g, ' ')}"; first column: "${t2.replace(/\s+/g, ' ')}".`);
+    // Inside the view (#119): customer sits low, so its panel opens above the table or scrolls.
+    const [nb, vb] = [await table('customer').getByRole('note').boundingBox(), await page.locator('.react-flow').boundingBox()];
+    const inside = nb && nb.y >= vb.y - 1 && nb.y + nb.height <= vb.y + vb.height + 1;
+    const ok = t1.includes('Read-only: edit the source instead.') && t2.includes('Generated by pattern') && inside;
+    return (ok ? PASS : FAIL)(`Header: "${t1.replace(/\s+/g, ' ')}"; first column: "${t2.replace(/\s+/g, ' ')}"; panel inside the view: ${inside}.`);
   },
   'p-goto': async () => {
     const n = await log();
-    // customer's panel runs off the bottom of the view; loan sits higher, so its links are on screen.
-    await table('loan').locator('.stc-node-header').hover();
-    await table('loan').getByRole('note').getByRole('button').first().click();
+    // customer sits low in the view: its panel must still be inside it, so its links are clickable (#119).
+    await table('customer').locator('.stc-node-header').hover();
+    await table('customer').getByRole('note').getByRole('button').first().click();
     await settle();
     const m = (await since(n)).find((x) => x.message.type === 'goToSource');
     return VSCODE(`The jump to the JSON text is VS Code's. The canvas posted ${m ? JSON.stringify(m.message) : 'nothing'}.`);
@@ -843,11 +869,13 @@ const steps = {
   'prob-drawer': async () => {
     const d = page.locator('details.stc-problems');
     const open0 = await d.evaluate((e) => e.open);
+    // Floats over the canvas (#119): the flow starts at the top of the body, under the drawer.
+    const [flowTop, bodyTop] = [(await page.locator('.stc-flow').boundingBox()).y, (await page.locator('.stc-body').boundingBox()).y];
     await d.locator('summary').click();
     const open1 = await d.evaluate((e) => e.open);
     await d.locator('summary').click();
     const groups = await d.locator('section h3').allInnerTexts();
-    return (open0 && !open1 ? PASS : FAIL)(`Open by itself: ${open0}; after toggles: ${open1} -> ${await d.evaluate((e) => e.open)}; groups: ${groups.join(', ')}.`);
+    return (open0 && !open1 && flowTop === bodyTop ? PASS : FAIL)(`Open by itself: ${open0}; after toggles: ${open1} -> ${await d.evaluate((e) => e.open)}; groups: ${groups.join(', ')}; canvas pushed down: ${flowTop !== bodyTop}.`);
   },
   'prob-row': async () => {
     const rows = await page.locator('details.stc-problems li').allInnerTexts();
@@ -925,11 +953,15 @@ const steps = {
     return (shown ? PASS : FAIL)(`Connection depth shown while Loan is selected: ${shown}; set to 2.`);
   },
   'nav-pane': async () => {
+    const title = () => toolbar().locator('.stc-title').boundingBox();
+    const before = await title();
     await page.locator('.react-flow__pane').click({ position: { x: 5, y: 5 } });
     await settle();
     const dim = await page.locator('.react-flow__node.stc-dim, .react-flow__node.stc-focus').count();
-    const depth = await page.getByLabel('Connection depth').count();
-    return (dim === 0 && depth === 0 ? PASS : FAIL)(`Focus classes left: ${dim}; Connection depth shown: ${depth > 0}.`);
+    const depth = await page.getByLabel('Connection depth').isVisible();
+    const after = await title();
+    const shifted = before.x !== after.x || before.y !== after.y;
+    return (dim === 0 && !depth && !shifted ? PASS : FAIL)(`Focus classes left: ${dim}; Connection depth shown: ${depth}; toolbar shifted: ${shifted}.`);
   },
   'nav-f2': async () => {
     await header('Repayment').click();
@@ -1041,6 +1073,7 @@ try {
   const problems = [];
   page.on('console', (m) => m.type() === 'error' && !m.text().includes('404') && problems.push(`console: ${m.text()}`));
   page.on('pageerror', (e) => problems.push(`page error: ${e.message}`));
+  await page.addInitScript(() => window.addEventListener('error', (e) => console.error(`window error: ${e.message}`)));
   await page.goto(`${server.resolvedUrls.local[0]}live.html`);
   await page.locator('.stc-toolbar').waitFor();
   for (const [i, item] of all.entries()) {
@@ -1058,6 +1091,10 @@ try {
     if (await page.getByText('The physical layer is out of date').count()) seen.stale.push(item.id);
     const [all, dim] = [await page.locator('.react-flow__node').count(), await page.locator('.react-flow__node.stc-dim').count()];
     if (all && dim === all) note('Every box is dimmed: the selection is an element that is not on this layer.');
+    // #119: boxes never overlap, and the toolbar stays one row.
+    const boxes = await page.locator('.react-flow__node').evaluateAll((ns) => ns.map((n) => [n.dataset.id, n.getBoundingClientRect().toJSON()]));
+    for (const [j, [a, ra]] of boxes.entries()) for (const [b, rb] of boxes.slice(j + 1)) if (overlap(ra, rb)) note(`Boxes ${a} and ${b} overlap.`);
+    if ((await toolbar().evaluate((e) => e.clientHeight)) > 40) note('The toolbar wraps to more than one row.');
     if (seen.fits.includes(item.id)) observed += ' (Pressed Fit View: a node was off-screen.)';
     if (seen.notes.length) observed += ` ${seen.notes.splice(0).join(' ')}`;
     if (problems.length) observed += ` Console: ${problems.splice(0).join(' | ')}`;
