@@ -11,7 +11,7 @@
 ### 2. Databricks DDL generator (first target)
 - Input: the **physical** layer only (never logical).
 - Emits Unity Catalog three-part names (catalog/schema configurable), Delta `CREATE TABLE` with types from the type-mapping param, `NOT NULL`, comments from descriptions, `PARTITIONED BY` / `CLUSTER BY` from params, `TBLPROPERTIES`, informational PK/FK constraints, and CHECK constraints derived from VVLs and min/max where enabled.
-- Modes: `--mode create` (full) and `--mode alter --from <git-ref|file>`, which uses `core.diff` to emit ALTER statements and **refuses** destructive changes (drop column, type narrowing) unless `--allow-destructive`.
+- Modes: `--mode create` (full) and `--mode alter --from <git-ref|file>`, which uses `core.diff` to emit ALTER statements and **refuses** destructive changes (drop column, type narrowing) unless `--allow-destructive`. Alter output is two files, `alter.expand.sql` and `alter.contract.sql`, with the team's own fill of new `NOT NULL` columns between them, flagged by the switchable `ALTER_NEEDS_BACKFILL` warning (D69).
 - One file per table plus an ordered `deploy.sql`, deterministic.
 
 ### 3. Import (D29)
