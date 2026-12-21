@@ -1,6 +1,6 @@
 // Properties and physicalization side panel for the selected object, attribute or relationship. It reads
 // the model from props and emits one op batch per commit; it never changes the model itself.
-import { useId, useState, type FormEvent } from 'react';
+import { useId, useState, type FormEvent, type ReactNode } from 'react';
 import type { Layer, LogicalType, ModelDoc, ModelOpBatch, ObjectPhysicalization, RelationshipPhysicalization } from '@stc/schema';
 import * as edit from '../edit/ops.js';
 import type { Selection } from './context.js';
@@ -24,13 +24,20 @@ export interface FieldDef {
 const opts = (values: readonly string[]): { options: Options } => ({ options: values.map((v) => [v, v] as const) });
 
 // SPEC §6 field lists. Expressions (D51), rules and distribution hints are edited as JSON.
-const OBJECT_FIELDS: FieldDef[] = [
+const objectFields = (supertypes: Options): FieldDef[] => [
   { key: 'name', label: 'Name', kind: 'text', required: true },
   { key: 'description', label: 'Description', kind: 'longtext' },
   { key: 'grain', label: 'Grain', kind: 'longtext' },
   { key: 'volumeEstimate', label: 'Volume estimate', kind: 'number' },
   { key: 'temporalPattern', label: 'Temporal pattern', kind: opts(['snapshot', 'scd2', 'event']) },
   { key: 'realizes', label: 'Realizes (object refs)', kind: 'list' },
+  {
+    key: 'supertype',
+    label: 'Supertype',
+    kind: { options: supertypes },
+    unsetLabel: '(none)',
+    help: "This object is a subtype of that one. The supertype's physicalization pattern decides whether they share a table.",
+  },
   {
     key: 'rules',
     label: 'Rules (JSON)',
@@ -87,7 +94,7 @@ const RELATIONSHIP_PARAMS_EXAMPLE = { fkReferences: 'businessKey' };
 
 /** Field key -> its label in this panel, for naming a field in plain words (rejected-change banner). */
 export const FIELD_LABELS: Readonly<Record<string, string>> = Object.fromEntries(
-  [...OBJECT_FIELDS, ...attributeFields([]), ...relationshipFields([])].map((d) => [d.key, d.label.replace(/ \(.*\)$/, '')]),
+  [...objectFields([]), ...attributeFields([]), ...relationshipFields([])].map((d) => [d.key, d.label.replace(/ \(.*\)$/, '')]),
 );
 
 /** Length applies only to string, precision and scale only to decimal (model schema); other types hide them. */
@@ -203,6 +210,22 @@ function Fields({ defs, values, onCommit }: { defs: FieldDef[]; values: object; 
   );
 }
 
+/**
+ * Local objects that `id` may name as supertype: not itself, nor one whose supertype chain already reaches it
+ * (that would be a cycle). Core's SUPERTYPE_INVALID still has the final say.
+ */
+function supertypeOptions(doc: ModelDoc, id: string): Options {
+  const byId = new Map(doc.objects.map((o) => [o.id, o]));
+  const reaches = (from: string | undefined): boolean => {
+    for (const seen = new Set<string>(); from !== undefined && !seen.has(from); from = byId.get(from)?.supertype) {
+      if (from === id) return true;
+      seen.add(from);
+    }
+    return false;
+  };
+  return doc.objects.filter((o) => !reaches(o.id)).map((o) => [o.id, o.name] as const);
+}
+
 /** Pattern plus params (JSON). Objects need a pattern; a relationship with neither uses the default (D61). */
 function PhysicalizationEditor({
   target,
@@ -211,6 +234,7 @@ function PhysicalizationEditor({
   patternRequired,
   example,
   emit,
+  children,
 }: {
   target: string;
   value: ObjectPhysicalization | RelationshipPhysicalization | undefined;
@@ -218,6 +242,8 @@ function PhysicalizationEditor({
   patternRequired: boolean;
   example: unknown;
   emit(ops: ModelOpBatch): void;
+  /** Pattern-specific notes and fields, shown under the pattern. */
+  children?: ReactNode;
 }) {
   const pattern = value?.pattern;
   const set = (p: unknown, params: unknown) => {
@@ -229,6 +255,7 @@ function PhysicalizationEditor({
     <section className="stc-panel-section" aria-label="Physicalization">
       <h3>Physicalization</h3>
       <Field def={{ key: 'pattern', label: 'Pattern', kind: opts(patterns), unsetLabel: patternRequired ? '(none)' : 'default (bridge for M:N, FK otherwise)' }} value={pattern} onCommit={(p) => set(p, value?.params)} />
+      {children}
       {(pattern !== undefined || !patternRequired) && (
         <Field def={{ key: 'params', label: 'Parameters (JSON)', kind: 'json', example }} value={value?.params} onCommit={(params) => set(pattern, params)} />
       )}
@@ -266,6 +293,11 @@ export function PropertiesPanel({ doc, selection, select, emit }: PropertiesPane
       if (layers.length) emit(edit.setLayers(object.id, layers as [Layer, ...Layer[]]));
     };
     const n = object.attributes.length;
+    const phys = object.physicalization;
+    // Subtype patterns only for a supertype; a subtype its supertype's subtype.* pattern realizes gets only 1:1 (#147, SPEC Subtypes).
+    const sup = doc.objects.find((o) => o.id === object.supertype);
+    const via = sup?.layers.includes('logical') && sup.physicalization?.pattern.startsWith('subtype.') ? sup.physicalization.pattern : undefined;
+    const patterns = via ? ['1:1'] : doc.objects.some((o) => o.supertype === object.id) ? ['1:1', 'scd2', 'subtype.rollup', 'subtype.split'] : ['1:1', 'scd2'];
     return (
       <aside className="stc-panel" aria-label={`Properties of object ${object.name}`}>
         <h2>{object.name}</h2>
@@ -278,7 +310,7 @@ export function PropertiesPanel({ doc, selection, select, emit }: PropertiesPane
         >
           Delete object
         </button>
-        <Fields defs={OBJECT_FIELDS} values={object} onCommit={(k, v) => emit(edit.setField('object', object.id, k, v))} />
+        <Fields defs={objectFields(supertypeOptions(doc, object.id))} values={object} onCommit={(k, v) => emit(edit.setField('object', object.id, k, v))} />
         {/* Read-only: the key is set per attribute (Key: Primary), D67. */}
         <p className="stc-field">
           Key: {object.attributes.filter((a) => a.keyRole === 'primary').map((a) => a.name).join(', ') || '(none: set Key to Primary on an attribute)'}
@@ -359,7 +391,24 @@ export function PropertiesPanel({ doc, selection, select, emit }: PropertiesPane
             <button type="submit">Add relationship</button>
           </form>
         </section>
-        <PhysicalizationEditor target={object.id} value={object.physicalization} patterns={['1:1', 'scd2']} patternRequired example={OBJECT_PARAMS_EXAMPLE} emit={emit} />
+        <PhysicalizationEditor target={object.id} value={phys} patterns={patterns} patternRequired example={OBJECT_PARAMS_EXAMPLE} emit={emit}>
+          {via && (
+            <p className="stc-muted">
+              Its tables come from {sup!.name}&apos;s {via}, so its pattern can only be 1:1{via === 'subtype.rollup' ? ' and only params.columns apply' : ''}.
+            </p>
+          )}
+          {phys?.pattern === 'subtype.rollup' && (
+            <Field
+              def={{ key: 'discriminatorColumn', label: 'Discriminator column', kind: 'text', help: "Names the column that holds each row's subtype; empty uses the default." }}
+              value={phys.params?.discriminatorColumn}
+              onCommit={(v) => {
+                const params = { ...phys.params, discriminatorColumn: v as string | undefined };
+                if (v === undefined) delete params.discriminatorColumn;
+                emit(edit.setPhysicalization(object.id, { pattern: phys.pattern, ...(Object.keys(params).length ? { params } : {}) }));
+              }}
+            />
+          )}
+        </PhysicalizationEditor>
       </aside>
     );
   }

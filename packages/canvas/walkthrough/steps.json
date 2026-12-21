@@ -674,5 +674,31 @@
         "s": "The canvas shows the code but can't explain it further."
       }
     ]
+  },
+  {
+    "step": "16",
+    "title": "Make a subtype",
+    "items": [
+      {
+        "id": "sub-add",
+        "t": "On Logical, add Account (attribute Account Number, Key: Primary) and Loan Account (attribute Principal).",
+        "e": "Two new boxes; Account Number shows the key icon."
+      },
+      {
+        "id": "sub-set",
+        "t": "Loan Account popover → Supertype: Account. Then open Account's popover.",
+        "e": "Loan Account's Supertype list has (none) and the other objects, never Loan Account itself. A line with a hollow triangle at Account runs to Loan Account. Account's Supertype list no longer offers Loan Account (that would be a loop)."
+      },
+      {
+        "id": "sub-edge",
+        "t": "Click, then double-click, the triangle line.",
+        "e": "Nothing is selected and no relationship popover opens: a subtype link is not a relationship."
+      },
+      {
+        "id": "sub-split",
+        "t": "Account popover → Physicalization → Pattern: subtype.split. Open Loan Account's popover, then switch to Physical.",
+        "e": "Account's Pattern offers subtype.rollup and subtype.split. Loan Account's offers only 1:1 and says its tables come from Account's subtype.split. Physical shows tables account and loan_account, both marked subtype.split, loan_account keyed by Account's key."
+      }
+    ]
   }
 ]

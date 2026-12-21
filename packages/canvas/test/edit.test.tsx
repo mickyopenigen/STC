@@ -1,9 +1,11 @@
 // Canvas editing (P1-04): every UI action posts exactly one op batch, and core accepts each batch.
 import { afterEach, describe, expect, it } from 'vitest';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { ReactFlowProvider, type Edge, type EdgeProps } from '@xyflow/react';
 import { applyText } from '@stc/core';
 import type { ModelDoc, ModelOpBatch } from '@stc/schema';
-import { Canvas } from '../src/components/Canvas.js';
+import { Canvas, edgeInteraction } from '../src/components/Canvas.js';
+import { GeneralisationEdge } from '../src/components/CrowsFootEdge.js';
 import * as edit from '../src/edit/ops.js';
 import type { CanvasToHost, StateMessage } from '../src/protocol.js';
 import { buildGraph } from '../src/view/graph.js';
@@ -337,5 +339,99 @@ describe('optionality markers', () => {
     );
     expect(container.querySelector('marker#stc-many-optional')).not.toBeNull();
     expect(container.querySelector('marker#stc-one-mandatory')).not.toBeNull();
+  });
+});
+
+describe('subtypes (#147)', () => {
+  /** Product (Account, Loan) with `ops` applied by core, plus Branch so a cycle can be ruled out further down a chain. */
+  const product = (...ops: ModelOpBatch) => apply(exampleModel('product'), [{ op: 'addObject', name: 'Branch', layers: ['logical'] }, ...ops]);
+  const subtype = (sup: string): ModelOpBatch => [{ op: 'updateObject', id: 'obj_loan', set: { supertype: sup } }];
+  const options = (label: string) => [...(field(label) as HTMLSelectElement).options].map((o) => o.text);
+  const patterns = () => [...screen.getByRole('region', { name: 'Physicalization' }).querySelector('select')!.options].map((o) => o.text);
+
+  it('the Supertype field sets and unsets supertype with updateObject', () => {
+    const { batch } = setup(product());
+    selectObject('Loan');
+    expect(options('Supertype')).toEqual(['(none)', 'Account', 'Branch']); // never itself
+    fireEvent.change(field('Supertype'), { target: { value: 'obj_account' } });
+    expect(batch()).toEqual(subtype('obj_account'));
+    cleanup();
+    const again = setup(product(...subtype('obj_account')));
+    selectObject('Loan');
+    expect(field('Supertype').value).toBe('obj_account');
+    fireEvent.change(field('Supertype'), { target: { value: '' } });
+    expect(again.batch()).toEqual([{ op: 'updateObject', id: 'obj_loan', unset: ['supertype'] }]);
+  });
+
+  it('excludes candidates that would close a cycle, however far down the chain', () => {
+    setup(product(...subtype('obj_account'), { op: 'updateObject', id: 'obj_branch', set: { supertype: 'obj_loan' } }));
+    selectObject('Account');
+    expect(options('Supertype')).toEqual(['(none)']); // Loan and Branch both descend from Account
+  });
+
+  it("a rejected set shows core's SUPERTYPE_INVALID message", () => {
+    const doc = product(...subtype('obj_account'));
+    const r = applyText('model', JSON.stringify(doc), [{ op: 'updateObject', id: 'obj_account', set: { supertype: 'obj_loan' } }]);
+    if (r.ok) throw new Error('core accepted a supertype cycle');
+    const state: StateMessage = { type: 'state', version: 7, doc, diagnostics: [], physicalStale: false };
+    render(<Canvas state={state} layer="logical" onLayerChange={() => {}} host={{ post: () => {} }} rejected={r.errors} />);
+    const text = screen.getByRole('alert').textContent!;
+    expect(text).toContain('SUPERTYPE_INVALID');
+    expect(text).toContain(r.errors.find((e) => e.code === 'SUPERTYPE_INVALID')!.message);
+  });
+
+  it('offers subtype patterns only on a supertype; a subtype its supertype realizes gets only 1:1', () => {
+    setup(product());
+    selectObject('Account');
+    expect(patterns()).toEqual(['(none)', '1:1', 'scd2']);
+    cleanup();
+    setup(product(...subtype('obj_account')));
+    selectObject('Account');
+    expect(patterns()).toEqual(['(none)', '1:1', 'scd2', 'subtype.rollup', 'subtype.split']);
+    selectObject('Loan'); // Account is still 1:1, so Loan keeps its own table
+    expect(patterns()).toEqual(['(none)', '1:1', 'scd2']);
+    cleanup();
+    setup(product(...subtype('obj_account'), ...edit.setPhysicalization('obj_account', { pattern: 'subtype.split' })));
+    selectObject('Loan');
+    expect(patterns()).toEqual(['(none)', '1:1']);
+    expect(screen.getByText("Its tables come from Account's subtype.split, so its pattern can only be 1:1.")).toBeTruthy();
+  });
+
+  it('rollup shows the discriminatorColumn param, set and cleared within params', () => {
+    const doc = product(...subtype('obj_account'), ...edit.setPhysicalization('obj_account', { pattern: 'subtype.rollup', params: { partitionBy: ['att_account_number'] } }));
+    const { batch } = setup(doc);
+    selectObject('Loan');
+    expect(screen.getByText(/only params\.columns apply/)).toBeTruthy();
+    selectObject('Account');
+    type('Discriminator column', 'account_kind');
+    expect(batch()).toEqual(
+      edit.setPhysicalization('obj_account', { pattern: 'subtype.rollup', params: { partitionBy: ['att_account_number'], discriminatorColumn: 'account_kind' } }),
+    );
+    cleanup();
+    const withCol = setup(apply(doc, edit.setPhysicalization('obj_account', { pattern: 'subtype.rollup', params: { discriminatorColumn: 'account_kind' } })));
+    selectObject('Account');
+    type('Discriminator column', '');
+    expect(withCol.batch()).toEqual(edit.setPhysicalization('obj_account', { pattern: 'subtype.rollup' }));
+  });
+
+  it('draws a generalisation edge supertype -> subtype that cannot be selected as a relationship', () => {
+    const doc = product(...subtype('obj_account'));
+    const gen = buildGraph(doc, 'logical').edges.find((e) => e.type === 'generalisation');
+    expect(gen).toEqual({ id: 'obj_loan#supertype', source: 'obj_account', target: 'obj_loan', type: 'generalisation', data: { label: 'Loan is a subtype of Account' } });
+    expect(buildGraph(doc, 'physical').edges.some((e) => e.type === 'generalisation')).toBe(false);
+    // Not selectable or focusable, so it never becomes a relationship selection (the click handlers also require a rel_ id).
+    expect(edgeInteraction(gen!)).toMatchObject({ selectable: false, focusable: false, deletable: false, ariaLabel: 'Loan is a subtype of Account' });
+    expect(edgeInteraction(buildGraph(doc, 'logical').edges.find((e) => e.type === 'crowsfoot')!)).toMatchObject({ selectable: true });
+    setup(doc);
+    // The hollow triangle marker sits at the supertype (source) end; jsdom does not lay out React Flow edges, so render the edge itself.
+    expect(document.querySelector('marker#stc-generalisation path.stc-marker-hollow')).not.toBeNull();
+    const { container } = render(
+      <ReactFlowProvider>
+        <svg>
+          <GeneralisationEdge {...({ id: gen!.id, source: gen!.source, target: gen!.target, sourceX: 0, sourceY: 0, targetX: 200, targetY: 0, data: gen!.data } as unknown as EdgeProps<Edge<{ label: string }>>)} />
+        </svg>
+      </ReactFlowProvider>,
+    );
+    expect(container.querySelector('path.stc-edge')!.getAttribute('marker-start')).toBe('url(#stc-generalisation)');
   });
 });

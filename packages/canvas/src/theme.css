@@ -90,6 +90,7 @@ body { background: var(--stc-bg); color: var(--stc-fg); font-family: var(--stc-f
 
 .stc-edge { stroke: var(--stc-edge); }
 .stc-marker { fill: none; stroke: var(--stc-edge); stroke-width: 1.5; }
+.stc-marker-hollow { fill: var(--stc-bg); }
 .stc-markers { position: absolute; }
 .stc-edge-label { position: absolute; padding: 0 4px; font-size: 11px; color: var(--stc-muted); background: var(--stc-bg); }
 
