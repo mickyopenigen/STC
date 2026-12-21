@@ -678,7 +678,7 @@ export function Canvas({ state, layer, onLayerChange, host, rejected, landscapeR
                 )}
                 {open && editable && anchor && (
                   <PropertiesPopover anchor={anchor} onClose={closePopover}>
-                    <PropertiesPanel doc={doc!} selection={selection} select={select} emit={emit} />
+                    <PropertiesPanel doc={doc!} selection={selection} select={select} emit={emit} diagnostics={state.diagnostics} />
                   </PropertiesPopover>
                 )}
               </ReactFlow>

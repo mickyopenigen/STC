@@ -2,7 +2,7 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { ReactFlowProvider, type Edge, type EdgeProps } from '@xyflow/react';
-import { applyText } from '@stc/core';
+import { applyText, physicalize } from '@stc/core';
 import type { ModelDoc, ModelOpBatch } from '@stc/schema';
 import { Canvas, edgeInteraction } from '../src/components/Canvas.js';
 import { GeneralisationEdge } from '../src/components/CrowsFootEdge.js';
@@ -359,9 +359,7 @@ describe('subtypes (#147, plain words #152)', () => {
     selectObject('Loan');
     expect(options('Is a kind of')).toEqual(['Nothing (standalone)', 'Account', 'Branch']); // never itself
     fireEvent.change(field('Is a kind of'), { target: { value: 'obj_account' } });
-    expect(batch()).toEqual([...subtype('obj_account'), ...split]);
-    expect(screen.getByRole('status').textContent).toBe("Account now stores its kinds as a table per kind. Change it in Account's settings.");
-    expect(() => apply(product(), [...subtype('obj_account'), ...split])).not.toThrow(); // core accepts the batch
+    expect(batch()).toEqual([...subtype('obj_account'), ...split]); // batch() also checks core accepts it
     cleanup();
     const again = setup(product(...subtype('obj_account')));
     selectObject('Loan');
@@ -382,6 +380,65 @@ describe('subtypes (#147, plain words #152)', () => {
     fireEvent.change(field('Is a kind of'), { target: { value: 'obj_account' } });
     expect(rolled.batch()).toEqual(subtype('obj_account'));
     expect(screen.queryByRole('status')).toBeNull();
+  });
+
+  describe('the "now stores its kinds" notice waits for the model core returns (#164)', () => {
+    const notice = "Account now stores its kinds as a table per kind. Change it in Account's settings.";
+    /** Loan's panel after "Is a kind of Account"; `next` re-renders with a new state, as the host's reply would. */
+    const pick = () => {
+      const doc = product();
+      const posted: CanvasToHost[] = [];
+      const ui = (d: ModelDoc, version: number, rejected?: StateMessage['diagnostics']) => (
+        <Canvas state={{ type: 'state', version, doc: d, diagnostics: [], physicalStale: false }} layer="logical" onLayerChange={() => {}} host={{ post: (m) => void posted.push(m) }} rejected={rejected} />
+      );
+      const { rerender } = render(ui(doc, 7));
+      selectObject('Loan');
+      fireEvent.change(field('Is a kind of'), { target: { value: 'obj_account' } });
+      expect(screen.queryByRole('status')).toBeNull(); // not before core answers
+      const m = posted.find((x) => x.type === 'ops')!;
+      return { doc, ops: m.type === 'ops' ? m.ops : [], next: (d: ModelDoc, rejected?: StateMessage['diagnostics']) => rerender(ui(d, 8, rejected)) };
+    };
+
+    it('an accepted batch shows the notice', () => {
+      const { doc, ops, next } = pick();
+      next(apply(doc, ops));
+      expect(screen.getByRole('status').textContent).toBe(notice);
+    });
+
+    it('a rejected batch shows no notice', () => {
+      const { doc, next } = pick();
+      next(doc, [{ code: 'SUPERTYPE_INVALID', severity: 'error', path: '/objects/1/supertype', objectId: 'obj_loan', message: 'rejected' }]);
+      expect(screen.getByRole('alert').textContent).toContain('The last change was rejected.');
+      expect(screen.queryByRole('status')).toBeNull();
+    });
+  });
+
+  it('a kind with its own pattern shows the warning and a reset that unsets it (#164)', () => {
+    // Loan's header also carries its problem badge.
+    const selectLoan = () => fireEvent.doubleClick([...document.querySelectorAll('.stc-node-header')].find((e) => e.textContent!.startsWith('Loan'))!);
+    const doc = structuredClone(product(...subtype('obj_account'), ...split));
+    doc.objects.find((o) => o.id === 'obj_loan')!.physicalization = { pattern: 'subtype.rollup' }; // hand-edited: core rejects it as an op
+    const diagnostics = physicalize(doc).diagnostics;
+    expect(diagnostics.some((d) => d.objectId === 'obj_loan' && d.code === 'PHYS_PARAM_INVALID')).toBe(true);
+    const posted: CanvasToHost[] = [];
+    render(<Canvas state={{ type: 'state', version: 7, doc, diagnostics, physicalStale: false }} layer="logical" onLayerChange={() => {}} host={{ post: (m) => void posted.push(m) }} />);
+    selectLoan();
+    const phys = screen.getByRole('region', { name: 'Physicalization' });
+    expect(phys.textContent).toContain("Loan is a kind of Account, so Account's settings decide how it is stored; it cannot have its own pattern.");
+    expect([...phys.querySelectorAll('label')].some((l) => l.textContent === 'Pattern')).toBe(false); // picker stays hidden
+    fireEvent.click(button('Reset to stored with Account'));
+    const ops = posted.filter((m) => m.type === 'ops').map((m) => (m.type === 'ops' ? m.ops : []));
+    expect(ops).toEqual([edit.setPhysicalization('obj_loan', null)]);
+    expect(physicalize(apply(doc, ops[0]!)).diagnostics.filter((d) => d.objectId === 'obj_loan' && d.code === 'PHYS_PARAM_INVALID')).toEqual([]);
+    cleanup();
+    // With params, the reset keeps them under 1:1.
+    const withParams = structuredClone(doc);
+    withParams.objects.find((o) => o.id === 'obj_loan')!.physicalization = { pattern: 'subtype.rollup', params: { tableName: 'loan_t' } };
+    const again: CanvasToHost[] = [];
+    render(<Canvas state={{ type: 'state', version: 7, doc: withParams, diagnostics: physicalize(withParams).diagnostics, physicalStale: false }} layer="logical" onLayerChange={() => {}} host={{ post: (m) => void again.push(m) }} />);
+    selectLoan();
+    fireEvent.click(button('Reset to stored with Account'));
+    expect(again.filter((m) => m.type === 'ops').map((m) => (m.type === 'ops' ? m.ops : []))).toEqual([edit.setPhysicalization('obj_loan', { pattern: '1:1', params: { tableName: 'loan_t' } })]);
   });
 
   it('a parent that keeps history keeps its pattern, with a notice (until #155)', () => {

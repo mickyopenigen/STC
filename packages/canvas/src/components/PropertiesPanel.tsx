@@ -4,7 +4,9 @@ import { useId, useMemo, useState, type FormEvent, type ReactNode } from 'react'
 import { fkMappings, type FkMapping } from '@stc/core/query';
 import type { Layer, LogicalType, ModelDoc, ModelObject, ModelOpBatch, ObjectPhysicalization, Relationship, RelationshipPhysicalization } from '@stc/schema';
 import { objectParams, relationshipParams, type ParamMeta } from '@stc/schema/params';
+import type { Diagnostic } from '@stc/core';
 import * as edit from '../edit/ops.js';
+import { plainText } from '../view/problems.js';
 import { holderText, pairLine, pairText } from '../view/keys.js';
 import type { Selection } from './context.js';
 
@@ -606,15 +608,20 @@ export interface PropertiesPanelProps {
   selection: Selection;
   select(s: Selection): void;
   emit(ops: ModelOpBatch): void;
+  /** The model's current diagnostics, for the warnings the panel offers a fix for. */
+  diagnostics?: readonly Diagnostic[];
 }
 
-export function PropertiesPanel({ doc, selection, select, emit }: PropertiesPanelProps) {
+export function PropertiesPanel({ doc, selection, select, emit, diagnostics = [] }: PropertiesPanelProps) {
   const [newName, setNewName] = useState('');
   const [newType, setNewType] = useState<LogicalType>('string');
   const [newPrecision, setNewPrecision] = useState(String(edit.DECIMAL_DEFAULT.precision));
   const [newScale, setNewScale] = useState(String(edit.DECIMAL_DEFAULT.scale));
-  /** What the last "Is a kind of" gesture did to the other object, shown while this object stays selected. */
-  const [notice, setNotice] = useState<{ id: string; text: string } | null>(null);
+  /**
+   * What the last "Is a kind of" gesture did to the other object, shown while this object stays selected.
+   * With `split`, only once the model shows that object on a subtype.* pattern, so never for a rejected batch (#164).
+   */
+  const [notice, setNotice] = useState<{ id: string; text: string; split?: string } | null>(null);
   const object = selection?.kind === 'object' ? doc.objects.find((o) => o.id === selection.id) : undefined;
   const owner = selection?.kind === 'attribute' ? doc.objects.find((o) => o.attributes.some((a) => a.id === selection.id)) : undefined;
   const attribute = owner?.attributes.find((a) => a.id === selection!.id);
@@ -640,6 +647,8 @@ export function PropertiesPanel({ doc, selection, select, emit }: PropertiesPane
     const sup = doc.objects.find((o) => o.id === object.supertype);
     const via = sup?.layers.includes('logical') && sup.physicalization?.pattern.startsWith('subtype.') ? sup.physicalization.pattern : undefined;
     const patterns = doc.objects.some((o) => o.supertype === object.id) ? ['1:1', 'subtype.rollup', 'subtype.split'] : ['1:1'];
+    // A kind with its own non-1:1 pattern (hand-edited or imported): core's error, in plain words, with a reset (#164).
+    const ownPattern = via && phys && phys.pattern !== '1:1' ? diagnostics.find((d) => d.objectId === object.id && d.path.endsWith('/physicalization/pattern')) : undefined;
     /**
      * One gesture (#152): naming a logical X with no subtype.* pattern also stores X's kinds as a table per kind,
      * in the same batch. Not while X keeps history: subtype patterns cannot physicalize it until #155.
@@ -653,7 +662,7 @@ export function PropertiesPanel({ doc, selection, select, emit }: PropertiesPane
         setNotice({ id: object.id, text: `${x.name} keeps history (scd2), which kinds can't use yet (#148).` });
         return emit(edit.setField('object', object.id, k, v));
       }
-      setNotice({ id: object.id, text: `${x.name} now stores its kinds as a table per kind. Change it in ${x.name}'s settings.` });
+      setNotice({ id: object.id, split: x.id, text: `${x.name} now stores its kinds as a table per kind. Change it in ${x.name}'s settings.` });
       emit([...edit.setField('object', object.id, k, v), ...edit.setPhysicalization(x.id, { ...x.physicalization, pattern: 'subtype.split' })]);
     };
     return (
@@ -669,7 +678,7 @@ export function PropertiesPanel({ doc, selection, select, emit }: PropertiesPane
           Delete object
         </button>
         <Fields defs={objectFields(supertypeOptions(doc, object.id))} values={object} onCommit={setField} />
-        {notice?.id === object.id && (
+        {notice?.id === object.id && (!notice.split || doc.objects.find((o) => o.id === notice.split)?.physicalization?.pattern.startsWith('subtype.')) && (
           <p className="stc-muted" role="status">
             {notice.text}
           </p>
@@ -767,6 +776,18 @@ export function PropertiesPanel({ doc, selection, select, emit }: PropertiesPane
               </button>{' '}
               ({storedAs(via)}).{via === 'subtype.rollup' ? ' Only its column names can be changed here.' : ''}
             </p>
+          )}
+          {ownPattern && phys && (
+            <div className="stc-field-warning" role="note">
+              {plainText(doc, ownPattern) ?? ownPattern.message}{' '}
+              <button
+                type="button"
+                // Unset, or 1:1 when params or history must stay (core's own quick fix sets 1:1).
+                onClick={() => emit(edit.setPhysicalization(object.id, Object.keys(phys).length > 1 ? { ...phys, pattern: '1:1' } : null))}
+              >
+                Reset to stored with {sup!.name}
+              </button>
+            </div>
           )}
           {/* shortcut: 1:1 only until #155 physicalizes history under subtype patterns; #156 owns the full switch. */}
           {phys?.pattern === '1:1' && !via && (
