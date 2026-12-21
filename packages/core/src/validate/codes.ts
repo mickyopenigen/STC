@@ -248,7 +248,7 @@ export const CODES = {
   PHYS_PARAM_IGNORED: {
     severity: 'warning',
     gates: ['validate', 'check'],
-    description: 'A physicalization param does not apply to the chosen pattern (e.g. tableName without bridge, discriminatorColumn without subtype.rollup), so generation ignores it.',
+    description: 'A physicalization param does not apply to the chosen pattern (e.g. tableName without bridge, discriminatorColumn without subtype.rollup, history on a rolled-up subtype), so generation ignores it.',
     fix: 'Remove the param or change the pattern.',
     explain:
       'Some params only mean something for one pattern: tableName and to-end FK pins for bridge, discriminatorColumn for subtype.rollup. With another pattern the engine generates the table without them. ' +
@@ -268,19 +268,19 @@ export const CODES = {
   SCD2_NO_SURROGATE: {
     severity: 'warning',
     gates: ['validate', 'check'],
-    description: 'An scd2 table has no surrogate key (surrogate-key strategy none), so it is keyed by its primary-key attributes plus valid-from.',
+    description: 'A table with history (physicalization.history, D68) has no surrogate key (surrogate-key strategy none), so it is keyed by its primary-key attributes plus valid-from.',
     fix: 'Set the surrogate-key strategy to identity or uuid, or set settings.diagnostics.SCD2_NO_SURROGATE to off.',
     explain:
-      'scd2 keeps one row per version, so the primary-key attributes (the business key) repeat and cannot be the table key on their own. Without a surrogate key the table is keyed by them plus valid-from. ' +
+      'History keeps one row per version, so the primary-key attributes (the business key) repeat and cannot be the table key on their own. Without a surrogate key the table is keyed by them plus valid-from. ' +
       'That works, but FKs into the table then reference a repeating key (see SCD2_FK_BUSINESS_KEY). A surrogate key gives each version a unique key.',
   },
   SCD2_FK_BUSINESS_KEY: {
     severity: 'warning',
     gates: ['validate', 'check'],
-    description: 'An FK references an scd2 table by its primary-key attributes rather than its surrogate key; they repeat across versions, so the FK is not unique on its own.',
-    fix: 'Give the scd2 table a surrogate key (or set fkReferences to surrogateKey), or join on the key attributes with bi-temporal filters on both tables.',
+    description: 'An FK references a table with history (physicalization.history, D68) by its primary-key attributes rather than its surrogate key; they repeat across versions, so the FK is not unique on its own.',
+    fix: 'Give the table with history a surrogate key (or set fkReferences to surrogateKey), or join on the key attributes with bi-temporal filters on both tables.',
     explain:
-      'An scd2 table holds one row per version, so its primary-key attributes (its business key) appear once per version. An FK on them alone matches every version of the row, and Databricks FK constraints expect the referenced columns to be the primary key. ' +
+      'A table with history holds one row per version, so its primary-key attributes (its business key) appear once per version. An FK on them alone matches every version of the row, and Databricks FK constraints expect the referenced columns to be the primary key. ' +
       'A surrogate key is the correct fix. A join on the key attributes still returns the right row when both tables apply the valid-from/valid-to filters, so this is a warning (Mike, #86).',
   },
   PHYSICAL_DRIFT: {
@@ -386,11 +386,11 @@ export const CODES = {
   DQ_CHECK_INVALID: {
     severity: 'error',
     gates: ALL,
-    description: 'A DQ expectation or scenario cannot be checked as written: an attribute outside its object, inVvl on an attribute without a VVL, a missing measure, a temporal check on a non-scd2 object, or a bad regex.',
+    description: 'A DQ expectation or scenario cannot be checked as written: an attribute outside its object, inVvl on an attribute without a VVL, a missing measure, a temporal check on an object without history, or a bad regex.',
     fix: 'Change the expectation so its attributes, measure and object fit the check kind.',
     explain:
       'Every DQ expectation compiles to a query over the generated data, and every scenario drives what Cogitator generates (D37). ' +
-      'Each check kind needs a particular shape: row rules, aggregates, applicableWhen and scenario predicates use attributes of their own object only; inVvl needs an attribute with a vvlRef; sum, avg, min, max and countDistinct need a measure; noOverlap and noGaps need an scd2 object; a format pattern must be a valid regular expression. ' +
+      'Each check kind needs a particular shape: row rules, aggregates, applicableWhen and scenario predicates use attributes of their own object only; inVvl needs an attribute with a vvlRef; sum, avg, min, max and countDistinct need a measure; noOverlap and noGaps need an object with history; a format pattern must be a valid regular expression. ' +
       'Fix the field named in the message, or remove the expectation (removeExpectation).',
   },
   DQ_SCENARIO_UNSATISFIABLE: {

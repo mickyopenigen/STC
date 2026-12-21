@@ -115,7 +115,7 @@ describe('P1 acceptance criteria (canvas + host against examples/retail-lending)
     });
     fireEvent.doubleClick(header('Client'));
     expect(await ops(() => commit('Grain', 'One row per client'))).toEqual([{ op: 'updateObject', id: 'obj_customer', set: { grain: 'One row per client' } }]);
-    expect(await ops(() => fireEvent.change(field('Pattern'), { target: { value: '1:1' } }))).toEqual([
+    expect(await ops(() => fireEvent.click(screen.getByRole('checkbox', { name: 'Keep history (versions)' })))).toEqual([
       { op: 'setPhysicalization', target: 'obj_customer', physicalization: { pattern: '1:1' } },
     ]);
 

@@ -133,7 +133,7 @@ function checkExpectation(e: Expectation, at: string, s: Scope, out: Diagnostic[
     case 'noOverlap':
     case 'noGaps':
       obj = object(c.object);
-      if (obj && !isScd2(obj)) invalid(out, `${p}/object`, e.id, `${c.object} is not physicalized as scd2, so it has no validity intervals.`, `Use ${c.kind} on an scd2 object only.`);
+      if (obj && !isScd2(obj)) invalid(out, `${p}/object`, e.id, `${c.object} does not keep history, so it has no validity intervals.`, `Use ${c.kind} only on an object with history on.`);
       break;
     case 'referential': {
       const { modelId, id } = parseRef(c.relationship);

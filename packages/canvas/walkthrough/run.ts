@@ -754,12 +754,16 @@ const steps = {
   // 10
   'o-phys-pattern': async () => {
     await openProps('Customer');
-    const p = pop().getByRole('region', { name: 'Physicalization' }).getByLabel('Pattern', { exact: true });
+    const region = pop().getByRole('region', { name: 'Physicalization' });
+    const p = region.getByLabel('Pattern', { exact: true });
     const o = await p.locator('option').allInnerTexts();
     const was = (await obj('Customer')).physicalization;
-    const rej = await act(() => p.selectOption('scd2'));
+    const rej = await act(async () => {
+      if (was?.pattern !== '1:1') await p.selectOption('1:1');
+      await region.getByRole('checkbox', { name: 'Keep history (versions)' }).setChecked(true);
+    });
     const v = (await obj('Customer')).physicalization;
-    return (v?.pattern === 'scd2' ? PASS : FAIL)(`Options: ${o.join(', ')}; was ${JSON.stringify(was)}, now ${JSON.stringify(v)} ${rej}`);
+    return (v?.pattern === '1:1' && v.history ? PASS : FAIL)(`Options: ${o.join(', ')}; was ${JSON.stringify(was)}, now ${JSON.stringify(v)} ${rej}`);
   },
   'o-phys-params': async () => {
     const box = pop().getByRole('region', { name: 'Physicalization' }).getByLabel('Parameters (JSON)');

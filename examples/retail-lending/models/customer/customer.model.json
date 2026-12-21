@@ -1,6 +1,6 @@
 {
   "$schema": "https://schemas.stc.invalid/model.schema.v1.json",
-  "formatVersion": "1.0",
+  "formatVersion": "1.9",
   "model": {
     "id": "customer",
     "name": "Customer"
@@ -92,7 +92,8 @@
       ],
       "name": "Customer",
       "physicalization": {
-        "pattern": "scd2"
+        "history": true,
+        "pattern": "1:1"
       },
       "temporalPattern": "scd2"
     }

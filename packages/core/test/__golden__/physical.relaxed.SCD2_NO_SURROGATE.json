@@ -1,6 +1,6 @@
 {
   "$schema": "https://schemas.stc.invalid/model.schema.v1.json",
-  "formatVersion": "1.3",
+  "formatVersion": "1.9",
   "model": {
     "id": "lending",
     "name": "Lending"
@@ -34,7 +34,8 @@
       ],
       "name": "Borrower",
       "physicalization": {
-        "pattern": "scd2"
+        "history": true,
+        "pattern": "1:1"
       }
     }
   ],

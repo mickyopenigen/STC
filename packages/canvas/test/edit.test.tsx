@@ -71,8 +71,10 @@ describe('canvas actions emit one op batch each', () => {
     expect(screen.getByRole('alert').textContent).toBe('Enter a number.');
     fireEvent.click(screen.getByRole('checkbox', { name: 'conceptual' }));
     expect(batch()).toEqual([{ op: 'setLayers', id: 'obj_customer', layers: ['conceptual', 'logical'] }]);
-    fireEvent.change(field('Pattern'), { target: { value: '1:1' } });
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Keep history (versions)' })); // Customer keeps history (D68)
     expect(batch()).toEqual([{ op: 'setPhysicalization', target: 'obj_customer', physicalization: { pattern: '1:1' } }]);
+    type('Parameters (JSON)', '{"partitionBy":[]}'); // a params edit keeps history
+    expect(batch()).toEqual([{ op: 'setPhysicalization', target: 'obj_customer', physicalization: { history: true, pattern: '1:1', params: { partitionBy: [] } } }]);
     fireEvent.change(field('Pattern'), { target: { value: '' } });
     expect(batch()).toEqual([{ op: 'setPhysicalization', target: 'obj_customer', physicalization: null }]);
   });
@@ -383,13 +385,13 @@ describe('subtypes (#147)', () => {
   it('offers subtype patterns only on a supertype; a subtype its supertype realizes gets only 1:1', () => {
     setup(product());
     selectObject('Account');
-    expect(patterns()).toEqual(['(none)', '1:1', 'scd2']);
+    expect(patterns()).toEqual(['(none)', '1:1']);
     cleanup();
     setup(product(...subtype('obj_account')));
     selectObject('Account');
-    expect(patterns()).toEqual(['(none)', '1:1', 'scd2', 'subtype.rollup', 'subtype.split']);
+    expect(patterns()).toEqual(['(none)', '1:1', 'subtype.rollup', 'subtype.split']);
     selectObject('Loan'); // Account is still 1:1, so Loan keeps its own table
-    expect(patterns()).toEqual(['(none)', '1:1', 'scd2']);
+    expect(patterns()).toEqual(['(none)', '1:1']);
     cleanup();
     setup(product(...subtype('obj_account'), ...edit.setPhysicalization('obj_account', { pattern: 'subtype.split' })));
     selectObject('Loan');

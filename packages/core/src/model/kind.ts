@@ -5,7 +5,7 @@ import { withDiagnosticLevels } from '../validate/codes.js';
 import { checkPhysical } from '../physicalize/engine.js';
 import { modelRules } from './rules.js';
 import { modelOps } from './ops/index.js';
-import { upgradeBusinessKey } from './upgrade.js';
+import { upgradeModel } from './upgrade.js';
 
 const DEFAULT_GRID = 20;
 
@@ -13,7 +13,7 @@ export const modelKind: DocumentKind<ModelDoc, ModelOp> = {
   kind: 'model',
   formatVersions: ['1'],
   validateSchema: (v) => schemaDiagnostics(validateModel, v),
-  upgrade: upgradeBusinessKey,
+  upgrade: upgradeModel,
   sectionOrder: ['$schema', 'formatVersion', 'model', 'settings', 'imports', 'vvls', 'objects', 'relationships', 'physical', 'diagrams'],
   collections: [
     { pointer: '/imports', idKey: 'model', order: 'byId' },

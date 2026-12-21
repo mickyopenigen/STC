@@ -311,8 +311,30 @@ describe('subtype patterns', () => {
     const d = doc(rollupText);
     const lonely = { ...d, objects: d.objects.filter((o) => o.supertype === undefined) };
     expect(physicalize(lonely).diagnostics.map((x) => [x.code, x.path])).toEqual([['PHYS_PARAM_INVALID', '/objects/2/physicalization/pattern']]);
-    const scd = { ...d, objects: d.objects.map((o) => (o.id === 'obj_person' ? { ...o, physicalization: { pattern: 'scd2' as const } } : o)) };
-    expect(physicalize(scd).diagnostics.map((x) => [x.code, x.path])).toEqual([['PHYS_PARAM_INVALID', '/objects/4/physicalization/pattern']]);
+    const own = { ...d, objects: d.objects.map((o) => (o.id === 'obj_person' ? { ...o, physicalization: { pattern: 'subtype.split' as const } } : o)) };
+    expect(physicalize(own).diagnostics.map((x) => [x.code, x.path])).toEqual([['PHYS_PARAM_INVALID', '/objects/4/physicalization/pattern']]);
+  });
+
+  // D68: history under subtype patterns is the follow-up engine work (#155); until then it fails clearly, with a fix.
+  it('history: refused on a subtype.* supertype and a split subtype, ignored on a rolled-up subtype', () => {
+    const withHistory = (text: string, id: string): ModelDoc => {
+      const d = doc(text);
+      return { ...d, objects: d.objects.map((o) => (o.id === id ? { ...o, physicalization: { pattern: o.physicalization?.pattern ?? '1:1', history: true } } : o)) };
+    };
+    const found = (m: ModelDoc) => physicalize(m).diagnostics.map((x) => [x.code, x.path, x.fixes?.[0]?.ops]);
+    const off = (id: string, pattern: string) => [{ op: 'setPhysicalization', target: id, physicalization: { pattern } }];
+    expect(found(withHistory(rollupText, 'obj_party'))).toEqual([['PHYS_PARAM_INVALID', '/objects/3/physicalization/history', off('obj_party', 'subtype.rollup')]]);
+    expect(found(withHistory(splitText, 'obj_party'))).toEqual([['PHYS_PARAM_INVALID', '/objects/3/physicalization/history', off('obj_party', 'subtype.split')]]);
+    expect(found(withHistory(splitText, 'obj_person'))).toEqual([['PHYS_PARAM_INVALID', '/objects/4/physicalization/history', off('obj_person', '1:1')]]);
+    const rolled = withHistory(rollupText, 'obj_person');
+    expect(found(rolled)).toEqual([['PHYS_PARAM_IGNORED', '/objects/4/physicalization/history', off('obj_person', '1:1')]]);
+    expect(physicalize(rolled).physical).toEqual(physicalize(doc(rollupText)).physical);
+  });
+
+  it('history on a 1:1 object keeps generatedBy scd2, so pre-D68 physical layers are unchanged', () => {
+    const t = physicalize(doc(customerText)).physical.find((x) => x.id === 'tbl_customer');
+    expect(t?.generatedBy.pattern).toBe('scd2');
+    expect(t?.columns.map((c) => c.role).filter((r) => r === 'validFrom' || r === 'validTo' || r === 'isCurrent')).toEqual(['validFrom', 'validTo', 'isCurrent']);
   });
 
   it('without a subtype pattern on the supertype, every object keeps its own 1:1 table', () => {
