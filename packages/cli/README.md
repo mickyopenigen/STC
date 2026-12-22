@@ -595,7 +595,7 @@ physicalize → validate), so nothing is written unless the result is valid and 
 
 - Tables become objects; columns become attributes (types mapped to logical types, `NOT NULL`, comments as
   descriptions, the primary key as `keyRole: primary`). Names and types that the defaults would not regenerate are
-  pinned as `1:1` physicalization params, together with `PARTITIONED BY`, `CLUSTER BY` and `TBLPROPERTIES`.
+  pinned as `1:1` physicalization params (a renamed table as `tableName`, D71), together with `PARTITIONED BY`, `CLUSTER BY` and `TBLPROPERTIES`.
 - An FK to another imported table's primary key becomes a 1:N relationship, whose FK columns are then generated
   (pinned when renamed). A table made only of two FKs that form its primary key becomes an M:N bridge.
 - `CHECK (col IN (...))` becomes a proposed VVL; `col >= x` / `col <= x` become `min` / `max`.

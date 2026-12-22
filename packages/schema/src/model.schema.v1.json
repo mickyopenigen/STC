@@ -1008,6 +1008,12 @@
           "title": "ObjectPhysicalizationParams",
           "type": "object",
           "properties": {
+            "tableName": {
+              "title": "Table name",
+              "description": "Names the table instead of the generated name, for example to keep an existing table's name; its id stays the same. Default: built from the object name. Additive: model formatVersion 1.10 (D71).",
+              "type": "string",
+              "minLength": 1
+            },
             "partitionBy": {
               "title": "Partition by",
               "description": "Attributes whose columns split the table into partitions on disk (PARTITIONED BY), which speeds up queries that filter on them. Default: no partitioning.",

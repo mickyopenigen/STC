@@ -241,6 +241,13 @@ describe('mergeDocs / mergeText matrix', () => {
     expect(mergeText('ontology', text, text, text)).toEqual({ ok: true, text, conflicts: [], stale: [] });
   });
 
+  it('a table name pin (D71) on one side and an object rename on the other: the table keeps its id and the pinned name', () => {
+    const m = merge([{ op: 'setPhysicalization', target: 'obj_address', physicalization: { pattern: '1:1', params: { tableName: 'postal_address' } } }], [rename('obj_address', 'Location')]);
+    expect(m.doc.physical.find((t) => t.id === 'tbl_address')?.name).toBe('postal_address');
+    expect(obj(m.doc, 'obj_address')?.name).toBe('Location');
+    expect(m.conflicts).toEqual([]);
+  });
+
   it('is deterministic and symmetric for non-conflicting changes', () => {
     const [a, b] = [[addObj('Loan'), rename('obj_customer', 'Client')], [addAtt('obj_address', 'Region'), { op: 'addVvlValue', vvlId: 'vvl_status', code: 'DORMANT' }]];
     expect(merge(a, b).text).toBe(merge(b, a).text);

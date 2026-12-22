@@ -102,6 +102,16 @@ describe('import ddl of hand-written DDL', () => {
     expect(applied.ok).toBe(true);
   });
 
+  it('pins a table name the naming standard would not derive (D71), so compile keeps it', () => {
+    const ir = parseDatabricksDdl('CREATE TABLE `main`.`product`.`LoanBook` (`loan_id` STRING NOT NULL, CONSTRAINT `LoanBook_pk` PRIMARY KEY (`loan_id`));');
+    const plan = planImport(ir);
+    expect(plan.ops).toContainEqual({ op: 'setPhysicalization', target: 'obj_loanbook', physicalization: { pattern: '1:1', params: { tableName: 'LoanBook' } } });
+    expect(plan.unmapped).toEqual([]);
+    const model = importDdl(ir);
+    expect(model.physical.map((t) => [t.id, t.name])).toEqual([['tbl_loanbook', 'LoanBook']]);
+    expect(verifyImport(ir, model)).toEqual([]);
+  });
+
   it('never throws: unterminated literals and junk become unmapped items', () => {
     const ir = parseDatabricksDdl("CREATE TABLE t (a STRING COMMENT 'open; SELECT 1; ALTER TABLE nowhere ADD CHECK (x > 1); CREATE TABLE (");
     expect(ir.tables).toEqual([]);

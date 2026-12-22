@@ -148,6 +148,7 @@ describe('only the params the pattern uses', () => {
     tableProperties: [{ key: 'k', value: 'v' }],
     columns: [{ attr: o.attributes[0]!.id, physicalName: 'pinned' }],
     discriminatorColumn: 'kind',
+    tableName: 'pinned_table',
   });
   const every = (doc: ModelDoc, id: string, pattern: ObjectPhysicalization['pattern'], history?: 'scd2') =>
     setPhysicalization(id, { pattern, ...(history ? { history } : {}), params: allFor(doc.objects.find((o) => o.id === id)!) });

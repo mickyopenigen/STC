@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import type { ModelDoc } from '@stc/schema';
 import { describe, expect, it } from 'vitest';
 import { expectGolden } from '../../../tools/golden.js';
-import { diff, load, modelKind, registryKind, type Change } from '../src/index.js';
+import { diff, load, modelKind, physicalize, registryKind, type Change } from '../src/index.js';
 
 function model(rel: string): ModelDoc {
   const r = load(readFileSync(new URL(rel, import.meta.url), 'utf8'), modelKind);
@@ -25,6 +25,15 @@ describe('diff', () => {
       kind: 'changed', section: 'objects', entity: 'object', id: 'obj_address',
       fields: [{ path: '/name', before: 'Address', after: 'Postal address' }],
     });
+  });
+
+  it('reports a table renamed by a tableName pin (D71) as a changed table name, not remove/add', () => {
+    const fresh = (m: ModelDoc): ModelDoc => ({ ...m, physical: physicalize(m).physical });
+    const pinned = { ...v1, objects: v1.objects.map((o) => (o.id === 'obj_address' ? { ...o, physicalization: { pattern: '1:1' as const, params: { tableName: 'postal_address' } } } : o)) };
+    const cs = diff(fresh(v1), fresh(pinned), modelKind);
+    expect(cs.filter((c) => c.section === 'physical')).toEqual([
+      { kind: 'changed', section: 'physical', entity: 'physicalObject', id: 'tbl_address', fields: [{ path: '/name', before: 'address', after: 'postal_address' }] },
+    ]);
   });
 
   it('reports a cross-object attribute move as moved', () => {
