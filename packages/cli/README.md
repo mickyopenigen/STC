@@ -96,7 +96,8 @@ Prints a model (`data.model`) or one object (`data.object`). An unknown `--objec
 
 When to use which (agents): use `stc show <file> --logical --json` to read the model you are about to edit with `stc apply` or `stc add`: it holds every ID and field an op can target. Use `stc context` (P2) to answer a business question about the data: it returns the Noosphere terms, rules and join paths, not the model's structure.
 
-The human outline lists the imports and code lists, then each object with plain-language markers: `kind of <supertype>`, `history <type>`, and per attribute `key`, `alternate key`, `required`, `values <code list>` and `foreign key of <rel>`.
+The human outline lists the imports and code lists, then each object with plain-language markers: `kind of <supertype>`, `history <type>`, and per attribute `key`, `alternate key`, `required`, `values <code list>` and `foreign key of <rel>`. A relationship whose foreign key is in the child's key ends with
+`part of <child>'s key`, or `partly part of …` when only some of its columns are.
 
 ```
 $ stc show customer/customer.model.json
@@ -269,7 +270,8 @@ Sugar that builds one op and applies it; `data.id` is the assigned ID.
 - `stc add entity <file> <name> [--id obj_…] [--layers conceptual,logical]` (default `logical`)
 - `stc add attribute <file> <name> --object <obj_id> --logical-type <type> [--length n] [--precision p] [--scale s] [--id att_…]`
 - `stc add vvl <file> <name> [--values A,B,C] [--id vvl_…]`
-- `stc add rel <file> <name> --from <obj_id> --to <obj_id> --cardinality <1:1|1:N|M:N…> [--id rel_…]`
+- `stc add rel <file> <name> --from <obj_id> --to <obj_id> --cardinality <1:1|1:N|M:N…> [--identifying] [--id rel_…]`
+  (`--identifying` also makes the foreign key part of the `--to` object's key, see `stc set`)
 
 ```json
 $ stc add attribute product/product.model.json "Opened on" --object obj_account --logical-type date --json
@@ -384,8 +386,47 @@ op, so fields that need each other work: `logicalType=decimal precision=18 scale
   the ones you can set; a value of the wrong type names what the field takes.
 - Lists are comma-separated and replace the whole list (`synonyms=State,Phase`). References take an ID (`vvlRef=vvl_loan_status`).
 - `field=` with no value clears the field.
+- `identifying=true` on a relationship puts its foreign key in the child's (`to` object's) primary key; `false` takes it
+  out and keeps the columns and the foreign key. It is not stored: it becomes ordinary ops on the child's attributes, in
+  the same batch. A parent that keeps history is then referenced by its business key. Where the child cannot take the
+  parent's key (a many-to-many link, a parent without a usable key, keys that would come from each other) it is a usage
+  error that says why.
 - Names change with `stc rename`. Fields with several parts (`fkOf`, `rules`, `distribution`), layers, physical options
   and edits to several elements at once need `stc apply`.
+
+```json
+$ stc set product/product.model.json Funds identifying=true --dry-run --json
+{
+  "ok": true,
+  "exitCode": 0,
+  "data": {
+    "applied": [
+      {
+        "fields": {
+          "fkOf": {
+            "attr": "att_account_id",
+            "relationship": "rel_funds"
+          },
+          "keyRole": "primary"
+        },
+        "id": "att_account_id_2",
+        "index": 0,
+        "logicalType": "bigint",
+        "name": "Account id",
+        "objectId": "obj_loan",
+        "op": "addAttribute"
+      },
+      …
+    ],
+    "changed": true,
+    "dryRun": true,
+    "id": "rel_funds",
+    …
+  },
+  "diagnostics": [],
+  "writes": []
+}
+```
 
 In the command layer `SetInput.fields` is an object of field name to text, e.g. `{ "nullable": "false" }`.
 

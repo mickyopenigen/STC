@@ -14,6 +14,9 @@ export { rootOf } from '../physicalize/patterns/subtype.js';
 export { physicalName, tableName } from '../physicalize/naming.js';
 export { namePins, unpinOps, type NamePin } from '../physicalize/pins.js';
 
+/** The identifying gesture (D75): the FK of a relationship as part of the child's key. */
+export { identifyingBlocked, setIdentifying } from '../workflows/identifying.js';
+
 /** The id core assigns from a name: lets one op batch add an element and refer to it (e.g. addRelationship + fkOf). */
 export { uniqueId } from '../ids/slug.js';
 
@@ -248,15 +251,22 @@ export interface FkMapping {
   bridge: boolean;
   /** The FK to the `from` end; a bridge also has one to the `to` end. */
   ends: FkEnd[];
+  /**
+   * Whether the FK is part of the child's key, an identifying link (D75): derived, never stored. `partly` also covers a
+   * key that holds the surrogate key of a parent with history, which names one version and not the parent.
+   */
+  identifying: 'yes' | 'partly' | 'no';
+  /** The child's primary-key attributes that hold this FK. */
+  keyAttributes: string[];
 }
 
 /**
  * The FK each local relationship produces, keyed by relationship id, from a fresh physicalize run: right even when
  * the stored physical section is stale, and no rule is repeated here. A relationship that yields no FK (an end
- * without a key, or a conceptual-only end) has no entry; the engine's diagnostics say why.
+ * without a key, or a conceptual-only end) has no entry; the engine's diagnostics say why. `tables`: that run, when the
+ * caller has it already.
  */
-export function fkMappings(doc: ModelDoc): ReadonlyMap<string, FkMapping> {
-  const tables = physicalize(doc).physical;
+export function fkMappings(doc: ModelDoc, tables: readonly PhysicalObject[] = physicalize(doc).physical): ReadonlyMap<string, FkMapping> {
   const byId = new Map(tables.map((t) => [t.id, t]));
   const out = new Map<string, FkMapping>();
   for (const r of doc.relationships) {
@@ -297,7 +307,19 @@ export function fkMappings(doc: ModelDoc): ReadonlyMap<string, FkMapping> {
         });
         return [{ end, object: end === 'from' ? r.from : r.to, table: ref.name, pairs }];
       });
-    out.set(r.id, { table: t.name, bridge: t.realizes.includes(r.id), ends });
+    const bridge = t.realizes.includes(r.id);
+    const f = t.foreignKeys!.find((x) => x.realizes === r.id)!;
+    const child = doc.objects.find((o) => o.id === r.to)?.attributes ?? [];
+    const inKey = bridge ? [] : f.columns.flatMap((id) => child.filter((a) => a.keyRole === 'primary' && a.id === t.columns.find((c) => c.id === id)?.realizes));
+    const ref = byId.get(f.references.table);
+    const perVersion = !!ref?.columns.some((c) => c.role === 'validFrom') && ref.columns.some((c) => c.role === 'surrogateKey' && f.references.columns.includes(c.id));
+    out.set(r.id, {
+      table: t.name,
+      bridge,
+      ends,
+      identifying: !inKey.length && (bridge || !declared.some((a) => a.keyRole === 'primary')) ? 'no' : inKey.length === f.columns.length && !perVersion ? 'yes' : 'partly',
+      keyAttributes: inKey.map((a) => a.id),
+    });
   }
   return out;
 }

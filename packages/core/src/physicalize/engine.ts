@@ -106,6 +106,15 @@ export function physicalize(model: ModelDoc, registry?: RegistryView, patterns: 
       // A table with history repeats its key attributes per version, so an FK onto them is not unique on its own (Mike, #86).
       const versioned = (): void => {
         if (!e.table.columns.some((x) => x.role === 'validFrom')) return;
+        if (c.declared.some((d) => d.a.keyRole === 'primary')) {
+          // Part of the child's key (D75): only the business key identifies the parent, so a surrogate key is no remedy.
+          const child = c.to!.object.id;
+          const [join, hint] = c.to!.table.columns.some((x) => x.role === 'validFrom')
+            ? [`match on the key and filter both tables to the same point in time`, `Join on the key, and apply the valid-from/valid-to filters for the same point in time to both tables.`]
+            : [`match on the key and pick one version of ${e.object.id}, the current one or the one valid on a date`, `Join on the key, and filter ${e.object.id} to its current version or to the one valid on a date.`];
+          ctx.diags.push(diag('SCD2_FK_BUSINESS_KEY', c.path, c.source, `${c.source} makes the key of ${e.object.id} part of the key of ${child}, and ${e.object.id} keeps history (scd2), so that key repeats once per version. That is the right reference for a key; to join the two, ${join}.`, hint));
+          return;
+        }
         ctx.diags.push(diag('SCD2_FK_BUSINESS_KEY', c.path, c.source, `${c.source} references the history (scd2) table of ${e.object.id} by its primary-key attributes rather than its surrogate key, and they repeat across versions; give ${e.object.id} a surrogate key (or set fkReferences to surrogateKey), or join on the key attributes with the valid-from/valid-to filters applied to both tables.`, `Give ${e.object.id} a surrogate key, or apply bi-temporal filters on both sides of the join.`));
       };
       const sk = e.table.columns.find((x) => x.role === 'surrogateKey');
@@ -162,8 +171,16 @@ export function physicalize(model: ModelDoc, registry?: RegistryView, patterns: 
       const column = to.table.columns.find((x) => x.realizes === a.id);
       const bad = (at: string, message: string): [] => (ctx.diags.push(diag('FK_ATTRIBUTE_INVALID', at, a.id, message)), []);
       if (!key || !column) {
-        const refs = from.keys.map((k) => k.attr ?? 'its surrogate key').join(', ');
-        return bad(`${path}/fkOf`, `${a.id} declares an FK column of ${c.source}, whose from end references ${refs}; set fkOf.attr to one of those key attributes (or omit it for a single key), see fkReferences.`);
+        // The attribute holds the business key, but the parent has a surrogate key now (often from turning history on).
+        if (column && !c.bridged && want !== undefined && refs === 'surrogateKey' && keyAttributes(c.from!.keyObject).some((x) => x.id === want)) {
+          const parent = c.from!.object.id;
+          ctx.diags.push(diag('FK_ATTRIBUTE_INVALID', `${path}/fkOf`, a.id, `${a.id} holds ${want}, but ${c.source} references the surrogate key of ${parent}.`, `Set fkReferences of ${c.source} to businessKey, or remove fkOf from ${a.id}.`, [
+            { title: `Reference the primary-key attributes of ${parent}`, ops: [{ op: 'setPhysicalization', target: c.source, physicalization: { params: { ...c.params, fkReferences: 'businessKey' } } }], physicalize: true },
+          ]));
+          return [];
+        }
+        const keys = from.keys.map((k) => k.attr ?? 'its surrogate key').join(', ');
+        return bad(`${path}/fkOf`, `${a.id} declares an FK column of ${c.source}, whose from end references ${keys}; set fkOf.attr to one of those key attributes (or omit it for a single key), see fkReferences.`);
       }
       if (column.physicalType !== key.col.physicalType) {
         return bad(`${path}/logicalType`, `${a.id} is ${column.physicalType} but the key it references is ${key.col.physicalType}; change its logicalType (or physicalType override) to match.`);

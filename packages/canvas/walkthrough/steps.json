@@ -750,7 +750,7 @@
       {
         "id": "fk-keys",
         "t": "Open the product example (live.html?model=product). On Logical, open Account's panel and press the relationship Account loans.",
-        "e": "A Keys section says “Loan holds the foreign key.” and lists “loan.account_number → account.account_number (Account's business key)”, with Change Account's key or surrogate key and Swap direction."
+        "e": "A Keys section says “Loan holds the foreign key.” and lists “loan.account_number → account.account_number (Account's business key)”, with an unticked Part of Loan's key box, Change Account's key or surrogate key and Swap direction."
       },
       {
         "id": "fk-edge",

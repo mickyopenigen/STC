@@ -134,6 +134,14 @@ function relationshipText(doc: ModelDoc, d: Diagnostic, r: Relationship): string
   }
   if (d.code === 'SCD2_FK_BUSINESS_KEY') {
     const parent = only((o) => o.physicalization?.history === 'scd2');
+    const child = doc.objects.find((o) => o.id === r.to);
+    // Part of the child's key (D75): the business key is the right reference, so say how to join instead.
+    if (parent && child?.attributes.some((a) => a.fkOf?.relationship === r.id && a.keyRole === 'primary')) {
+      const join = rootOf(child, doc.objects).physicalization?.history === 'scd2'
+        ? `both keep history, so to join them, match on the key and filter both tables to the same point in time.`
+        : `${parent} keeps history, so its key repeats on every version. To join them, match on the key and pick ${parent}'s current version, or the one valid on a date.`;
+      return `${name}: ${parent}'s key is part of ${child.name}'s key, and ${join}`;
+    }
     return (
       parent &&
       `${name} points to ${parent} by its business key, but ${parent} keeps history, so that key repeats on every version. ` +

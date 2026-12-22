@@ -1314,8 +1314,9 @@ const steps = {
     await pop().getByRole('button', { name: 'Account loans', exact: true }).click();
     const t = (await pop().getByRole('region', { name: 'Keys' }).innerText()).replace(/\s+/g, ' ');
     const buttons = await pop().getByRole('region', { name: 'Keys' }).getByRole('button').allInnerTexts();
+    const inKey = await pop().getByRole('checkbox', { name: "Part of Loan's key" }).isChecked();
     await closeProps();
-    const ok = t.includes('Loan holds the foreign key.') && t.includes("loan.account_number → account.account_number (Account's business key)") && buttons.includes('Swap direction');
+    const ok = t.includes('Loan holds the foreign key.') && t.includes("loan.account_number → account.account_number (Account's business key)") && buttons.includes('Swap direction') && !inKey;
     return (ok ? PASS : FAIL)(`Keys: "${t}"; buttons: ${buttons.join(', ')}.`);
   },
   'fk-edge': async () => {

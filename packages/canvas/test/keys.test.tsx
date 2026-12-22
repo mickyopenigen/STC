@@ -72,6 +72,61 @@ describe('Keys section', () => {
     expect(panel(twice, 'rel_guarantees').keys().textContent).toContain("loan.guarantees_account_number → account.account_number (Account's business key; named from the link)");
   });
 
+  describe("part of the child's key (D75)", () => {
+    const box = () => screen.getByRole<HTMLInputElement>('checkbox', { name: "Part of Loan's key" });
+    const note = () => document.getElementById(box().getAttribute('aria-describedby')!)!.textContent;
+    const click = (doc: ModelDoc): ModelDoc => {
+      const { posted } = panel(doc);
+      fireEvent.click(box());
+      expect(posted).toHaveLength(1);
+      cleanup();
+      return apply(doc, posted[0]!);
+    };
+
+    it('turns on and off in one batch each', () => {
+      panel(product);
+      expect(box().checked).toBe(false);
+      expect(note()).toContain("Account's key becomes part of Loan's key");
+      cleanup();
+      const on = click(product);
+      expect(physicalize(on).physical.find((p) => p.id === 'tbl_loan')!.primaryKey).toHaveLength(2);
+      panel(on);
+      expect(box().checked).toBe(true);
+      cleanup();
+      const off = click(on);
+      panel(off);
+      expect(box().checked).toBe(false);
+      expect(screen.getByRole('region', { name: 'Keys' }).textContent).toContain('column is attribute Account number');
+    });
+
+    it('partly: says so, and a click adds the rest', () => {
+      const branch = apply(product, [
+        { op: 'addAttribute', objectId: 'obj_account', name: 'Branch no', logicalType: 'integer' },
+        { op: 'updateAttribute', id: 'att_branch_no', set: { keyRole: 'primary' } },
+        { op: 'addAttribute', objectId: 'obj_loan', name: 'Branch no', logicalType: 'integer', fields: { keyRole: 'primary', fkOf: { relationship: 'rel_account_loans', attr: 'att_branch_no' } } },
+      ]);
+      panel(branch);
+      expect([box().checked, box().indeterminate, box().disabled]).toEqual([false, true, false]);
+      expect(note()).toBe("Only some of Account's key is part of Loan's key now. Click to add the rest.");
+      cleanup();
+      panel(click(branch));
+      expect([box().checked, box().indeterminate]).toEqual([true, false]);
+    });
+
+    it('disabled with the reason; a child with only inherited key columns gets a note', () => {
+      const noKey = structuredClone(product);
+      for (const x of noKey.objects.find((o) => o.id === 'obj_account')!.attributes) delete x.keyRole;
+      panel(noKey);
+      expect(box().disabled).toBe(true);
+      expect(note()).toMatch(/Account/);
+      expect(note()).not.toMatch(/(obj|att|rel)_|D75/);
+      cleanup();
+      const inherited = apply(product, product.objects.find((o) => o.id === 'obj_loan')!.attributes.filter((x) => x.keyRole === 'primary').map((x) => ({ op: 'updateAttribute' as const, id: x.id, unset: ['keyRole' as const] })));
+      panel(click(inherited));
+      expect(note()).toBe('Each Account can have only one Loan until Loan also has a key attribute of its own.');
+    });
+  });
+
   it('M:N: the bridge table holds an FK to each end', () => {
     const t = panel(customer, 'rel_customer_address').keys().textContent;
     expect(t).toContain('Neither object holds a foreign key: table customer_address links them');

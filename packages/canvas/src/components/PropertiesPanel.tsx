@@ -1,12 +1,12 @@
 // Properties and physicalization side panel for the selected object, attribute or relationship. It reads
 // the model from props and emits one op batch per commit; it never changes the model itself.
 import { useId, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react';
-import { fkMappings, rootOf, type FkMapping } from '@stc/core/query';
+import { fkMappings, identifyingBlocked, rootOf, setIdentifying, type FkMapping } from '@stc/core/query';
 import type { Layer, LogicalType, ModelDoc, ModelObject, ModelOpBatch, ObjectPhysicalization, Relationship, RelationshipPhysicalization } from '@stc/schema';
 import type { Diagnostic } from '@stc/core';
 import * as edit from '../edit/ops.js';
 import { holderText, objectName, pairLine, pairText } from '../view/keys.js';
-import { attributeFields, objectFields, objectParams, opts, PATTERN_LABELS, relationshipFields, relationshipParams, type FieldDef, type FieldKind, type Options, type ParamMeta } from '../view/fields.js';
+import { attributeFields, identifyingHelp, objectFields, objectParams, opts, PATTERN_LABELS, relationshipFields, relationshipParams, type FieldDef, type FieldKind, type Options, type ParamMeta } from '../view/fields.js';
 import { modelTags, type ViewLayer } from '../view/graph.js';
 import { problemText } from '../view/problems.js';
 import { AddRelationship } from './AddRelationship.js';
@@ -516,6 +516,7 @@ function KeysSection({ doc, rel, fk, select, emit }: { doc: ModelDoc; rel: Relat
           )}
         </ul>
       )}
+      <IdentifyingToggle doc={doc} rel={rel} state={fk?.identifying ?? 'no'} emit={emit} />
       {parent && (
         <button type="button" className="stc-link" onClick={() => select({ kind: 'object', id: parent.id })}>
           Change {parent.name}&apos;s key or surrogate key
@@ -523,6 +524,39 @@ function KeysSection({ doc, rel, fk, select, emit }: { doc: ModelDoc; rel: Relat
       )}{' '}
       <SwapButton doc={doc} rel={rel} onSwap={() => emit(edit.swapDirection(rel))} />
     </section>
+  );
+}
+
+/** Whether the foreign key is part of the child's key (D75), or why it cannot be. Partly on: a click completes it, or clears it when it cannot be completed. */
+function IdentifyingToggle({ doc, rel, state, emit }: { doc: ModelDoc; rel: Relationship; state: FkMapping['identifying']; emit(ops: ModelOpBatch): void }) {
+  const noteId = useId();
+  const blocked = useMemo(() => identifyingBlocked(doc, rel.id), [doc, rel.id]);
+  const [parent, child] = [objectName(doc, rel.from), objectName(doc, rel.to)];
+  const keys = doc.objects.find((o) => o.id === rel.to)?.attributes.filter((a) => a.keyRole === 'primary') ?? [];
+  const notes = [
+    state === 'partly' && `Only some of ${parent}'s key is part of ${child}'s key now.${blocked ? '' : ' Click to add the rest.'}`,
+    state === 'yes' && rel.cardinality === '1:N' && keys.every((a) => a.fkOf?.relationship === rel.id) && `Each ${parent} can have only one ${child} until ${child} also has a key attribute of its own.`,
+    state !== 'yes' && blocked,
+  ].filter(Boolean);
+  return (
+    <div className="stc-field">
+      <label>
+        <input
+          type="checkbox"
+          checked={state === 'yes'}
+          ref={(el) => {
+            if (el) el.indeterminate = state === 'partly';
+          }}
+          disabled={state === 'no' && blocked !== undefined}
+          aria-describedby={noteId}
+          onChange={() => emit(setIdentifying(doc, rel.id, state === 'no' || (state === 'partly' && !blocked)))}
+        />{' '}
+        Part of {child}&apos;s key
+      </label>
+      <p id={noteId} className="stc-muted">
+        {notes.length ? notes.join(' ') : identifyingHelp(parent, child)}
+      </p>
+    </div>
   );
 }
 

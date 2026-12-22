@@ -101,6 +101,10 @@ export const relationshipFields = (objects: Options): FieldDef[] => [
   { key: 'to', label: 'To', kind: { options: objects }, required: true, help: 'The child: it holds the foreign key column(s).' },
 ];
 
+/** The Keys section's "Part of <child>'s key" (D75). */
+export const identifyingHelp = (parent: string, child: string): string =>
+  `Each ${child} is told apart within its ${parent}: ${parent}'s key becomes part of ${child}'s key. Turning it off keeps the columns and the foreign key.`;
+
 /** Field key -> its label in this panel, for naming a field in plain words (rejected-change banner). */
 export const FIELD_LABELS: Readonly<Record<string, string>> = Object.fromEntries(
   [...objectFields([]), ...attributeFields([]), ...relationshipFields([])].map((d) => [d.key, d.label.replace(/ \(.*\)$/, '')]),

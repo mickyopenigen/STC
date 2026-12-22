@@ -2,7 +2,7 @@
 // view/layout.ts. These only read the
 // model to name targets; core validates and applies. There are deliberately no builders for physical
 // elements (D23): nothing here takes a tbl_/col_ id or writes the `physical` section.
-import { uniqueId } from '@stc/core/query';
+import { fkMappings, physicalName, uniqueId } from '@stc/core/query';
 import type { Attribute, Diagram, DiagramNode, Layer, LogicalType, ModelDoc, ModelObject, ModelOp, ModelOpBatch, ObjectPhysicalization, Relationship, RelationshipPhysicalization, Vvl } from '@stc/schema';
 
 export type ElementKind = 'object' | 'attribute' | 'relationship';
@@ -110,14 +110,15 @@ export function setType(a: Pick<Attribute, 'id' | 'length' | 'precision' | 'scal
 }
 
 /**
- * Removes the attribute after dropping it from fkOf.attr declarations naming it
- * (the fkOf keeps its relationship). Any other reference (rules, physicalization params) still makes core refuse.
+ * Removes the attribute after dropping it from fkOf.attr declarations naming it: the fkOf keeps its relationship when
+ * the key had only this attribute, and goes when it had more (which one it means would be unclear, D75). Any other reference (rules, physicalization params) still makes core refuse.
  */
 export function removeAttribute(doc: ModelDoc, id: string): ModelOpBatch {
   const ops: ModelOp[] = [];
+  const composite = (doc.objects.find((o) => o.attributes.some((a) => a.id === id))?.attributes.filter((a) => a.keyRole === 'primary').length ?? 0) > 1;
   for (const o of doc.objects) {
     for (const a of o.attributes)
-      if (a.fkOf?.attr === id) ops.push(...setField('attribute', a.id, 'fkOf', { relationship: a.fkOf.relationship }));
+      if (a.fkOf?.attr === id) ops.push(...setField('attribute', a.id, 'fkOf', composite ? undefined : { relationship: a.fkOf.relationship }));
   }
   return [...ops, { op: 'removeAttribute', id }];
 }
@@ -141,7 +142,8 @@ export interface ConnectEnd {
  * A 1:N relationship with the parent on the one side (`from`, SPEC §6), so the child holds the FK. Each parent has
  * zero or more; each child belongs to exactly one (#220), or at most one
  * when an object links to itself: the top of a tree has no parent (#261). Named after child, then parent; no pattern (D62). With a
- * child attribute, that attribute is declared as the FK (fkOf, D43) of the parent's key, in the same batch.
+ * child attribute, that attribute is declared as the FK (fkOf, D43) of the parent's key, in the same batch. When the
+ * parent's key has several attributes and none was picked, it stands for the one with its name and type, or for none.
  */
 export function connect(doc: ModelDoc, child: ConnectEnd, parent: ConnectEnd): ModelOpBatch {
   const owner = (e: ConnectEnd): string => (e.attr && doc.objects.find((o) => o.attributes.some((a) => a.id === e.attr))?.id) || e.object;
@@ -150,7 +152,19 @@ export function connect(doc: ModelDoc, child: ConnectEnd, parent: ConnectEnd): M
   const id = uniqueId('rel', name, new Set(doc.relationships.map((r) => r.id)));
   const add: ModelOp = { op: 'addRelationship', id, name, from, to, cardinality: '1:N', fromOptional: true, toOptional: from === to };
   if (!child.attr) return [add];
-  return [add, { op: 'updateAttribute', id: child.attr, set: { fkOf: { relationship: id, ...(parent.attr ? { attr: parent.attr } : {}) } } }];
+  let attr = parent.attr;
+  if (!attr) {
+    const rel: Relationship = { id, name, from, to, cardinality: '1:N' };
+    const pairs = fkMappings({ ...doc, relationships: [...doc.relationships, rel] }).get(id)?.ends[0]?.pairs ?? [];
+    if (pairs.length > 1) {
+      const all = doc.objects.flatMap((o) => o.attributes);
+      const from = all.find((a) => a.id === child.attr);
+      const keys = pairs.flatMap((p) => all.filter((a) => p.key.kind === 'businessKey' && a.id === p.key.attr));
+      attr = keys.find((k) => k.logicalType === from?.logicalType && physicalName(k.name) === physicalName(from.name))?.id;
+      if (!attr) return [add];
+    }
+  }
+  return [add, { op: 'updateAttribute', id: child.attr, set: { fkOf: { relationship: id, ...(attr ? { attr } : {}) } } }];
 }
 
 /** Removes the relationship after unsetting every fkOf that declares an attribute as its FK (which would block it). */

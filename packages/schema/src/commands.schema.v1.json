@@ -354,6 +354,10 @@
             },
             "cardinality": {
               "$ref": "model.schema.v1.json#/$defs/cardinality"
+            },
+            "identifying": {
+              "type": "boolean",
+              "description": "Make the foreign key part of the child's (--to object's) key"
             }
           },
           "required": [
