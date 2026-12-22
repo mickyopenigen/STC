@@ -276,7 +276,7 @@ async function applyOpsToFile(
   physicalize: boolean | 'required' = true,
 ): Promise<CommandResult<ApplyData>> {
   const kind = kindOf(file);
-  if (kind === 'ontology') return usage('Ontology files have no ops in P0.');
+  if (kind === 'ontology') return usage('Ops cannot edit ontology files yet.');
   const f = rel(ctx.host, file);
   const text = await ctx.host.readText(file);
   const opCtx = { registry: registry ?? (kind === 'model' ? await discoveredView(ctx, file) : undefined) };
@@ -854,7 +854,7 @@ export const merge: CommandSpec<MergeInput, MergeData> = {
         severity: 'warning',
         path: '/physical',
         objectId: null,
-        message: `The merge of ${file} leaves this physical layer stale (D44).`,
+        message: `The merge of ${file} leaves this physical layer stale.`,
         hint: 'Run stc physicalize --registry.',
         file: f,
       })),

@@ -30,7 +30,7 @@ export function upgradeBusinessKey(v: unknown): { ok: true; value: unknown } | {
           'BUSINESS_KEY_CONFLICT',
           `/objects/${i}/businessKey`,
           id,
-          `${id} has businessKey [${list(bk)}] but primary-key attributes [${list(primary)}]; since formatVersion 1.8 the primary-key attributes are the business key (D67), and STC will not guess which one you meant.`,
+          `${id} has businessKey [${list(bk)}] but primary-key attributes [${list(primary)}]; since formatVersion 1.8 the primary-key attributes are the business key, and STC will not guess which one you meant.`,
           `Set Key to primary on exactly the attributes of ${id} you mean as its key, then delete businessKey.`,
         ),
       );

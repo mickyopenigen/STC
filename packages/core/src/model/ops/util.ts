@@ -174,7 +174,7 @@ export function guardPhysical<F extends object>(family: F): F {
       validate(doc, op, ctx) {
         const id = physicalRef(op, '');
         if (id === undefined) return def.validate(doc, op, ctx);
-        return [diag('OP_PHYSICAL_TARGET', '', id, `${name} cannot target ${id}: physical elements are generated (D23).`, `Target the logical element ${id} realizes (see its realizes field), then run stc physicalize.`)];
+        return [diag('OP_PHYSICAL_TARGET', '', id, `${name} cannot target ${id}: physical elements are generated.`, `Target the logical element ${id} realizes (see its realizes field), then run stc physicalize.`)];
       },
     };
   }

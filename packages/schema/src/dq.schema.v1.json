@@ -2,7 +2,8 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://schemas.stc.invalid/dq.schema.v1.json",
   "title": "DqDoc",
-  "description": "<model>.dq.json: DQ expectations and scenarios for one model (D37). They drive Cogitator.",
+  "$comment": "D37.",
+  "description": "<model>.dq.json: DQ expectations and scenarios for one model. They drive Cogitator.",
   "type": "object",
   "properties": {
     "$schema": {
@@ -421,7 +422,8 @@
     },
     "expectation": {
       "title": "Expectation",
-      "description": "A DQ expectation (D37): column, row, set or temporal level by check kind.",
+      "$comment": "D37.",
+      "description": "A DQ expectation: column, row, set or temporal level by check kind.",
       "type": "object",
       "properties": {
         "id": {

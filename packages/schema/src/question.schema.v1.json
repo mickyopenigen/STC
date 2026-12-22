@@ -2,7 +2,8 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://schemas.stc.invalid/question.schema.v1.json",
   "title": "QuestionSet",
-  "description": "questions.json for stc cogitator answer: baseline (templated) or Forge questions. Expected answers come from the data and ledger, never an LLM (§9).",
+  "$comment": "§9.",
+  "description": "questions.json for stc cogitator answer: baseline (templated) or Forge questions. Expected answers come from the data and ledger, never an LLM.",
   "type": "object",
   "properties": {
     "$schema": {
@@ -32,7 +33,8 @@
     },
     "scenarioSpec": {
       "title": "ScenarioSpec",
-      "description": "How Forge maps a question to ground truth without writing SQL (Q30).",
+      "$comment": "Q30.",
+      "description": "How Forge maps a question to ground truth without writing SQL.",
       "type": "object",
       "properties": {
         "scenario": {
