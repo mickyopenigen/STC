@@ -6,7 +6,7 @@ export const assignVvl: ModelOpDef<'assignVvl'> = {
   validate(doc, op) {
     if (!attributeAt(doc, op.attributeId)) return notFound('/objects', op.attributeId, 'attribute');
     const local = op.vvlRef !== null && !op.vvlRef.includes(':');
-    return local && vvlIndex(doc, op.vvlRef!) < 0 ? notFound('/vvls', op.vvlRef!, 'VVL') : [];
+    return local && vvlIndex(doc, op.vvlRef!) < 0 ? notFound('/vvls', op.vvlRef!, 'code list') : [];
   },
   apply: (doc, op) =>
     withAttribute(doc, attributeAt(doc, op.attributeId)!, (a) =>

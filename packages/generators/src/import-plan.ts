@@ -231,14 +231,14 @@ export function planImport(ir: ImportIR, existing?: ModelDoc, options: PlanImpor
       for (const ck of t.checks.filter((x) => x.column === c.name)) {
         if (ck.in) {
           if (new Set(ck.in).size !== ck.in.length) {
-            note('lost', t.name, `CHECK (${ck.expr})`, 'The IN list repeats a value; no value list proposed.');
+            note('lost', t.name, `CHECK (${ck.expr})`, 'The IN list repeats a value; no code list proposed.');
           } else {
             const key = JSON.stringify([name, ck.in]);
             if (!vvls.has(key)) {
               const vvl = newId('vvl', name);
               vvls.set(key, vvl);
               vvlOps.push({ op: 'addVvl', id: vvl, name, values: ck.in.map((code) => ({ code })) });
-              note('proposed', t.name, `CHECK (${ck.expr})`, `Proposed the value list ${name}; review its labels.`);
+              note('proposed', t.name, `CHECK (${ck.expr})`, `Proposed the code list ${name}; review its labels.`);
             }
             fields.vvlRef = vvls.get(key);
           }

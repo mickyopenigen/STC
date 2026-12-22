@@ -346,7 +346,7 @@
         "category": "proposed",
         "table": "REMINDER",
         "item": "CHECK (STAT_CD IN ('OPEN', 'SENT'))",
-        "message": "Proposed the value list STAT_CD; review its labels."
+        "message": "Proposed the code list STAT_CD; review its labels."
       }
     ]
   },

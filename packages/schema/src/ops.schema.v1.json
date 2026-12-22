@@ -489,7 +489,7 @@
     "removeVvlOp": {
       "title": "RemoveVvlOp",
       "type": "object",
-      "description": "Rejected while the VVL is referenced. Inverse of addVvl.",
+      "description": "Rejected while the code list is referenced. Inverse of addVvl.",
       "properties": {
         "op": {
           "const": "removeVvl"

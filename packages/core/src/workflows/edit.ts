@@ -6,14 +6,14 @@ import { namePins, unpinOps, type NamePin } from '../physicalize/pins.js';
 import { fromPointer } from '../validate/codes.js';
 
 export interface EditTarget {
-  kind: 'object' | 'attribute' | 'relationship' | 'value list';
+  kind: 'object' | 'attribute' | 'relationship' | 'code list';
   id: string;
   /** The name; an attribute's is `<object name>.<attribute name>`. */
   label: string;
   element: { id: string; name: string };
 }
 
-const UPDATE_OP = { object: 'updateObject', attribute: 'updateAttribute', relationship: 'updateRelationship', 'value list': 'updateVvl' } as const;
+const UPDATE_OP = { object: 'updateObject', attribute: 'updateAttribute', relationship: 'updateRelationship', 'code list': 'updateVvl' } as const;
 
 /** Every element `ref` names: the one with that ID, else all with that exact name (`Name`, or `Object.Attribute`). */
 export function findTargets(doc: ModelDoc, ref: string): EditTarget[] {
@@ -23,7 +23,7 @@ export function findTargets(doc: ModelDoc, ref: string): EditTarget[] {
       ...o.attributes.map((a): EditTarget => ({ kind: 'attribute', id: a.id, label: `${o.name}.${a.name}`, element: a })),
     ]),
     ...doc.relationships.map((r): EditTarget => ({ kind: 'relationship', id: r.id, label: r.name, element: r })),
-    ...doc.vvls.map((v): EditTarget => ({ kind: 'value list', id: v.id, label: v.name, element: v })),
+    ...doc.vvls.map((v): EditTarget => ({ kind: 'code list', id: v.id, label: v.name, element: v })),
   ];
   const byId = all.find((t) => t.id === ref);
   return byId ? [byId] : all.filter((t) => t.element.name === ref || t.label === ref);

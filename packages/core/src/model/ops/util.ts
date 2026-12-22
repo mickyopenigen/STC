@@ -31,7 +31,7 @@ export function missingValue(doc: ModelDoc, vvlId: string, code: string): Diagno
   if (valueAt(doc, vvlId, code)) return [];
   const vi = vvlIndex(doc, vvlId);
   return vi < 0
-    ? notFound('/vvls', vvlId, 'VVL')
+    ? notFound('/vvls', vvlId, 'code list')
     : [diag('OP_TARGET_NOT_FOUND', `/vvls/${vi}/values`, vvlId, `No value ${code} in ${vvlId}.`, `Use a code ${vvlId} has, or add ${code} earlier in the batch (addVvlValue).`)];
 }
 

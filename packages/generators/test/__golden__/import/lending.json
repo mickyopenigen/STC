@@ -606,7 +606,7 @@
         "category": "proposed",
         "table": "repayment",
         "item": "CHECK (channel IN ('BRANCH', 'ONLINE', 'DIRECT_DEBIT'))",
-        "message": "Proposed the value list Channel; review its labels."
+        "message": "Proposed the code list Channel; review its labels."
       },
       {
         "category": "changed",
