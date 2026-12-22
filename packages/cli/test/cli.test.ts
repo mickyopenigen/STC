@@ -155,6 +155,33 @@ describe('stc show', () => {
     expect((await stc('show', CUSTOMER)).stdout).toContain('att_preferred_currency  Preferred currency: string');
     expect((await stc('show', CUSTOMER, '--object', 'obj_nope')).exitCode).toBe(2);
   });
+
+  it('--logical leaves out physical and diagrams; with --object it changes nothing', async () => {
+    const full = (await json('show', CUSTOMER)).result.data.model;
+    const r = await json('show', CUSTOMER, '--logical');
+    expect(r.exitCode).toBe(0);
+    expect(Object.keys(r.result.data.model)).toEqual(Object.keys(full).filter((k) => k !== 'physical' && k !== 'diagrams'));
+    expect((await stc('show', CUSTOMER, '--logical', '--object', 'obj_customer', '--json')).stdout).toBe(
+      (await stc('show', CUSTOMER, '--object', 'obj_customer', '--json')).stdout,
+    );
+  });
+
+  it('the outline marks keys, required, value lists, kinds, history; lists imports and VVLs', async () => {
+    const doc = JSON.parse(read(CUSTOMER));
+    doc.vvls = [{ id: 'vvl_tier', name: 'Tier', values: [{ code: 'GOLD' }, { code: 'SILVER' }] }];
+    doc.objects[0].physicalization = { pattern: '1:1', history: 'scd2' };
+    doc.objects.push({
+      id: 'obj_vip',
+      name: 'Vip',
+      layers: ['logical'],
+      supertype: 'obj_customer',
+      attributes: [{ id: 'att_tier', name: 'Tier', logicalType: 'string', nullable: false, keyRole: 'alternate', vvlRef: 'vvl_tier' }],
+    });
+    writeFileSync(join(dir, CUSTOMER), JSON.stringify(doc));
+    const r = await stc('show', CUSTOMER, '--logical');
+    expect(r.exitCode).toBe(0);
+    expectGolden(import.meta.url, 'show-outline.txt', r.stdout);
+  });
 });
 
 describe('stc add', () => {

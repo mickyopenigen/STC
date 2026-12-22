@@ -270,7 +270,7 @@ Synth output: Parquet (default) / CSV / Delta, plus a manifest (seed, model vers
 ```
 stc init <name>
 stc validate <file|--registry> [--strict] --json   # --strict: FMT_NOT_CANONICAL is an error (D57)
-stc show <file> [--object id] --json
+stc show <file> [--logical] [--object id] --json      # --logical: no physical/diagrams (#196)
 stc context [--question "…"] --json
 stc apply <file> <ops.json|-> [--dry-run]                   # D57; - reads stdin (#197); over MCP ops are inline
 stc add entity|attribute|vvl|rel …

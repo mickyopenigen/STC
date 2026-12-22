@@ -1,0 +1,8 @@
+Customer (customer)
+imports from reference: vvl_currency
+vvl_tier  Tier: GOLD, SILVER
+obj_customer  Customer  [logical]  history scd2
+  att_customer_id  Customer id: bigint  key
+  att_preferred_currency  Preferred currency: string  values reference:vvl_currency
+obj_vip  Vip  [logical]  kind of Customer
+  att_tier  Tier: string  alternate key  required  values Tier

@@ -151,12 +151,16 @@
     },
     "show": {
       "title": "ShowInput",
-      "description": "stc show <file> [--object id]",
+      "description": "stc show <file> [--logical] [--object id]",
       "type": "object",
       "properties": {
         "file": {
           "type": "string",
           "minLength": 1
+        },
+        "logical": {
+          "description": "The logical model view: data.model without the generated physical section and the diagrams. No effect with object.",
+          "type": "boolean"
         },
         "object": {
           "$ref": "model.schema.v1.json#/$defs/objectId"
