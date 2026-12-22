@@ -140,7 +140,7 @@ export const subtypeSplit: PatternDef = {
       const end = ends.get(s.supertype ?? '') ?? rootEnd;
       const t = objectTable(s, sp, ctx, 'subtype.split', true);
       const c = { source: s.id, name: s.name, namePath: `${sp}/name`, path: sp, pins: [], pinsPath: '', tableNamePath: '', paramsPath: '' };
-      const out = withForeignKey(t, end, c, ctx, false);
+      const out = withForeignKey(t, end, c, ctx, false, 0);
       // Key columns first; they carry the root key attribute they mirror so relationships can reference them.
       const fk = out.columns.filter((x) => x.role === 'foreignKey').map((x, i) => ({ ...x, ...(end.keys[i]?.attr && { realizes: end.keys[i].attr }) }));
       const sk = out.columns.filter((x) => x.role === 'surrogateKey');

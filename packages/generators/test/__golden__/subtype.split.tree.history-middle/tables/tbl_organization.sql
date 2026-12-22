@@ -3,9 +3,9 @@
 CREATE TABLE `main`.`party`.`organization` (
   `organization_sk` BIGINT NOT NULL,
   `party_number` STRING NOT NULL,
+  `managing_branch_code` STRING NOT NULL,
   `registration_number` STRING NOT NULL,
   `country_of_incorporation` STRING NOT NULL,
-  `managing_branch_code` STRING NOT NULL,
   `valid_from` TIMESTAMP NOT NULL,
   `valid_to` TIMESTAMP,
   `is_current` BOOLEAN NOT NULL,

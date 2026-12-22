@@ -330,6 +330,13 @@
           "realizes": "att_repayment_id"
         },
         {
+          "id": "col_repayment__branch_code",
+          "name": "branch",
+          "nullable": false,
+          "physicalType": "STRING",
+          "role": "foreignKey"
+        },
+        {
           "id": "col_repayment__loan_ref",
           "name": "loan_ref",
           "nullable": false,
@@ -370,13 +377,6 @@
           "nullable": false,
           "physicalType": "DATE",
           "realizes": "att_paid_on"
-        },
-        {
-          "id": "col_repayment__branch_code",
-          "name": "branch",
-          "nullable": false,
-          "physicalType": "STRING",
-          "role": "foreignKey"
         }
       ],
       "foreignKeys": [
@@ -422,18 +422,18 @@
     {
       "columns": [
         {
-          "id": "col_repayment_line__line_no",
-          "name": "line_no",
-          "nullable": false,
-          "physicalType": "INT",
-          "realizes": "att_line_no"
-        },
-        {
           "id": "col_repayment_line__repayment_id",
           "name": "repayment_id",
           "nullable": false,
           "physicalType": "BIGINT",
           "role": "foreignKey"
+        },
+        {
+          "id": "col_repayment_line__line_no",
+          "name": "line_no",
+          "nullable": false,
+          "physicalType": "INT",
+          "realizes": "att_line_no"
         }
       ],
       "foreignKeys": [

@@ -21,10 +21,10 @@ CREATE TABLE `main`.`lending`.`loan` (
 USING DELTA;
 
 CREATE TABLE `main`.`lending`.`schedule` (
-  `schedule_seq` INT NOT NULL,
-  `due_on` DATE,
   `loan_id` STRING NOT NULL,
   `loan_seq` INT NOT NULL,
+  `schedule_seq` INT NOT NULL,
+  `due_on` DATE,
   CONSTRAINT `schedule_pk` PRIMARY KEY (`loan_id`, `loan_seq`, `schedule_seq`)
 )
 USING DELTA
@@ -32,9 +32,9 @@ PARTITIONED BY (`due_on`);
 
 CREATE TABLE `main`.`lending`.`txn` (
   `txn_id` STRING NOT NULL,
-  `txn_date` DATE NOT NULL,
-  `customer_id` STRING NOT NULL,
   `payer_ref` STRING,
+  `customer_id` STRING NOT NULL,
+  `txn_date` DATE NOT NULL,
   CONSTRAINT `txn_pk` PRIMARY KEY (`txn_id`)
 )
 USING DELTA

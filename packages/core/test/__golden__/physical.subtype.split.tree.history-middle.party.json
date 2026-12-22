@@ -430,6 +430,13 @@
           "role": "foreignKey"
         },
         {
+          "id": "col_organization__branch_code",
+          "name": "managing_branch_code",
+          "nullable": false,
+          "physicalType": "STRING",
+          "role": "foreignKey"
+        },
+        {
           "id": "col_organization__registration_number",
           "name": "registration_number",
           "nullable": false,
@@ -442,13 +449,6 @@
           "nullable": false,
           "physicalType": "STRING",
           "realizes": "att_incorporation_country"
-        },
-        {
-          "id": "col_organization__branch_code",
-          "name": "managing_branch_code",
-          "nullable": false,
-          "physicalType": "STRING",
-          "role": "foreignKey"
         },
         {
           "id": "col_organization__valid_from",
@@ -566,18 +566,18 @@
           "role": "foreignKey"
         },
         {
-          "id": "col_person__birth_date",
-          "name": "birth_date",
-          "nullable": false,
-          "physicalType": "DATE",
-          "realizes": "att_birth_date"
-        },
-        {
           "id": "col_person__branch_code",
           "name": "branch_code",
           "nullable": false,
           "physicalType": "STRING",
           "role": "foreignKey"
+        },
+        {
+          "id": "col_person__birth_date",
+          "name": "birth_date",
+          "nullable": false,
+          "physicalType": "DATE",
+          "realizes": "att_birth_date"
         },
         {
           "id": "col_person__audit_loaded_at",

@@ -15,11 +15,11 @@ ALTER TABLE `lending`.`products`.`account` ADD CONSTRAINT `account_currency_ck` 
 
 CREATE TABLE `lending`.`products`.`loan` (
   `loan_id` STRING NOT NULL,
+  `account_number` STRING,
   `product_type` STRING NOT NULL,
   `principal` DECIMAL(18,2) NOT NULL COMMENT 'Amount lent.',
   `interest_rate` DECIMAL(7,4),
   `maturity_date` DATE,
-  `account_number` STRING,
   CONSTRAINT `loan_pk` PRIMARY KEY (`loan_id`)
 )
 USING DELTA

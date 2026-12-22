@@ -34,9 +34,9 @@ USING DELTA;
 CREATE TABLE `main`.`party`.`organization` (
   `organization_sk` BIGINT NOT NULL,
   `party_number` STRING NOT NULL,
+  `managing_branch_code` STRING NOT NULL,
   `registration_number` STRING NOT NULL,
   `country_of_incorporation` STRING NOT NULL,
-  `managing_branch_code` STRING NOT NULL,
   `valid_from` TIMESTAMP NOT NULL,
   `valid_to` TIMESTAMP,
   `is_current` BOOLEAN NOT NULL,
@@ -55,8 +55,8 @@ USING DELTA;
 
 CREATE TABLE `main`.`party`.`person` (
   `party_number` STRING NOT NULL,
-  `birth_date` DATE NOT NULL,
   `branch_code` STRING NOT NULL,
+  `birth_date` DATE NOT NULL,
   `loaded_at` TIMESTAMP NOT NULL,
   CONSTRAINT `person_pk` PRIMARY KEY (`party_number`)
 )

@@ -2,8 +2,8 @@
 
 CREATE TABLE `main`.`party`.`person` (
   `party_number` STRING NOT NULL,
-  `birth_date` DATE NOT NULL,
   `branch_code` STRING NOT NULL,
+  `birth_date` DATE NOT NULL,
   `loaded_at` TIMESTAMP NOT NULL,
   CONSTRAINT `person_pk` PRIMARY KEY (`party_number`)
 )

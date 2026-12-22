@@ -318,18 +318,18 @@
           "role": "foreignKey"
         },
         {
-          "id": "col_person__birth_date",
-          "name": "birth_date",
-          "nullable": false,
-          "physicalType": "DATE",
-          "realizes": "att_birth_date"
-        },
-        {
           "id": "col_person__branch_code",
           "name": "branch_code",
           "nullable": false,
           "physicalType": "STRING",
           "role": "foreignKey"
+        },
+        {
+          "id": "col_person__birth_date",
+          "name": "birth_date",
+          "nullable": false,
+          "physicalType": "DATE",
+          "realizes": "att_birth_date"
         },
         {
           "id": "col_person__audit_loaded_at",

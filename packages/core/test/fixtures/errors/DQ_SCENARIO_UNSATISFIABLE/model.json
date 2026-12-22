@@ -331,6 +331,13 @@
           "realizes": "att_facility_id"
         },
         {
+          "id": "col_facility__account_number",
+          "name": "account_number",
+          "nullable": true,
+          "physicalType": "STRING",
+          "role": "foreignKey"
+        },
+        {
           "id": "col_facility__facility_type",
           "name": "facility_type",
           "nullable": false,
@@ -371,13 +378,6 @@
           "nullable": true,
           "physicalType": "STRING",
           "realizes": "att_reference"
-        },
-        {
-          "id": "col_facility__account_number",
-          "name": "account_number",
-          "nullable": true,
-          "physicalType": "STRING",
-          "role": "foreignKey"
         }
       ],
       "foreignKeys": [

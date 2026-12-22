@@ -427,12 +427,6 @@
     {
       "category": "changed",
       "table": "LOAN_SCHED",
-      "item": "column order",
-      "message": "Source [\"ACCT_NO\",\"LINE_NO\",\"DUE_DT\"]; regenerated [\"LINE_NO\",\"DUE_DT\",\"ACCT_NO\"]."
-    },
-    {
-      "category": "changed",
-      "table": "LOAN_SCHED",
       "item": "primary key",
       "message": "Source {\"name\":\"PK_LOAN_SCHED\",\"columns\":[\"ACCT_NO\",\"LINE_NO\"]}; regenerated {\"name\":\"LOAN_SCHED_pk\",\"columns\":[\"ACCT_NO\",\"LINE_NO\"]}."
     },
@@ -458,7 +452,7 @@
       "category": "changed",
       "table": "REMINDER",
       "item": "column order",
-      "message": "Source [\"REM_ID\",\"ACCT_NO\",\"LINE_NO\",\"PREV_REM_ID\",\"STAT_CD\"]; regenerated [\"REM_ID\",\"LINE_NO\",\"STAT_CD\",\"ACCT_NO\",\"PREV_REM_ID\"]."
+      "message": "Source [\"REM_ID\",\"ACCT_NO\",\"LINE_NO\",\"PREV_REM_ID\",\"STAT_CD\"]; regenerated [\"REM_ID\",\"ACCT_NO\",\"PREV_REM_ID\",\"LINE_NO\",\"STAT_CD\"]."
     },
     {
       "category": "changed",
@@ -477,12 +471,6 @@
       "table": "REMINDER",
       "item": "checks",
       "message": "Source [{\"name\":\"CK_REM_STAT\",\"column\":\"STAT_CD\",\"in\":[\"OPEN\",\"SENT\"]}]; regenerated [{\"name\":\"REMINDER_STAT_CD_ck\",\"column\":\"STAT_CD\",\"in\":[\"OPEN\",\"SENT\"]}]."
-    },
-    {
-      "category": "changed",
-      "table": "PAY_SCHED",
-      "item": "column order",
-      "message": "Source [\"PAY_ID\",\"ACCT_NO\",\"LINE_NO\"]; regenerated [\"ACCT_NO\",\"LINE_NO\",\"PAY_ID\"]."
     },
     {
       "category": "changed",

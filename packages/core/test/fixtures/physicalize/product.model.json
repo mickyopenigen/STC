@@ -111,18 +111,18 @@
           "realizes": "att_loan_id"
         },
         {
-          "id": "col_loan__principal",
-          "name": "principal",
-          "nullable": false,
-          "physicalType": "DECIMAL(18,2)",
-          "realizes": "att_principal"
-        },
-        {
           "id": "col_loan__account_number",
           "name": "account_number",
           "nullable": true,
           "physicalType": "STRING",
           "role": "foreignKey"
+        },
+        {
+          "id": "col_loan__principal",
+          "name": "principal",
+          "nullable": false,
+          "physicalType": "DECIMAL(18,2)",
+          "realizes": "att_principal"
         }
       ],
       "foreignKeys": [

@@ -96,6 +96,15 @@ describe('ddl-databricks alter mode', () => {
     expect(alter(m).artifacts).toEqual(r.artifacts);
   });
 
+  it('a deployed version with FK columns last (before #223) alters to nothing: column order is not a change', () => {
+    const last = (m: ModelDoc): ModelDoc => ({ ...m, physical: m.physical.map((t) => ({ ...t, columns: [...t.columns.filter((c) => c.role !== 'foreignKey'), ...t.columns.filter((c) => c.role === 'foreignKey')] })) });
+    const from = last(product);
+    expect(from.physical).not.toEqual(product.physical);
+    const r = alter(product, { from });
+    expect(r.refusals).toEqual([]);
+    expect(r.artifacts.map((a) => a.content.split('\n').filter((l) => l && !l.startsWith('--')))).toEqual([[], []]);
+  });
+
   it('a tableName pin (D71) renames the table in place: same tbl_ id, RENAME TO in expand, no table dropped or created', () => {
     const m = next((m) => void (loanOf(m).physicalization = { pattern: '1:1', params: { tableName: 'loan_contract' } }));
     const r = alter(m);
