@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { ModelDoc } from '@stc/schema';
-import { buildGraph, clearOverlaps, ends, GRID, nodeHeight, typeLabel, VIEW_LAYERS, type ObjectNodeData, type TableNodeData } from '../src/view/graph.js';
+import { buildGraph, clearOverlaps, ends, GRID, nodeHeight, nodeWidth, rowCount, typeLabel, VIEW_LAYERS, type ObjectNodeData, type TableNodeData } from '../src/view/graph.js';
+import { overlaps } from '../src/view/route.js';
 import { exampleModel, exampleModels, exampleRegistry } from './examples.js';
 
 describe('buildGraph', () => {
@@ -79,6 +80,13 @@ describe('buildGraph', () => {
     expect(clearOverlaps(g.nodes)).toBe(g.nodes); // already clear: same array, nothing moves
     doc.diagrams[0]!.nodes[1] = { ref: 'obj_address', x: 300, y: 60 }; // beside it: untouched
     expect(buildGraph(doc, 'logical').nodes.find((n) => n.id === 'obj_address')!.position).toEqual({ x: 300, y: 60 });
+  });
+
+  it('gives a table with foreign-key tags the width it needs, so the next one is not drawn over it (#214)', () => {
+    const g = buildGraph(exampleModel('customer'), 'physical');
+    const boxes = g.nodes.map((n) => ({ ...n.position, width: nodeWidth(n), height: nodeHeight(rowCount(n)) }));
+    expect(Math.max(...boxes.map((b) => b.width))).toBeGreaterThan(400);
+    boxes.forEach((b, i) => boxes.slice(i + 1).forEach((c) => expect(overlaps(b, c)).toBe(false)));
   });
 });
 

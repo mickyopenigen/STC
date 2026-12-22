@@ -43,6 +43,11 @@
         "category": "STC"
       },
       {
+        "command": "stc.unpinNames",
+        "title": "Unpin Table and Column Names",
+        "category": "STC"
+      },
+      {
         "command": "stc.openRegistryLandscape",
         "title": "Open Registry Landscape",
         "category": "STC"

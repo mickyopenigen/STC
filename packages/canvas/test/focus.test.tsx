@@ -78,6 +78,20 @@ describe('focus mode', () => {
     expect(posted).toEqual([]); // view state only
   });
 
+  it('says what it shows while it fades boxes, and Show all clears it (#214)', () => {
+    const { marked, node, posted } = setup(withGhost(), 'logical', { ghosts });
+    fireEvent.click(header('Address'));
+    expect(document.querySelector('.stc-focus-note')!.textContent).toBe('Showing Address and its neighbours. Show all');
+    setDepth(2); // nothing faded, nothing to say
+    expect(document.querySelector('.stc-focus-note')).toBeNull();
+    setDepth(1);
+    fireEvent.click(screen.getByRole('button', { name: 'Show all' }));
+    expect(marked('stc-dim')).toEqual([]);
+    expect(document.querySelector('.stc-focus-note')).toBeNull();
+    expect(document.activeElement).toBe(node('obj_address'));
+    expect(posted).toEqual([]);
+  });
+
   it('physical: focuses tables over FK edges and highlights PK/FK columns', () => {
     const { node, marked, posted } = setup(exampleModel('customer'), 'physical');
     fireEvent.click(node('tbl_address'));
