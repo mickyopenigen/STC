@@ -2,7 +2,7 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { ReactFlowProvider, type Edge, type EdgeProps } from '@xyflow/react';
-import { applyText, physicalize } from '@stc/core';
+import { applyText, physicalize, type Diagnostic } from '@stc/core';
 import type { ModelDoc, ModelOpBatch } from '@stc/schema';
 import { Canvas, edgeInteraction } from '../src/components/Canvas.js';
 import { PropertiesPanel } from '../src/components/PropertiesPanel.js';
@@ -81,6 +81,47 @@ describe('canvas actions emit one op batch each', () => {
     expect(batch()).toEqual([{ op: 'setPhysicalization', target: 'obj_customer', physicalization: null }]);
   });
 
+  // #206: Conceptual hides the Advanced section; what it holds stays in the model.
+  it('hides Advanced on the conceptual layer, and an edit there leaves its fields alone', () => {
+    const doc = structuredClone(exampleModel('customer'));
+    const customer = doc.objects.find((o) => o.id === 'obj_customer')!;
+    Object.assign(customer, { layers: ['conceptual', 'logical'], grain: 'One row per customer', temporalPattern: 'event', volumeEstimate: 5 });
+    const { batch } = setup(doc, 'conceptual');
+    selectObject('Customer');
+    for (const label of ['Grain', 'Keep history', 'Pattern']) expect(screen.queryByLabelText(label), label).toBeNull();
+    expect(screen.queryByText('Advanced')).toBeNull();
+    expect(screen.getByRole('checkbox', { name: 'logical' })).toBeTruthy();
+    type('Description', 'Someone who borrows');
+    const ops = batch();
+    expect(ops).toEqual([{ op: 'updateObject', id: 'obj_customer', set: { description: 'Someone who borrows' } }]);
+    expect(apply(doc, ops).objects.find((o) => o.id === 'obj_customer')).toEqual({ ...customer, description: 'Someone who borrows' });
+  });
+
+  it.each([
+    ['object', 'obj_customer', '/objects/0/rules/0/expr', 'Rules (JSON)'],
+    ['attribute', 'att_email', '/objects/0/attributes/1/derivation', 'Derivation (JSON)'],
+    ['relationship', 'rel_customer_address', '/relationships/0/physicalization/params', 'Pattern'],
+  ] as const)('shows Advanced, open, on the conceptual layer when an error is inside it (%s)', (kind, id, path, label) => {
+    const doc = structuredClone(exampleModel('customer'));
+    doc.objects.sort((a, b) => Number(b.id === 'obj_customer') - Number(a.id === 'obj_customer'));
+    const attrs = doc.objects[0]!.attributes;
+    attrs.splice(1, 0, ...attrs.splice(attrs.findIndex((a) => a.id === 'att_email'), 1));
+    doc.relationships.sort((a, b) => Number(b.id === 'rel_customer_address') - Number(a.id === 'rel_customer_address'));
+    const ui = (diagnostics: Diagnostic[]) => <PropertiesPanel doc={doc} selection={{ kind, id }} select={() => {}} emit={() => {}} diagnostics={diagnostics} layer="conceptual" />;
+    const { rerender } = render(ui([]));
+    expect(screen.queryByLabelText(label)).toBeNull();
+    rerender(ui([{ code: 'REF_NOT_FOUND', severity: 'error', path, objectId: id, message: 'x' } as Diagnostic]));
+    expect(field(label).closest('details')!.open).toBe(true);
+  });
+
+  it('offers Keep history in words and writes the same values', () => {
+    const { batch } = setup();
+    selectObject('Customer');
+    expect([...(field('Keep history') as HTMLSelectElement).options].map((o) => o.text)).toEqual(['Overwrite (not set)', 'Keep every version (SCD2)', 'Snapshot', 'Event log']);
+    fireEvent.change(field('Keep history'), { target: { value: 'event' } });
+    expect(batch()).toEqual([{ op: 'updateObject', id: 'obj_customer', set: { temporalPattern: 'event' } }]);
+  });
+
   it('adds, reorders and deletes attributes', () => {
     const { batch } = setup();
     selectObject('Customer');
@@ -108,7 +149,7 @@ describe('canvas actions emit one op batch each', () => {
     expect(batch()).toEqual([{ op: 'updateAttribute', id: 'att_birth_date', set: { keyRole: 'alternate' } }]);
     fireEvent.change(field('Nullable'), { target: { value: 'false' } });
     expect(batch()).toEqual([{ op: 'updateAttribute', id: 'att_birth_date', set: { nullable: false } }]);
-    fireEvent.change(field('Valid value list'), { target: { value: 'vvl_country' } });
+    fireEvent.change(field('Code list'), { target: { value: 'vvl_country' } });
     expect(batch()).toEqual([{ op: 'assignVvl', attributeId: 'att_birth_date', vvlRef: 'vvl_country' }]);
     type('Applicable when (JSON)', '{"op":"isNull","arg":{"attr":"att_birth_date"}}');
     expect(batch()).toEqual([{ op: 'updateAttribute', id: 'att_birth_date', set: { applicableWhen: { op: 'isNull', arg: { attr: 'att_birth_date' } } } }]);
@@ -160,7 +201,7 @@ describe('canvas actions emit one op batch each', () => {
     doc.vvls = [{ id: 'vvl_segment', name: 'Segment', values: [] }];
     setup(doc);
     fireEvent.doubleClick(screen.getByText('Country', { selector: '.stc-row-name' }).closest('button')!);
-    const values = [...(field('Valid value list') as HTMLSelectElement).options].map((o) => o.value);
+    const values = [...(field('Code list') as HTMLSelectElement).options].map((o) => o.value);
     expect(values).toEqual(['', 'vvl_segment', ...doc.imports.flatMap((i) => i.vvls.map((v) => `${i.model}:${v}`))]);
   });
 

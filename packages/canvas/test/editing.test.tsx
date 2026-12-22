@@ -283,8 +283,8 @@ describe('search', () => {
     fireEvent.keyDown(document.body, { key: 'f', ctrlKey: true }); // after a click on empty canvas, focus is on the body
     expect(document.activeElement).toBe(search);
     search.blur();
-    fireEvent.click(screen.getByText('Valid value lists'));
-    fireEvent.keyDown(screen.getByLabelText('New VVL name'), { key: '/' });
+    fireEvent.click(screen.getByText('Code lists'));
+    fireEvent.keyDown(screen.getByLabelText('New code list name'), { key: '/' });
     expect(document.activeElement).not.toBe(search);
   });
 });
@@ -296,7 +296,7 @@ describe('VVL manager', () => {
     doc.vvls = [{ id: 'vvl_segment', name: 'Segment', values: [{ code: 'RETAIL', label: 'Retail' }, { code: 'OLD', status: 'deprecated' }] }];
     doc.objects[1]!.attributes[1]!.vvlRef = 'vvl_segment';
     const s = setup(doc);
-    fireEvent.click(screen.getByText('Valid value lists'));
+    fireEvent.click(screen.getByText('Code lists'));
     return s;
   }
 
@@ -304,16 +304,16 @@ describe('VVL manager', () => {
     const { posted } = open();
     expect(screen.getByLabelText('Uses of Segment').textContent).toBe('Customer › Full name');
     expect(screen.queryByLabelText('Deprecate OLD')).toBeNull();
-    expect(screen.getByLabelText('Imported VVLs').textContent).toContain('reference:vvl_country');
+    expect(screen.getByLabelText('Imported code lists').textContent).toContain('reference:vvl_country');
     fireEvent.click(screen.getByText('Customer › Full name'));
     expect(posted).toEqual([{ type: 'goToSource', location: { file: 'model', modelId: 'customer', id: 'att_full_name', path: '/objects/1/attributes/1/vvlRef' } }]);
   });
 
   it('creates, renames, adds, relabels and deprecates: one batch each', () => {
     const { ops } = open();
-    fireEvent.change(screen.getByLabelText('New VVL name'), { target: { value: 'Channel' } });
-    fireEvent.click(screen.getByText('Add VVL'));
-    const name = screen.getByLabelText('Name of VVL vvl_segment');
+    fireEvent.change(screen.getByLabelText('New code list name'), { target: { value: 'Channel' } });
+    fireEvent.click(screen.getByText('Add code list'));
+    const name = screen.getByLabelText('Name of code list Segment');
     fireEvent.change(name, { target: { value: 'Customer segment' } });
     fireEvent.blur(name);
     fireEvent.change(screen.getByLabelText('New code for Segment'), { target: { value: 'SME' } });
@@ -336,7 +336,7 @@ describe('VVL manager', () => {
   it('an untouched field emits nothing on blur', () => {
     const { ops } = open();
     fireEvent.blur(screen.getByLabelText('Label of RETAIL'));
-    fireEvent.blur(screen.getByLabelText('Name of VVL vvl_segment'));
+    fireEvent.blur(screen.getByLabelText('Name of code list Segment'));
     expect(ops()).toEqual([]);
   });
 
@@ -388,10 +388,10 @@ describe('VVL manager', () => {
     doc = structuredClone(doc);
     delete doc.objects[1]!.attributes[1]!.vvlRef;
     const unused = setup(doc);
-    fireEvent.click(screen.getByText('Valid value lists'));
+    fireEvent.click(screen.getByText('Code lists'));
     fireEvent.click(screen.getByLabelText('Delete list Segment'));
     expect(unused.ops().map((m) => m.ops)).toEqual([[{ op: 'removeVvl', id: 'vvl_segment' }]]);
-    expect(document.activeElement).toBe(screen.getByRole('complementary', { name: 'Valid value lists' }));
+    expect(document.activeElement).toBe(screen.getByRole('complementary', { name: 'Code lists' }));
     expectApplies(doc, unused.ops().map((m) => m.ops));
   });
 
@@ -400,7 +400,7 @@ describe('VVL manager', () => {
     const at = { vvlId: 'vvl_segment', modelId: 'product', modelName: 'Product' };
     const use = { ...at, objectName: 'Account', attributeName: 'Segment', path: '/objects/0/attributes/3/vvlRef' };
     const { ops, posted } = setup(doc, 'logical', { vvlUsesElsewhere: [use] });
-    fireEvent.click(screen.getByText('Valid value lists'));
+    fireEvent.click(screen.getByText('Code lists'));
     expect(screen.getByLabelText('Uses of Segment').textContent).toBe('Account › Segment in Product');
     fireEvent.click(screen.getByLabelText('Delete list Segment'));
     expect(screen.getByText('Not deleted: Segment is used by Account › Segment in Product. In the properties of each attribute, choose another list or (none) first.')).toBeTruthy();
@@ -409,7 +409,7 @@ describe('VVL manager', () => {
     expect(ops()).toEqual([]);
     cleanup();
     const imported = setup(doc, 'logical', { vvlUsesElsewhere: [{ ...at, path: '/imports/0/vvls/0' }] });
-    fireEvent.click(screen.getByText('Valid value lists'));
+    fireEvent.click(screen.getByText('Code lists'));
     fireEvent.click(screen.getByLabelText('Delete list Segment'));
     expect(screen.getByText(/^Not deleted: Segment is used by the imports of Product\..* take the list out there\.$/)).toBeTruthy();
     expect(imported.ops()).toEqual([]);
@@ -463,7 +463,7 @@ describe('VVL pill and imported VVLs (#143)', () => {
     fireEvent.keyDown(pill(container), { key: 'Delete' });
     expect(screen.queryByRole('dialog', { name: 'Properties' })).toBeNull();
     fireEvent.click(pill(container));
-    const section = screen.getByRole('region', { name: 'VVL Country from Reference (read-only)' });
+    const section = screen.getByRole('region', { name: 'Code list Country from Reference (read-only)' });
     expect(section.className).toContain('stc-vvl-focus');
     expect(document.activeElement).toBe(section);
     expect(posted).toEqual([]);
@@ -471,8 +471,8 @@ describe('VVL pill and imported VVLs (#143)', () => {
 
   it('imported values render read-only, with a link to the defining model', () => {
     const { posted } = setup(exampleModel('customer'), 'logical', { importedVvls: [country] });
-    fireEvent.click(screen.getByText('Valid value lists'));
-    const section = screen.getByRole('region', { name: 'VVL Country from Reference (read-only)' });
+    fireEvent.click(screen.getByText('Code lists'));
+    const section = screen.getByRole('region', { name: 'Code list Country from Reference (read-only)' });
     expect([...section.querySelectorAll('tbody tr')].map((r) => r.textContent)).toEqual(['DEGermanyactive', 'GBUnited Kingdomactive', 'IEIrelandactive', 'NLNetherlandsactive']);
     expect(section.textContent).toContain('Countries the fictional lender serves.');
     expect(section.querySelectorAll('input, form').length).toBe(0);
@@ -483,8 +483,8 @@ describe('VVL pill and imported VVLs (#143)', () => {
 
   it('an import the host could not resolve shows as not found', () => {
     setup(exampleModel('customer'));
-    fireEvent.click(screen.getByText('Valid value lists'));
-    expect(screen.getByRole('region', { name: 'VVL reference:vvl_country (not found)' }).textContent).toContain('Not found');
+    fireEvent.click(screen.getByText('Code lists'));
+    expect(screen.getByRole('region', { name: 'Code list reference:vvl_country (not found)' }).textContent).toContain('Not found');
   });
 });
 

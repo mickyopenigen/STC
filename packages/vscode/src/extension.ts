@@ -391,7 +391,7 @@ async function chooseDdlSettings(doc: vscode.TextDocument): Promise<boolean> {
       { label: '$(play) Compile to a folder…' },
       { key: 'catalog', label: `Catalog: ${now.catalog}`, description: 'Change' },
       { key: 'schema', label: `Schema: ${now.schema}`, description: 'Change' },
-      { key: 'checks', label: `CHECK constraints: ${now.checks ? 'on' : 'off'}`, description: `Turn ${now.checks ? 'off' : 'on'}`, detail: 'Databricks rejects rows outside a value list, minimum or maximum' },
+      { key: 'checks', label: `CHECK constraints: ${now.checks ? 'on' : 'off'}`, description: `Turn ${now.checks ? 'off' : 'on'}`, detail: 'Databricks rejects rows outside a code list, minimum or maximum' },
     ];
     const pick = await vscode.window.showQuickPick(items, { title: 'Compile Databricks DDL', placeHolder: 'Compile, or change a setting. Settings are saved in the model.' });
     if (!pick) return false;

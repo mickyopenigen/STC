@@ -62,8 +62,22 @@ describe('Canvas', () => {
     const onLayerChange = vi.fn();
     render(<Canvas state={stateFor(exampleModel('customer'))} layer="logical" onLayerChange={onLayerChange} host={fakeHost().host} />);
     expect((screen.getByRole('radio', { name: 'Logical' }) as HTMLInputElement).checked).toBe(true);
+    for (const radio of screen.getAllByRole('radio')) {
+      expect(radio.closest('label')!.title).toBeTruthy();
+      expect(radio.getAttribute('aria-description')).toBe(radio.closest('label')!.title);
+    }
     fireEvent.click(screen.getByRole('radio', { name: 'Physical' }));
     expect(onLayerChange).toHaveBeenCalledWith('physical');
+  });
+
+  it('a physical table names its pattern only when it is not the default 1:1 (#206)', () => {
+    const doc = exampleModel('customer');
+    render(<Canvas state={stateFor(doc)} layer="physical" onLayerChange={() => {}} host={fakeHost().host} />);
+    const chip = (t: string) => document.querySelector(`[aria-label="Table ${t} (read-only)"] .stc-node-header .stc-chip`)?.textContent;
+    for (const t of doc.physical) expect(document.querySelector(`[aria-label="Table ${t.name} (read-only)"]`)).toBeTruthy();
+    for (const t of doc.physical) expect(chip(t.name)).toBe(t.generatedBy.pattern === '1:1' ? undefined : t.generatedBy.pattern);
+    expect(new Set(doc.physical.map((t) => t.generatedBy.pattern))).toContain('1:1');
+    expect(new Set(doc.physical.map((t) => t.generatedBy.pattern)).size).toBeGreaterThan(1);
   });
 
   it('shows the problems instead of a diagram when the document is invalid', () => {

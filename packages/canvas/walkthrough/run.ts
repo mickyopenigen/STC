@@ -57,6 +57,10 @@ async function act(fn) {
   return rejected.map((d) => `${d.code}: ${d.message}`).join('; ');
 }
 
+/** Opens the Advanced section; Conceptual has none (#206). */
+async function openAdvanced() {
+  if (await pop().locator('.stc-advanced:not([open])').count()) await pop().locator('.stc-advanced > summary').click();
+}
 async function openProps(name) {
   if (await isOpen()) await pop().getByRole('button', { name: 'Close properties' }).click();
   try {
@@ -73,7 +77,7 @@ async function openProps(name) {
   // The add-attribute box must be in view as the panel opens, before anything is scrolled or unfolded (#216).
   const [add, panel] = [await field('New attribute name').boundingBox(), await pop().boundingBox()];
   if (!add || add.y + add.height > panel.y + panel.height) note(`The add-attribute box of ${name} was not in view when its panel opened.`);
-  if (!(await pop().locator('.stc-advanced[open]').count())) await pop().locator('.stc-advanced > summary').click();
+  await openAdvanced();
 }
 const closeProps = async () => (await isOpen()) && pop().getByRole('button', { name: 'Close properties' }).click();
 
@@ -273,6 +277,7 @@ const steps = {
     );
   },
   'obj-grain': async () => {
+    await openProps('Customer');
     const rej = await setText('Grain', 'One row per customer version.');
     const v = (await obj('Customer')).grain;
     return (v === 'One row per customer version.' ? PASS : FAIL)(`grain = ${JSON.stringify(v)} ${rej}`);
@@ -286,10 +291,10 @@ const steps = {
     return (err.includes('Enter a number.') && v === 50000 ? PASS : FAIL)(`"lots" shows "${err}"; volumeEstimate = ${v} ${rej}`);
   },
   'obj-temporal': async () => {
-    const options = await field('Temporal pattern').locator('option').allInnerTexts();
-    const rej = await choose('Temporal pattern', 'scd2');
+    const options = await field('Keep history').locator('option').allInnerTexts();
+    const rej = await choose('Keep history', 'scd2');
     const v = (await obj('Customer')).temporalPattern;
-    const ok = options.join() === '(not set),snapshot,scd2,event' && v === 'scd2';
+    const ok = options.join() === 'Overwrite (not set),Keep every version (SCD2),Snapshot,Event log' && v === 'scd2';
     return (ok ? PASS : FAIL)(`Options: ${options.join(', ')}; temporalPattern = ${v} ${rej}`);
   },
   'obj-bk': async () => {
@@ -297,7 +302,7 @@ const steps = {
     const gone = (await pop().getByLabel('Business key (attribute ids)').count()) === 0;
     return (gone && key.startsWith('Key: (none') ? PASS : FAIL)(`Read-only "${key}"; business-key field removed: ${gone}.`);
   },
-  'obj-realizes': async () => PASS(`Field present: ${await field('Realizes (object refs)').isVisible()} (plain text input). Left empty.`),
+  'obj-realizes': async () => PASS(`Field present: ${await field('Implements (object IDs)').isVisible()} (plain text input). Left empty.`),
   'obj-rules': async () => {
     const tag = await field('Rules (JSON)').evaluate((e) => e.tagName);
     await field('Rules (JSON)').fill('{oops');
@@ -489,7 +494,7 @@ const steps = {
     const help = await pop().locator(`[id="${await field('Key').getAttribute('aria-describedby')}"]`).innerText();
     return (icon === 1 && o.join() === '(none),Primary (business key),Alternate' && help ? PASS : FAIL)(`Options: ${o.join(', ')}; help "${help}"; key icon on Loan Number: ${icon === 1}${rej ? `; rejected ${rej}` : ''}.`);
   },
-  'a-vvl': async () => PASS(`Options: ${(await field('Valid value list').locator('option').allInnerTexts()).join(', ')} (no lists yet).`),
+  'a-vvl': async () => PASS(`Options: ${(await field('Code list').locator('option').allInnerTexts()).join(', ')} (no lists yet).`),
   'a-bizname': async () => {
     await row('Loan', 'Principal').click();
     await settle();
@@ -525,7 +530,7 @@ const steps = {
     return (v === true ? PASS : FAIL)(`unique = ${v} ${rej}`);
   },
   'a-default': async () => PASS(`Default field present (${await field('Default').evaluate((e) => e.tagName.toLowerCase())}), left empty.`),
-  'a-dist': async () => PASS(`Distribution hints is a <${await field('Distribution hints (JSON)').evaluate((e) => e.tagName.toLowerCase())}>, left empty.`),
+  'a-dist': async () => (await openAdvanced(), PASS)(`Distribution hints is a <${await field('Distribution hints (JSON)').evaluate((e) => e.tagName.toLowerCase())}>, left empty.`),
   'a-applicable': async () => PASS(`Applicable when is a <${await field('Applicable when (JSON)').evaluate((e) => e.tagName.toLowerCase())}>, left empty.`),
   'a-derivation': async () => PASS(`Derivation is a <${await field('Derivation (JSON)').evaluate((e) => e.tagName.toLowerCase())}>, left empty.`),
   'a-class': async () => {
@@ -554,17 +559,17 @@ const steps = {
   // 07
   'vvl-toggle': async () => {
     await closeProps();
-    await page.getByRole('button', { name: 'Valid value lists' }).click();
-    const panel = page.getByRole('complementary', { name: 'Valid value lists' });
+    await page.getByRole('button', { name: 'Code lists' }).click();
+    const panel = page.getByRole('complementary', { name: 'Code lists' });
     const t = await panel.innerText();
-    return (t.includes('This model defines no valid value lists.') ? PASS : FAIL)(`Side panel: "${t.replace(/\s+/g, ' ')}".`);
+    return (t.includes('This model defines no code lists.') ? PASS : FAIL)(`Side panel: "${t.replace(/\s+/g, ' ')}".`);
   },
   'vvl-add': async () => {
     const rej = await act(async () => {
-      await page.getByLabel('New VVL name').fill('Loan Status');
-      await page.getByRole('button', { name: 'Add VVL' }).click();
+      await page.getByLabel('New code list name').fill('Loan Status');
+      await page.getByRole('button', { name: 'Add code list' }).click();
     });
-    const sec = page.getByRole('region', { name: 'VVL Loan Status' });
+    const sec = page.getByRole('region', { name: 'Code list Loan Status' });
     const ok = (await sec.count()) === 1 && (await sec.locator('code').first().innerText()) === 'vvl_loan_status';
     return (ok ? PASS : FAIL)(`${ok ? 'Section with name input, id vvl_loan_status and an empty Code/Label/Status/Actions table.' : `section count ${await sec.count()}`}${rej ? ` Rejected ${rej}` : ''}`);
   },
@@ -595,7 +600,7 @@ const steps = {
     return (ok ? PASS : FAIL)(`Labels now ${v.join(', ')}; Esc mid-edit restored "${shown}" and posted ${posted} batch(es).${rej ? ` Rejected ${rej}` : ''}`);
   },
   'vvl-rename': async () => {
-    const input = page.getByLabel('Name of VVL vvl_loan_status');
+    const input = page.getByLabel('Name of code list Loan Status');
     const looks = await input.evaluate((e) => getComputedStyle(e).borderTopStyle);
     const rej = await act(async () => {
       await input.fill('Loan Status Code');
@@ -603,8 +608,8 @@ const steps = {
     });
     const renamed = (await doc()).vvls[0].name;
     await act(async () => {
-      await page.getByLabel('Name of VVL vvl_loan_status').fill('Loan Status');
-      await page.getByLabel('Name of VVL vvl_loan_status').press('Enter');
+      await page.getByLabel('Name of code list Loan Status').fill('Loan Status');
+      await page.getByLabel('Name of code list Loan Status').press('Enter');
     });
     return (renamed === 'Loan Status Code' ? PASS : FAIL)(`Renamed to "${renamed}" (then back to "Loan Status"); id unchanged; input border style "${looks}".${rej ? ` Rejected ${rej}` : ''}`);
   },
@@ -613,7 +618,7 @@ const steps = {
     const rej = await addAttr('Status', 'string');
     await row('Loan', 'Status').click();
     await settle();
-    const rej2 = await choose('Valid value list', 'vvl_loan_status');
+    const rej2 = await choose('Code list', 'vvl_loan_status');
     const badge = await row('Loan', 'Status').locator('xpath=..').locator('.stc-vvl-pill').innerText().catch(() => '(none)');
     return (badge === 'Loan Status' ? PASS : FAIL)(`Badge on Status row: "${badge}"${rej + rej2 ? `; rejected ${rej}${rej2}` : ''}.${await popCovers('Loan')}`);
   },
@@ -633,8 +638,8 @@ const steps = {
   'vvl-imported': async () => UNREACHABLE(`Needs a model importing VVLs (registry; see step 17); the section is ${(await page.getByText('Imported from other models (read-only)').count()) ? 'shown' : 'absent'} here as expected.`),
   'vvl-close': async () => {
     await closeProps();
-    await page.getByRole('button', { name: 'Valid value lists' }).click();
-    const gone = (await page.getByRole('complementary', { name: 'Valid value lists' }).count()) === 0;
+    await page.getByRole('button', { name: 'Code lists' }).click();
+    const gone = (await page.getByRole('complementary', { name: 'Code lists' }).count()) === 0;
     return (gone ? PASS : FAIL)(`Panel closed: ${gone}.`);
   },
   // 08
@@ -774,6 +779,7 @@ const steps = {
     return (after.includes('optional') ? PASS : FAIL)(`fromOptional=${r.fromOptional}; edge ends ${before} -> ${after} (D58: fromOptional drawn on the "to" end). ${rej}`);
   },
   'r-phys': async () => {
+    await openAdvanced();
     const o = await pop().getByRole('region', { name: 'Physicalization' }).getByLabel('Pattern', { exact: true }).locator('option').allInnerTexts();
     const region = pop().getByRole('region', { name: 'Physicalization' });
     const labels = await region.locator('.stc-field > span > label, legend').allInnerTexts();
@@ -1263,7 +1269,7 @@ const steps = {
     await node('Address').locator('.stc-vvl-pill').focus();
     await page.keyboard.press('Enter');
     await settle();
-    const sec = page.getByRole('region', { name: 'VVL Country from Reference (read-only)' });
+    const sec = page.getByRole('region', { name: 'Code list Country from Reference (read-only)' });
     const [cls, focused, rows, edits] = [await sec.getAttribute('class'), await sec.evaluate((e) => e === document.activeElement), await sec.locator('tbody tr').count(), await sec.locator('input, form').count()];
     const t = (await sec.innerText()).replace(/\s+/g, ' ');
     const ok = cls?.includes('stc-vvl-focus') && focused && rows === 4 && edits === 0 && t.includes('Defined in Reference');

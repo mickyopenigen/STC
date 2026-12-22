@@ -83,34 +83,9 @@
         "e": "The box grows with the text up to a limit, then scrolls; Enter saves, Shift+Enter starts a new line."
       },
       {
-        "id": "obj-grain",
-        "t": "Grain: “One row per customer version.”"
-      },
-      {
-        "id": "obj-volume",
-        "t": "Volume estimate: 50000. Try typing “lots”.",
-        "e": "“Enter a number.”"
-      },
-      {
-        "id": "obj-temporal",
-        "t": "Temporal pattern: choose scd2.",
-        "e": "Options: (not set), snapshot, scd2, event."
-      },
-      {
         "id": "obj-bk",
         "t": "Find “Key:” under the fields. It is read-only: you will set the key in step 05.",
         "e": "“Key: (none: set Key to Primary on an attribute)”. There is no business-key field; the Primary attributes are the business key."
-      },
-      {
-        "id": "obj-realizes",
-        "t": "Realizes (object refs): look at it, leave empty.",
-        "s": "Raw object IDs as comma-separated text."
-      },
-      {
-        "id": "obj-rules",
-        "t": "Rules (JSON): look at it, leave empty.",
-        "e": "The empty box shows a worked example (e.g. […]) of the JSON it takes.",
-        "s": "Free JSON textarea; invalid JSON shows “Enter valid JSON.”"
       },
       {
         "id": "obj-delete-btn",
@@ -130,13 +105,38 @@
       },
       {
         "id": "layers-box",
-        "t": "Switch back to Conceptual, open each object's panel and tick logical under Advanced → Layers.",
+        "t": "Switch back to Conceptual, open each object's panel and tick logical under Layers.",
         "e": "You can't untick both boxes."
       },
       {
         "id": "logical-shown",
         "t": "Switch to Logical again.",
         "e": "Three boxes, now with room for attribute rows."
+      },
+      {
+        "id": "obj-grain",
+        "t": "Open Customer's panel and its Advanced section, which Conceptual does not show. Grain: “One row per customer version.”"
+      },
+      {
+        "id": "obj-volume",
+        "t": "Volume estimate: 50000. Try typing “lots”.",
+        "e": "“Enter a number.”"
+      },
+      {
+        "id": "obj-temporal",
+        "t": "Keep history: choose Keep every version (SCD2).",
+        "e": "Options: Overwrite (not set), Keep every version (SCD2), Snapshot, Event log."
+      },
+      {
+        "id": "obj-realizes",
+        "t": "Implements (object IDs): look at it, leave empty.",
+        "s": "Raw object IDs as comma-separated text."
+      },
+      {
+        "id": "obj-rules",
+        "t": "Rules (JSON): look at it, leave empty.",
+        "e": "The empty box shows a worked example (e.g. […]) of the JSON it takes.",
+        "s": "Free JSON textarea; invalid JSON shows “Enter valid JSON.”"
       }
     ]
   },
@@ -219,7 +219,7 @@
       },
       {
         "id": "a-vvl",
-        "t": "Valid value list: look at it now; you will set it in step 07."
+        "t": "Code list: look at it now; you will set it in step 07."
       },
       {
         "id": "a-bizname",
@@ -289,16 +289,16 @@
   },
   {
     "step": "07",
-    "title": "Valid value lists",
+    "title": "Code lists",
     "items": [
       {
         "id": "vvl-toggle",
-        "t": "Press Valid value lists in the toolbar.",
-        "e": "A side panel: “This model defines no valid value lists.”"
+        "t": "Press Code lists in the toolbar.",
+        "e": "A side panel: “This model defines no code lists.”"
       },
       {
         "id": "vvl-add",
-        "t": "Type Loan Status in New VVL name, press Add VVL.",
+        "t": "Type Loan Status in New code list name, press Add code list.",
         "e": "A section with its name, its ID (vvl_loan_status) and an empty table."
       },
       {
@@ -316,12 +316,12 @@
       },
       {
         "id": "vvl-assign",
-        "t": "Add attribute Status (string) to Loan, open it, set Valid value list to Loan Status.",
+        "t": "Add attribute Status (string) to Loan, open it, set Code list to Loan Status.",
         "e": "A badge with the list name appears on the row."
       },
       {
         "id": "vvl-usedby",
-        "t": "In the VVL panel, under Used by, click “Loan › Status”.",
+        "t": "In the Code lists panel, under Used by, click “Loan › Status”.",
         "e": "Jumps to that attribute in the JSON text."
       },
       {
@@ -337,7 +337,7 @@
       },
       {
         "id": "vvl-close",
-        "t": "Press Valid value lists again to close the panel."
+        "t": "Press Code lists again to close the panel."
       }
     ]
   },
@@ -728,7 +728,7 @@
       {
         "id": "vvl-imp-pill",
         "t": "Tab to the pill and press Enter (or click it).",
-        "e": "The Valid value lists panel opens at Country under Imported from other models, highlighted: its description, a read-only Code / Label / Status table, and “Defined in Reference”."
+        "e": "The Code lists panel opens at Country under Imported from other models, highlighted: its description, a read-only Code / Label / Status table, and “Defined in Reference”."
       },
       {
         "id": "vvl-imp-source",
