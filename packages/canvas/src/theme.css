@@ -83,6 +83,10 @@ body { background: var(--stc-bg); color: var(--stc-fg); font-family: var(--stc-f
 .stc-key-tag-fk { color: var(--stc-fk); cursor: pointer; }
 .stc-key-tag:focus-visible { outline: 2px solid var(--stc-accent); outline-offset: 1px; }
 .stc-connect-hint { padding: 4px 8px; background: var(--stc-node-bg); border: 1px solid var(--stc-border); border-radius: 4px; }
+/* Where a new link was dropped. */
+.stc-drawn-link { position: absolute; z-index: 5; width: 300px; padding: 4px 12px 8px; box-sizing: border-box; background: var(--stc-node-bg); color: var(--stc-fg); border: 1px solid var(--stc-border); border-radius: 4px; }
+.stc-drawn-link:focus-visible { outline: 2px solid var(--stc-accent); }
+.stc-drawn-link p { margin: 4px 0; }
 .stc-keys code { white-space: normal; }
 .stc-row-name { flex: 1; white-space: nowrap; }
 .stc-row-type { color: var(--stc-muted); font-family: var(--stc-mono); font-size: 12px; }
@@ -154,7 +158,7 @@ body { background: var(--stc-bg); color: var(--stc-fg); font-family: var(--stc-f
 /* Problems drawer and banners float over the top-left of the canvas instead of pushing it down (#119). */
 .stc-overlays { position: absolute; top: 0; left: 0; z-index: 5; width: min(560px, calc(100% - 20px)); max-height: 60%; display: flex; flex-direction: column; pointer-events: none; }
 .stc-overlays > * { pointer-events: auto; box-shadow: 0 2px 8px var(--stc-shadow); }
-.stc-body > .stc-flow { flex: 1; }
+.stc-body > .stc-flow { flex: 1; position: relative; }
 /* One row that never wraps: controls keep their size, search and the model name give way first (#119). */
 .stc-toolbar { flex-wrap: nowrap; overflow-x: auto; white-space: nowrap; }
 .stc-toolbar > * { flex-shrink: 0; }

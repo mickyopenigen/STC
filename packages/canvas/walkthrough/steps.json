@@ -347,14 +347,14 @@
     "items": [
       {
         "id": "rel-drag-box",
-        "t": "Hover Repayment: drag from its right-edge dot onto the middle of the Loan box.",
-        "e": "A 1:N relationship “Repayment Loan” with crow's-foot ends. Repayment is the many side and will get the FK.",
+        "t": "Hover Loan: drag from its right-edge dot onto the middle of the Repayment box.",
+        "e": "A 1:N relationship “Repayment Loan” with crow's-foot ends. Loan, where the drag starts, is the one side; Repayment will get the FK. A small box at the drop says “Each Loan has zero or more Repayment; each Repayment belongs to exactly one Loan.” and offers Swap direction.",
         "s": "The relationship name is generated from the two object names."
       },
       {
         "id": "rel-esc",
-        "t": "Start another drag and press Esc before dropping.",
-        "e": "The line disappears and nothing is created."
+        "t": "Press Esc to close the box, then start another drag and press Esc before dropping.",
+        "e": "The box closes and its link stays; the line disappears and nothing is created."
       },
       {
         "id": "rel-drag-row",
@@ -472,7 +472,7 @@
       },
       {
         "id": "p-connect",
-        "t": "Drag from loan's right dot (on its header) onto the middle of the customer table.",
+        "t": "Drag from customer's right dot (on its header) onto the middle of the loan table.",
         "e": "Creates a logical relationship, the same as on Logical."
       },
       {
@@ -754,7 +754,7 @@
       {
         "id": "fk-hint",
         "t": "Start dragging from Loan's right handle and hold the mouse button.",
-        "e": "A hint at the bottom says to drop on the parent (the one side), and that starting from an attribute row uses it as the FK column. Escape cancels."
+        "e": "A hint at the bottom says to drop on the many side, which holds the foreign key, and that starting from an attribute row picks the FK column. Escape cancels."
       },
       {
         "id": "fk-tags",

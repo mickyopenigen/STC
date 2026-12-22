@@ -94,20 +94,18 @@ export interface ConnectEnd {
 }
 
 /**
- * A drag from `child` onto `parent`: a 1:N relationship with the parent on the one side (`from`, SPEC §6), so
- * the child holds the FK. Named after both ends in drag order; no pattern (D62). Dragged from an attribute,
- * that attribute is declared as the FK (fkOf, D43) of the key it was dropped on, in the same batch.
+ * A 1:N relationship with the parent on the one side (`from`, SPEC §6), so the child holds the FK. Each parent has
+ * zero or more; each child belongs to exactly one (#220). Named after child, then parent; no pattern (D62). With a
+ * child attribute, that attribute is declared as the FK (fkOf, D43) of the parent's key, in the same batch.
  */
 export function connect(doc: ModelDoc, child: ConnectEnd, parent: ConnectEnd): ModelOpBatch {
   const owner = (e: ConnectEnd): string => (e.attr && doc.objects.find((o) => o.attributes.some((a) => a.id === e.attr))?.id) || e.object;
   const [to, from] = [owner(child), owner(parent)];
   const name = [to, from].map((id) => doc.objects.find((o) => o.id === id)?.name ?? id).join(' ');
-  if (!child.attr) return [{ op: 'addRelationship', name, from, to, cardinality: '1:N' }];
   const id = uniqueId('rel', name, new Set(doc.relationships.map((r) => r.id)));
-  return [
-    { op: 'addRelationship', id, name, from, to, cardinality: '1:N' },
-    { op: 'updateAttribute', id: child.attr, set: { fkOf: { relationship: id, ...(parent.attr ? { attr: parent.attr } : {}) } } },
-  ];
+  const add: ModelOp = { op: 'addRelationship', id, name, from, to, cardinality: '1:N', fromOptional: true, toOptional: false };
+  if (!child.attr) return [add];
+  return [add, { op: 'updateAttribute', id: child.attr, set: { fkOf: { relationship: id, ...(parent.attr ? { attr: parent.attr } : {}) } } }];
 }
 
 /** Removes the relationship after unsetting every fkOf that declares an attribute as its FK (which would block it). */
@@ -126,6 +124,9 @@ export function swapDirection(r: Relationship): ModelOpBatch {
   const [first, ...rest] = unset;
   return [{ op: 'updateRelationship', id: r.id, set, ...(first ? { unset: [first, ...rest] } : {}) }];
 }
+
+/** For a link just drawn the wrong way round (#210): the objects trade places and the sentence keeps its counts. */
+export const redrawReversed = (r: Relationship): ModelOpBatch => [{ op: 'updateRelationship', id: r.id, set: { from: r.to, to: r.from } }];
 
 /** A new diagram seeded with `nodes`; core assigns the `dgm_` id from the name. */
 export const addDiagram = (name: string, nodes: DiagramNode[], tags: string[] = []): ModelOpBatch => [{ op: 'addDiagram', name, nodes, ...(tags.length ? { tags } : {}) }];
