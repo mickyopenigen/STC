@@ -1,0 +1,366 @@
+{
+  "$schema": "https://schemas.stc.invalid/model.schema.v1.json",
+  "formatVersion": "1.3",
+  "model": {
+    "description": "Fictional loans keyed down a chain of identifying relationships.",
+    "id": "instalments",
+    "name": "Instalments"
+  },
+  "settings": {
+    "targets": [
+      "databricks"
+    ]
+  },
+  "imports": [],
+  "vvls": [],
+  "objects": [
+    {
+      "attributes": [
+        {
+          "fkOf": {
+            "attr": "att_instalment_loan",
+            "relationship": "rel_instalment_charge"
+          },
+          "id": "att_charge_loan",
+          "keyRole": "primary",
+          "logicalType": "string",
+          "name": "Charged loan"
+        },
+        {
+          "fkOf": {
+            "attr": "att_instalment_no",
+            "relationship": "rel_instalment_charge"
+          },
+          "id": "att_charge_instalment",
+          "keyRole": "primary",
+          "logicalType": "integer",
+          "min": 1,
+          "name": "Charged instalment"
+        },
+        {
+          "id": "att_charge_no",
+          "keyRole": "primary",
+          "logicalType": "integer",
+          "name": "Charge no"
+        }
+      ],
+      "id": "obj_charge",
+      "layers": [
+        "logical"
+      ],
+      "name": "Charge"
+    },
+    {
+      "attributes": [
+        {
+          "description": "The loan this instalment repays.",
+          "fkOf": {
+            "attr": "att_loan_no",
+            "relationship": "rel_loan_instalment"
+          },
+          "id": "att_instalment_loan",
+          "keyRole": "primary",
+          "logicalType": "string",
+          "name": "Loan no"
+        },
+        {
+          "id": "att_instalment_no",
+          "keyRole": "primary",
+          "logicalType": "integer",
+          "min": 1,
+          "name": "Instalment no"
+        },
+        {
+          "id": "att_due_on",
+          "logicalType": "date",
+          "name": "Due on"
+        }
+      ],
+      "id": "obj_instalment",
+      "layers": [
+        "logical"
+      ],
+      "name": "Instalment"
+    },
+    {
+      "attributes": [
+        {
+          "id": "att_loan_no",
+          "keyRole": "primary",
+          "logicalType": "string",
+          "name": "Loan no"
+        },
+        {
+          "id": "att_principal",
+          "logicalType": "decimal",
+          "name": "Principal",
+          "precision": 18,
+          "scale": 2
+        }
+      ],
+      "id": "obj_loan",
+      "layers": [
+        "logical"
+      ],
+      "name": "Loan"
+    },
+    {
+      "attributes": [
+        {
+          "id": "att_waiver_id",
+          "keyRole": "primary",
+          "logicalType": "string",
+          "name": "Waiver id"
+        },
+        {
+          "id": "att_reason",
+          "logicalType": "string",
+          "name": "Reason"
+        }
+      ],
+      "id": "obj_waiver",
+      "layers": [
+        "logical"
+      ],
+      "name": "Waiver"
+    }
+  ],
+  "relationships": [
+    {
+      "cardinality": "1:N",
+      "from": "obj_charge",
+      "id": "rel_charge_waiver",
+      "name": "charge waiver",
+      "to": "obj_waiver",
+      "toOptional": false
+    },
+    {
+      "cardinality": "1:N",
+      "from": "obj_instalment",
+      "id": "rel_instalment_charge",
+      "name": "instalment charge",
+      "to": "obj_charge",
+      "toOptional": false
+    },
+    {
+      "cardinality": "1:N",
+      "from": "obj_loan",
+      "id": "rel_loan_instalment",
+      "name": "loan instalment",
+      "to": "obj_instalment",
+      "toOptional": false
+    }
+  ],
+  "physical": [
+    {
+      "columns": [
+        {
+          "id": "col_charge__instalment_loan",
+          "name": "charged_loan",
+          "nullable": false,
+          "physicalType": "STRING",
+          "realizes": "att_charge_loan",
+          "role": "foreignKey"
+        },
+        {
+          "id": "col_charge__instalment_no",
+          "name": "charged_instalment",
+          "nullable": false,
+          "physicalType": "INT",
+          "realizes": "att_charge_instalment",
+          "role": "foreignKey"
+        },
+        {
+          "id": "col_charge__charge_no",
+          "name": "charge_no",
+          "nullable": false,
+          "physicalType": "INT",
+          "realizes": "att_charge_no"
+        }
+      ],
+      "foreignKeys": [
+        {
+          "columns": [
+            "col_charge__instalment_loan",
+            "col_charge__instalment_no"
+          ],
+          "realizes": "rel_instalment_charge",
+          "references": {
+            "columns": [
+              "col_instalment__loan_no",
+              "col_instalment__instalment_no"
+            ],
+            "table": "tbl_instalment"
+          }
+        }
+      ],
+      "generatedBy": {
+        "engineVersion": "0.0.0",
+        "pattern": "1:1"
+      },
+      "id": "tbl_charge",
+      "name": "charge",
+      "primaryKey": [
+        "col_charge__instalment_loan",
+        "col_charge__instalment_no",
+        "col_charge__charge_no"
+      ],
+      "realizes": [
+        "obj_charge"
+      ]
+    },
+    {
+      "columns": [
+        {
+          "id": "col_instalment__loan_no",
+          "name": "loan_no",
+          "nullable": false,
+          "physicalType": "STRING",
+          "realizes": "att_instalment_loan",
+          "role": "foreignKey"
+        },
+        {
+          "id": "col_instalment__instalment_no",
+          "name": "instalment_no",
+          "nullable": false,
+          "physicalType": "INT",
+          "realizes": "att_instalment_no"
+        },
+        {
+          "id": "col_instalment__due_on",
+          "name": "due_on",
+          "nullable": true,
+          "physicalType": "DATE",
+          "realizes": "att_due_on"
+        }
+      ],
+      "foreignKeys": [
+        {
+          "columns": [
+            "col_instalment__loan_no"
+          ],
+          "realizes": "rel_loan_instalment",
+          "references": {
+            "columns": [
+              "col_loan__loan_no"
+            ],
+            "table": "tbl_loan"
+          }
+        }
+      ],
+      "generatedBy": {
+        "engineVersion": "0.0.0",
+        "pattern": "1:1"
+      },
+      "id": "tbl_instalment",
+      "name": "instalment",
+      "primaryKey": [
+        "col_instalment__loan_no",
+        "col_instalment__instalment_no"
+      ],
+      "realizes": [
+        "obj_instalment"
+      ]
+    },
+    {
+      "columns": [
+        {
+          "id": "col_loan__loan_no",
+          "name": "loan_no",
+          "nullable": false,
+          "physicalType": "STRING",
+          "realizes": "att_loan_no"
+        },
+        {
+          "id": "col_loan__principal",
+          "name": "principal",
+          "nullable": true,
+          "physicalType": "DECIMAL(18,2)",
+          "realizes": "att_principal"
+        }
+      ],
+      "generatedBy": {
+        "engineVersion": "0.0.0",
+        "pattern": "1:1"
+      },
+      "id": "tbl_loan",
+      "name": "loan",
+      "primaryKey": [
+        "col_loan__loan_no"
+      ],
+      "realizes": [
+        "obj_loan"
+      ]
+    },
+    {
+      "columns": [
+        {
+          "id": "col_waiver__waiver_id",
+          "name": "waiver_id",
+          "nullable": false,
+          "physicalType": "STRING",
+          "realizes": "att_waiver_id"
+        },
+        {
+          "id": "col_waiver__charge_loan",
+          "name": "charged_loan",
+          "nullable": false,
+          "physicalType": "STRING",
+          "role": "foreignKey"
+        },
+        {
+          "id": "col_waiver__charge_instalment",
+          "name": "charged_instalment",
+          "nullable": false,
+          "physicalType": "INT",
+          "role": "foreignKey"
+        },
+        {
+          "id": "col_waiver__charge_no",
+          "name": "charge_no",
+          "nullable": false,
+          "physicalType": "INT",
+          "role": "foreignKey"
+        },
+        {
+          "id": "col_waiver__reason",
+          "name": "reason",
+          "nullable": true,
+          "physicalType": "STRING",
+          "realizes": "att_reason"
+        }
+      ],
+      "foreignKeys": [
+        {
+          "columns": [
+            "col_waiver__charge_loan",
+            "col_waiver__charge_instalment",
+            "col_waiver__charge_no"
+          ],
+          "realizes": "rel_charge_waiver",
+          "references": {
+            "columns": [
+              "col_charge__instalment_loan",
+              "col_charge__instalment_no",
+              "col_charge__charge_no"
+            ],
+            "table": "tbl_charge"
+          }
+        }
+      ],
+      "generatedBy": {
+        "engineVersion": "0.0.0",
+        "pattern": "1:1"
+      },
+      "id": "tbl_waiver",
+      "name": "waiver",
+      "primaryKey": [
+        "col_waiver__waiver_id"
+      ],
+      "realizes": [
+        "obj_waiver"
+      ]
+    }
+  ],
+  "diagrams": []
+}

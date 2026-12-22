@@ -1,0 +1,63 @@
+{
+  "$schema": "https://schemas.stc.invalid/model.schema.v1.json",
+  "formatVersion": "1.3",
+  "model": {
+    "id": "employees",
+    "name": "Employees"
+  },
+  "settings": {
+    "targets": [
+      "databricks"
+    ]
+  },
+  "imports": [],
+  "vvls": [],
+  "objects": [
+    {
+      "attributes": [
+        {
+          "fkOf": {
+            "attr": "att_org_id",
+            "relationship": "rel_manages"
+          },
+          "id": "att_org_id",
+          "keyRole": "primary",
+          "logicalType": "string",
+          "name": "Org id"
+        },
+        {
+          "id": "att_employee_no",
+          "keyRole": "primary",
+          "logicalType": "string",
+          "name": "Employee no"
+        },
+        {
+          "fkOf": {
+            "attr": "att_employee_no",
+            "relationship": "rel_manages"
+          },
+          "id": "att_manager_no",
+          "logicalType": "string",
+          "name": "Manager no"
+        }
+      ],
+      "id": "obj_employee",
+      "layers": [
+        "logical"
+      ],
+      "name": "Employee"
+    }
+  ],
+  "relationships": [
+    {
+      "cardinality": "1:N",
+      "from": "obj_employee",
+      "id": "rel_manages",
+      "name": "manages",
+      "to": "obj_employee",
+      "toOptional": true
+    }
+  ],
+  "physical": [],
+  "diagrams": []
+}

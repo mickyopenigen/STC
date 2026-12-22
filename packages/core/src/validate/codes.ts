@@ -164,6 +164,15 @@ export const CODES = {
       'have exactly the same physical type as that key (no widening: INT cannot reference BIGINT), and be the only declaration or pin for that column. M:N relationships use a bridge and cannot take declared FK attributes. ' +
       'Fix the fkOf target or the attribute type (updateAttribute), or remove fkOf to let physicalization derive the column.',
   },
+  FK_ATTRIBUTE_LOOP: {
+    severity: 'warning',
+    gates: ALL,
+    description: 'Key attributes inherit their value from each other in a loop through fkOf (D75), so no table assigns the value first.',
+    fix: 'Remove fkOf from the attribute whose object first assigns the value, or set settings.diagnostics.FK_ATTRIBUTE_LOOP to off if the loop is intended.',
+    explain:
+      'An inherited key attribute (one with fkOf) takes its value from the key attribute it references, and a chain of them normally ends at an attribute or surrogate key that supplies the value. Here the chain leads back to itself through several attributes. ' +
+      'The tables and FKs are still generated correctly, so this is a warning, but it usually means one relationship points the wrong way. An attribute that references itself, as in a self-reference that shares part of the key, is not reported.',
+  },
   REALIZES_LAYER_INVALID: {
     severity: 'warning',
     gates: ALL,
