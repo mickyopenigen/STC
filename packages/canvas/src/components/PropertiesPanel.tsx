@@ -7,7 +7,7 @@ import { objectParams, relationshipParams, type ParamMeta } from '@stc/schema/pa
 import type { Diagnostic } from '@stc/core';
 import * as edit from '../edit/ops.js';
 import { holderText, objectName, pairLine, pairText } from '../view/keys.js';
-import { modelTags } from '../view/graph.js';
+import { modelTags, type ViewLayer } from '../view/graph.js';
 import { plainText } from '../view/problems.js';
 import { AddRelationship } from './AddRelationship.js';
 import type { Selection } from './context.js';
@@ -23,6 +23,8 @@ export interface FieldDef {
   required?: boolean;
   /** Label of the empty choice in a select; empty unsets the field. */
   unsetLabel?: string;
+  /** Goes in the collapsed Advanced section, which the Conceptual layer hides (#206). */
+  advanced?: true;
   /** One line under the field explaining it. */
   help?: string;
   /** A JSON field's worked example, shown as its placeholder (#119). */
@@ -35,21 +37,30 @@ const opts = (values: readonly string[]): { options: Options } => ({ options: va
 const objectFields = (supertypes: Options): FieldDef[] => [
   { key: 'name', label: 'Name', kind: 'text', required: true },
   { key: 'description', label: 'Description', kind: 'longtext' },
-  { key: 'grain', label: 'Grain', kind: 'longtext' },
-  { key: 'volumeEstimate', label: 'Volume estimate', kind: 'number' },
-  { key: 'temporalPattern', label: 'Temporal pattern', kind: opts(['snapshot', 'scd2', 'event']) },
-  { key: 'realizes', label: 'Realizes (object refs)', kind: 'list' },
+  { key: 'grain', label: 'Grain', kind: 'longtext', advanced: true },
+  { key: 'volumeEstimate', label: 'Volume estimate', kind: 'number', advanced: true },
+  {
+    key: 'temporalPattern',
+    label: 'Keep history',
+    kind: { options: [['scd2', 'Keep every version (SCD2)'], ['snapshot', 'Snapshot'], ['event', 'Event log']] },
+    unsetLabel: 'Overwrite (not set)',
+    advanced: true,
+    // Nothing generated reads it; physicalization.history (D68) is what adds the version columns.
+    help: 'A note for readers of the model; it changes no tables. To store every version in the table, set History under Physicalization.',
+  },
+  { key: 'realizes', label: 'Implements (object IDs)', kind: 'list', advanced: true },
   {
     key: 'supertype',
     label: 'Is a kind of',
     kind: { options: supertypes },
     unsetLabel: 'Nothing (standalone)',
-    help: "Makes this object a kind of another (a subtype). It shares that object's key and is stored according to that object's 'Store kinds as' setting.",
+    help: "Makes this object a kind of another. It shares that object's key and is stored according to that object's 'Store kinds as' setting.",
   },
   {
     key: 'rules',
     label: 'Rules (JSON)',
     kind: 'json',
+    advanced: true,
     example: [{ name: 'Principal is positive', expr: { op: 'gt', left: { attr: 'att_principal' }, right: { value: 0 } } }],
   },
   {
@@ -74,7 +85,7 @@ const attributeFields = (vvls: Options): FieldDef[] => [
     unsetLabel: '(none)',
     help: "Primary attributes together form the object's business key; foreign keys reference them unless the object has a surrogate key.",
   },
-  { key: 'vvlRef', label: 'Valid value list', kind: { options: vvls }, unsetLabel: '(none)' },
+  { key: 'vvlRef', label: 'Code list', kind: { options: vvls }, unsetLabel: '(none)' },
   { key: 'businessName', label: 'Business name', kind: 'text' },
   { key: 'description', label: 'Description', kind: 'longtext' },
   { key: 'synonyms', label: 'Synonyms', kind: 'list' },
@@ -83,9 +94,9 @@ const attributeFields = (vvls: Options): FieldDef[] => [
   { key: 'pattern', label: 'Pattern (regex)', kind: 'text' },
   { key: 'unique', label: 'Unique', kind: 'bool' },
   { key: 'default', label: 'Default', kind: 'scalar' },
-  { key: 'distribution', label: 'Distribution hints (JSON)', kind: 'json', example: { nullRate: 0.05, cardinality: 1000 } },
-  { key: 'applicableWhen', label: 'Applicable when (JSON)', kind: 'json', example: { op: 'eq', left: { attr: 'att_product_type' }, right: { value: 'MORTGAGE' } } },
-  { key: 'derivation', label: 'Derivation (JSON)', kind: 'json', example: { op: 'gt', left: { attr: 'att_interest_rate' }, right: { value: 0 } } },
+  { key: 'distribution', label: 'Distribution hints (JSON)', kind: 'json', advanced: true, example: { nullRate: 0.05, cardinality: 1000 } },
+  { key: 'applicableWhen', label: 'Applicable when (JSON)', kind: 'json', advanced: true, example: { op: 'eq', left: { attr: 'att_product_type' }, right: { value: 'MORTGAGE' } } },
+  { key: 'derivation', label: 'Derivation (JSON)', kind: 'json', advanced: true, example: { op: 'gt', left: { attr: 'att_interest_rate' }, right: { value: 0 } } },
   { key: 'classification', label: 'Classification', kind: 'text' },
   { key: 'owner', label: 'Owner', kind: 'text' },
   { key: 'steward', label: 'Steward', kind: 'text' },
@@ -107,6 +118,9 @@ const RELATIONSHIP_PARAMS_EXAMPLE = { fkReferences: 'businessKey' };
 export const FIELD_LABELS: Readonly<Record<string, string>> = Object.fromEntries(
   [...objectFields([]), ...attributeFields([]), ...relationshipFields([])].map((d) => [d.key, d.label.replace(/ \(.*\)$/, '')]),
 );
+
+/** The keys shown in the Advanced section. */
+const ADVANCED_KEYS: ReadonlySet<string> = new Set(['physicalization', ...[...objectFields([]), ...attributeFields([])].filter((d) => d.advanced).map((d) => d.key)]);
 
 /** Length applies only to string, precision and scale only to decimal (model schema); other types hide them. */
 const appliesTo = (key: string, t: LogicalType) => (key === 'length' ? t === 'string' : key === 'precision' || key === 'scale' ? t === 'decimal' : true);
@@ -723,9 +737,11 @@ export interface PropertiesPanelProps {
   emit(ops: ModelOpBatch): void;
   /** The model's current diagnostics: warnings the panel offers a fix for, and ones about a control, shown next to it. */
   diagnostics?: readonly Diagnostic[];
+  /** The layer on screen: Conceptual hides the Advanced section. */
+  layer?: ViewLayer;
 }
 
-export function PropertiesPanel({ doc, selection, select, emit, diagnostics = [] }: PropertiesPanelProps) {
+export function PropertiesPanel({ doc, selection, select, emit, diagnostics = [], layer }: PropertiesPanelProps) {
   // Whether Advanced is open; kept from object to object while the panel is open.
   const [advanced, setAdvanced] = useState(false);
   /**
@@ -747,8 +763,20 @@ export function PropertiesPanel({ doc, selection, select, emit, diagnostics = []
   // A physicalize run: only per model or relationship change, not per render (drags re-render the panel).
   const fk = useMemo(() => (rel ? fkMappings(doc).get(rel.id) : undefined), [doc, rel]);
 
+  /** The one Advanced section of a panel. A problem inside is never left folded away or hidden: `problem`, or an error at one of its fields under `path`. */
+  const advancedSection = (path: string, children: ReactNode, problem = false) => {
+    const shown = problem || diagnostics.some((d) => d.severity === 'error' && d.path.startsWith(`${path}/`) && ADVANCED_KEYS.has(d.path.slice(path.length + 1).split('/')[0]!));
+    if (layer === 'conceptual' && !shown) return null;
+    return (
+      <details className="stc-advanced" open={advanced || shown} onToggle={(e) => setAdvanced(e.currentTarget.open)}>
+        <summary>Advanced</summary>
+        {children}
+      </details>
+    );
+  };
+
   if (object) {
-    const [nameField, ...advancedFields] = objectFields(supertypeOptions(doc, object.id));
+    const [nameField, ...moreFields] = objectFields(supertypeOptions(doc, object.id));
     const physProblems = diagnostics.filter((d) => d.code === 'PHYS_PARAM_INVALID' && d.objectId === object.id && d.path === `/objects/${doc.objects.indexOf(object)}`);
     const toggleLayer = (l: Layer, on: boolean) => {
       const layers = (['conceptual', 'logical'] as const).filter((x) => (x === l ? on : object.layers.includes(x)));
@@ -870,69 +898,72 @@ export function PropertiesPanel({ doc, selection, select, emit, diagnostics = []
             </div>
           )}
         </section>
-        {/* A problem inside is never left folded away. */}
-        <details className="stc-advanced" open={advanced || physProblems.length > 0 || ownPattern !== undefined} onToggle={(e) => setAdvanced(e.currentTarget.open)}>
-          <summary>Advanced</summary>
-          <Fields defs={advancedFields} values={object} onCommit={setField} />
-          <TagSuggestions doc={doc} object={object} diagnostics={diagnostics} onAdd={(t) => emit(edit.setField('object', object.id, 'tags', [...(object.tags ?? []), t]))} />
-          {notice?.id === object.id && (!notice.split || doc.objects.find((o) => o.id === notice.split)?.physicalization?.pattern.startsWith('subtype.')) && (
-            <p className="stc-muted" role="status">
-              {notice.text}
-            </p>
-          )}
-          <fieldset className="stc-field">
-            <legend>Layers</legend>
-            {(['conceptual', 'logical'] as const).map((l) => (
-              <label key={l}>
-                <input type="checkbox" checked={object.layers.includes(l)} onChange={(e) => toggleLayer(l, e.target.checked)} /> {l}
-              </label>
-            ))}
-          </fieldset>
-          <PhysicalizationEditor target={object.id} value={phys} patterns={patterns} patternRequired fixedPattern={via && '1:1'}
-            example={OBJECT_PARAMS_EXAMPLE}
-            emit={emit}
-            form={(setParams) => <ObjectParamsForm key={object.id} object={object} via={via} onChange={setParams} />}
-          >
-            {via && (
-              <p className="stc-muted">
-                Stored with{' '}
-                <button type="button" className="stc-link" onClick={() => select({ kind: 'object', id: root.id })}>
-                  {root.name}
-                </button>{' '}
-                ({storedAs(via)}).{parent ? ` Its table links to ${parent.name}'s.` : ''}
-                {via === 'subtype.rollup' ? ` Only its column names can be changed here. Its history follows ${root.name}'s History setting.` : ''}
-              </p>
-            )}
-            {ownPattern && phys && (
-              <div className="stc-field-warning" role="note">
-                {plainText(doc, ownPattern) ?? ownPattern.message}{' '}
-                <button
-                  type="button"
-                  onClick={() => emit(isKind ? toOneToOne(object.id, phys) : (ownPattern.fixes![0]!.ops as ModelOpBatch))}
-                >
-                  {via ? `Reset to stored with ${root.name}` : 'Reset to its own table'}
-                </button>
-              </div>
-            )}
-            {/* D68: anywhere but a rolled-up kind, whose supertype decides; one set there anyway stays shown so it can be turned off. */}
-            {(phys?.pattern ?? (via && '1:1')) && (via !== 'subtype.rollup' || hasHistory(phys)) && (
-              <Field
-                def={{ key: 'history', label: 'History', kind: { options: [['scd2', 'Keep every version (SCD2)']] }, unsetLabel: 'None' }}
-                value={phys?.history}
-                onCommit={(h) => {
-                  const next: ObjectPhysicalization = { ...phys, pattern: phys?.pattern ?? '1:1', history: h as ObjectPhysicalization['history'] };
-                  if (h === undefined) delete next.history;
-                  emit(edit.setPhysicalization(object.id, next));
-                }}
-              />
-            )}
-            {physProblems.map((d, i) => (
-              <p key={i} className="stc-field-error">
-                {plainText(doc, d) ?? d.message}
-              </p>
-            ))}
-          </PhysicalizationEditor>
-        </details>
+        <Fields defs={moreFields.filter((d) => !d.advanced)} values={object} onCommit={setField} />
+        <TagSuggestions doc={doc} object={object} diagnostics={diagnostics} onAdd={(t) => emit(edit.setField('object', object.id, 'tags', [...(object.tags ?? []), t]))} />
+        {notice?.id === object.id && (!notice.split || doc.objects.find((o) => o.id === notice.split)?.physicalization?.pattern.startsWith('subtype.')) && (
+          <p className="stc-muted" role="status">
+            {notice.text}
+          </p>
+        )}
+        <fieldset className="stc-field">
+          <legend>Layers</legend>
+          {(['conceptual', 'logical'] as const).map((l) => (
+            <label key={l}>
+              <input type="checkbox" checked={object.layers.includes(l)} onChange={(e) => toggleLayer(l, e.target.checked)} /> {l}
+            </label>
+          ))}
+        </fieldset>
+        {advancedSection(
+          `/objects/${doc.objects.indexOf(object)}`,
+          <>
+            <Fields defs={moreFields.filter((d) => d.advanced)} values={object} onCommit={setField} />
+            <PhysicalizationEditor target={object.id} value={phys} patterns={patterns} patternRequired fixedPattern={via && '1:1'}
+              example={OBJECT_PARAMS_EXAMPLE}
+              emit={emit}
+              form={(setParams) => <ObjectParamsForm key={object.id} object={object} via={via} onChange={setParams} />}
+            >
+              {via && (
+                <p className="stc-muted">
+                  Stored with{' '}
+                  <button type="button" className="stc-link" onClick={() => select({ kind: 'object', id: root.id })}>
+                    {root.name}
+                  </button>{' '}
+                  ({storedAs(via)}).{parent ? ` Its table links to ${parent.name}'s.` : ''}
+                  {via === 'subtype.rollup' ? ` Only its column names can be changed here. Its history follows ${root.name}'s History setting.` : ''}
+                </p>
+              )}
+              {ownPattern && phys && (
+                <div className="stc-field-warning" role="note">
+                  {plainText(doc, ownPattern) ?? ownPattern.message}{' '}
+                  <button
+                    type="button"
+                    onClick={() => emit(isKind ? toOneToOne(object.id, phys) : (ownPattern.fixes![0]!.ops as ModelOpBatch))}
+                  >
+                    {via ? `Reset to stored with ${root.name}` : 'Reset to its own table'}
+                  </button>
+                </div>
+              )}
+              {/* D68: anywhere but a rolled-up kind, whose supertype decides; one set there anyway stays shown so it can be turned off. */}
+              {(phys?.pattern ?? (via && '1:1')) && (via !== 'subtype.rollup' || hasHistory(phys)) && (
+                <Field
+                  def={{ key: 'history', label: 'History', kind: { options: [['scd2', 'Keep every version (SCD2)']] }, unsetLabel: 'None' }}
+                  value={phys?.history}
+                  onCommit={(h) => {
+                    const next: ObjectPhysicalization = { ...phys, pattern: phys?.pattern ?? '1:1', history: h as ObjectPhysicalization['history'] };
+                    if (h === undefined) delete next.history;
+                    emit(edit.setPhysicalization(object.id, next));
+                  }}
+                />
+              )}
+              {physProblems.map((d, i) => (
+                <p key={i} className="stc-field-error">
+                  {plainText(doc, d) ?? d.message}
+                </p>
+              ))}
+            </PhysicalizationEditor>
+          </>,
+          physProblems.length > 0 || ownPattern !== undefined,
+        )}
       </aside>
     );
   }
@@ -942,6 +973,8 @@ export function PropertiesPanel({ doc, selection, select, emit, diagnostics = []
       ...doc.vvls.map((v) => [v.id, v.name] as const),
       ...doc.imports.flatMap((i) => i.vvls.map((v) => [`${i.model}:${v}`, `${i.model}:${v}`] as const)),
     ];
+    const fields = attributeFields(vvls).filter((d) => appliesTo(d.key, attribute.logicalType));
+    const setField = (k: string, v: unknown) => emit(k === 'logicalType' ? edit.setType(attribute, v as LogicalType) : edit.setField('attribute', attribute.id, k, v));
     return (
       <aside key={attribute.id} className="stc-panel" aria-label={`Properties of attribute ${attribute.name}`}>
         <Breadcrumb object={owner} kind="attribute" name={attribute.name} select={select} />
@@ -955,11 +988,11 @@ export function PropertiesPanel({ doc, selection, select, emit, diagnostics = []
         >
           Delete attribute
         </button>
-        <Fields
-          defs={attributeFields(vvls).filter((d) => appliesTo(d.key, attribute.logicalType))}
-          values={attribute}
-          onCommit={(k, v) => emit(k === 'logicalType' ? edit.setType(attribute, v as LogicalType) : edit.setField('attribute', attribute.id, k, v))}
-        />
+        <Fields defs={fields.filter((d) => !d.advanced)} values={attribute} onCommit={setField} />
+        {advancedSection(
+          `/objects/${doc.objects.indexOf(owner)}/attributes/${owner.attributes.indexOf(attribute)}`,
+          <Fields defs={fields.filter((d) => d.advanced)} values={attribute} onCommit={setField} />,
+        )}
       </aside>
     );
   }
@@ -984,10 +1017,13 @@ export function PropertiesPanel({ doc, selection, select, emit, diagnostics = []
         </section>
         <Fields defs={relationshipFields(objects)} values={rel} onCommit={(k, v) => emit(edit.setField('relationship', rel.id, k, v))} />
         <KeysSection doc={doc} rel={rel} fk={fk} select={select} emit={emit} />
-        <PhysicalizationEditor target={rel.id} value={rel.physicalization} patterns={['bridge']} patternRequired={false} example={RELATIONSHIP_PARAMS_EXAMPLE}
-          emit={emit}
-          form={(setParams) => <RelationshipParamsForm key={rel.id} rel={rel} fk={fk} onChange={setParams} />}
-        />
+        {advancedSection(
+          `/relationships/${doc.relationships.indexOf(rel)}`,
+          <PhysicalizationEditor target={rel.id} value={rel.physicalization} patterns={['bridge']} patternRequired={false} example={RELATIONSHIP_PARAMS_EXAMPLE}
+            emit={emit}
+            form={(setParams) => <RelationshipParamsForm key={rel.id} rel={rel} fk={fk} onChange={setParams} />}
+          />,
+        )}
       </aside>
     );
   }

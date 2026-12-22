@@ -1,4 +1,4 @@
-// VVL manager: lists the model's valid value lists and their usage, and emits VVL ops. It renders from
+// VVL manager: lists the model's VVLs ("code lists" on screen, #206) and their usage, and emits VVL ops. It renders from
 // `doc` (and the host-resolved imported VVLs) only; every change goes to the host as one op batch.
 import { useEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
 import { vvlKey, vvlUsage, type SourceLocation, type VvlUseElsewhere } from '@stc/core/query';
@@ -158,14 +158,14 @@ export function VvlManager({ doc, editable, emit, goTo, imported = [], usesElsew
         data-vvl={key}
         tabIndex={-1}
         className={key === focusKey ? 'stc-vvl stc-vvl-focus' : 'stc-vvl'}
-        aria-label={source ? `VVL ${v.name} from ${source.modelName} (read-only)` : `VVL ${v.name}`}
+        aria-label={source ? `Code list ${v.name} from ${source.modelName} (read-only)` : `Code list ${v.name}`}
       >
         <h3>
           {canEdit ? (
             <input
               key={v.name}
               className="stc-vvl-name"
-              aria-label={`Name of VVL ${v.id}`}
+              aria-label={`Name of code list ${v.name}`}
               {...commitProps(v.name, (name) => name && emit([{ op: 'updateVvl', id: v.id, set: { name } }]))}
             />
           ) : (
@@ -285,8 +285,8 @@ export function VvlManager({ doc, editable, emit, goTo, imported = [], usesElsew
   };
 
   return (
-    <aside ref={panel} tabIndex={-1} className="stc-panel" aria-label="Valid value lists">
-      <h2>Valid value lists</h2>
+    <aside ref={panel} tabIndex={-1} className="stc-panel" aria-label="Code lists">
+      <h2>Code lists</h2>
       <p className="stc-muted">Allowed values for an attribute; can become a CHECK constraint in the DDL.</p>
       {editable && (
         <form
@@ -296,14 +296,14 @@ export function VvlManager({ doc, editable, emit, goTo, imported = [], usesElsew
             if (name) emit([{ op: 'addVvl', name }]);
           }}
         >
-          <input name="name" aria-label="New VVL name" placeholder="New VVL name" required />
-          <button type="submit">Add VVL</button>
+          <input name="name" aria-label="New code list name" placeholder="New code list name" required />
+          <button type="submit">Add code list</button>
         </form>
       )}
-      {doc.vvls.length === 0 && <p className="stc-muted">This model defines no valid value lists.</p>}
+      {doc.vvls.length === 0 && <p className="stc-muted">This model defines no code lists.</p>}
       {doc.vvls.map((v) => section(v, v.id, editable))}
       {doc.imports.some((i) => i.vvls.length > 0) && (
-        <div role="group" aria-label="Imported VVLs">
+        <div role="group" aria-label="Imported code lists">
           <h3>Imported from other models (read-only)</h3>
           {doc.imports.flatMap((i) =>
             i.vvls.map((id) => {
@@ -312,7 +312,7 @@ export function VvlManager({ doc, editable, emit, goTo, imported = [], usesElsew
               if (found) return section(found.vvl, ref, false, found);
               const key = vvlKey(doc.model.id, ref);
               return (
-                <section key={key} data-vvl={key} tabIndex={-1} className={key === focusKey ? 'stc-vvl stc-vvl-focus' : 'stc-vvl'} aria-label={`VVL ${ref} (not found)`}>
+                <section key={key} data-vvl={key} tabIndex={-1} className={key === focusKey ? 'stc-vvl stc-vvl-focus' : 'stc-vvl'} aria-label={`Code list ${ref} (not found)`}>
                   <h3>
                     <code>{ref}</code>
                   </h3>

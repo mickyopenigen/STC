@@ -50,14 +50,19 @@ export function ConnectHint() {
 }
 
 const LAYER_LABEL: Record<ViewLayer, string> = { conceptual: 'Conceptual', logical: 'Logical', physical: 'Physical' };
+const LAYER_TIP: Record<ViewLayer, string> = {
+  conceptual: 'The main business objects and how they relate, without attributes.',
+  logical: 'Every object with its attributes, types and keys. Design the model here.',
+  physical: 'The database tables STC generates from the logical layer. Read-only.',
+};
 
 export function LayerToggle({ value, onChange }: { value: ViewLayer; onChange(layer: ViewLayer): void }) {
   return (
     <fieldset className="stc-layers">
       <legend className="stc-sr-only">Layer</legend>
       {VIEW_LAYERS.map((l) => (
-        <label key={l} className={l === value ? 'stc-layer stc-layer-on' : 'stc-layer'}>
-          <input type="radio" name="stc-layer" value={l} checked={l === value} onChange={() => onChange(l)} />
+        <label key={l} title={LAYER_TIP[l]} className={l === value ? 'stc-layer stc-layer-on' : 'stc-layer'}>
+          <input type="radio" name="stc-layer" value={l} aria-description={LAYER_TIP[l]} checked={l === value} onChange={() => onChange(l)} />
           {LAYER_LABEL[l]}
         </label>
       ))}
@@ -661,7 +666,7 @@ export function Canvas({ state, layer, onLayerChange, host, rejected, landscapeR
         )}
         {doc && (
           <button type="button" aria-pressed={showVvls} onClick={() => (setShowVvls(!showVvls), setVvlFocus(undefined))}>
-            Valid value lists
+            Code lists
           </button>
         )}
         {doc && (
@@ -902,7 +907,7 @@ export function Canvas({ state, layer, onLayerChange, host, rejected, landscapeR
                   Close
                 </button>
                 {/* A link inside the panel replaces its content, so focus goes back to the panel rather than being lost. */}
-                <PropertiesPanel key={cancels} doc={doc!} selection={selection} select={(s) => choose(s, s ? 'focus' : undefined)} emit={emit} diagnostics={state.diagnostics} />
+                <PropertiesPanel key={cancels} doc={doc!} selection={selection} select={(s) => choose(s, s ? 'focus' : undefined)} emit={emit} diagnostics={state.diagnostics} layer={layer} />
               </div>
             )}
             </AddAttributeContext.Provider>

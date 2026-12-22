@@ -177,8 +177,9 @@ describe('properties panel (#216)', () => {
     fireEvent.click(header('Customer'));
     const controls = [...dialog()!.querySelectorAll('input, select, textarea')].filter(visible);
     expect(controls.slice(0, 3)).toEqual([screen.getByLabelText('Name'), screen.getByLabelText('New attribute name'), screen.getByLabelText('New attribute type')]);
-    for (const label of ['Description', 'Grain', 'Volume estimate', 'Pattern']) expect(visible(screen.getByLabelText(label)), label).toBe(false);
+    for (const label of ['Grain', 'Volume estimate', 'Keep history', 'Implements (object IDs)', 'Rules (JSON)', 'Pattern']) expect(visible(screen.getByLabelText(label)), label).toBe(false);
     expect(screen.getByText('Advanced').tagName).toBe('SUMMARY'); // a native, keyboard-operable toggle
+    for (const label of ['Description', 'Is a kind of', 'Tags']) expect(visible(screen.getByLabelText(label)), label).toBe(true);
   });
 
   it('an attribute row opens the attribute; the breadcrumb leads back, also from a relationship opened from an object', () => {

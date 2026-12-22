@@ -125,7 +125,7 @@ describe('P1 acceptance criteria (canvas + host against examples/retail-lending)
     fireEvent.click(row('Birth date'));
     await ops(() => fireEvent.change(field('Type'), { target: { value: 'timestamp' } }));
     await ops(() => fireEvent.change(field('Key'), { target: { value: 'alternate' } }));
-    await ops(() => fireEvent.change(field('Valid value list'), { target: { value: 'reference:vvl_country' } }));
+    await ops(() => fireEvent.change(field('Code list'), { target: { value: 'reference:vvl_country' } }));
 
     // Relationship: cardinality, optionality, physicalization params.
     fireEvent.click(header('Client'));
@@ -135,14 +135,14 @@ describe('P1 acceptance criteria (canvas + host against examples/retail-lending)
     await ops(() => commit('Parameters (JSON)', '{"tableName":"client_addr"}'));
 
     // VVL manager: create, add a value, deprecate it.
-    fireEvent.click(button('Valid value lists'));
-    await ops(() => (fireEvent.change(field('New VVL name'), { target: { value: 'Channel' } }), fireEvent.click(screen.getByText('Add VVL'))));
+    fireEvent.click(button('Code lists'));
+    await ops(() => (fireEvent.change(field('New code list name'), { target: { value: 'Channel' } }), fireEvent.click(screen.getByText('Add code list'))));
     await ops(() => {
       fireEvent.change(field('New code for Channel'), { target: { value: 'WEB' } });
       fireEvent.click(screen.getAllByText('Add value').at(-1)!);
     });
     await ops(() => fireEvent.click(field('Deprecate WEB')));
-    fireEvent.click(button('Valid value lists'));
+    fireEvent.click(button('Code lists'));
 
     // Delete an object together with the relationship that would block it; Delete shortcut on an attribute row.
     fireEvent.click(header('Address'));
