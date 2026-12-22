@@ -937,7 +937,7 @@ differences in names or order only are counted:
 
 ```console
 $ stc import ddl legacy.sql --out lending/lending.model.json --id lending
-Imported into lending/lending.model.json (model lending, 31 op(s)).
+Imported into lending/lending.model.json (model lending, 28 op(s)).
 1 lost, 1 changed, 1 proposed, 13 harmless difference(s).
 Lost:
   OPEN_REMINDER: CREATE VIEW: Views are not imported.
