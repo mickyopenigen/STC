@@ -8,6 +8,7 @@
     "residuals": [],
     "unmapped": [
       {
+        "category": "lost",
         "item": "information_schema",
         "message": "CHECK constraints, CLUSTER BY and table properties are not in information_schema; not imported."
       }
