@@ -1,5 +1,7 @@
 # @stc/vscode
 
+New to STC? Read the [user guide](https://github.com/mickyopenigen/STC/blob/main/docs/guide/README.md). This page is for people who work on the extension.
+
 The VS Code extension (P1). It opens `*.model.json` in the STC canvas (`@stc/canvas`) as a Custom Text Editor. The `TextDocument` is the source of truth, and all model logic runs in `@stc/core`, called in-process. The extension never shells out to `stc` (ARCHITECTURE §9).
 
 ## Behaviour

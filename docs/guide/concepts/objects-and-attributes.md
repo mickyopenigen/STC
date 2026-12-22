@@ -1,0 +1,75 @@
+# Objects and attributes
+
+An object (entity) is a thing you keep data about, such as a Loan. Its attributes are the facts you keep, such as the principal. By default each object becomes one table and each attribute one column.
+
+## Add an object
+
+Press **Add object**, type the name and press Enter. Use the singular, everyday name: `Loan`, not `loans` or `tbl_loan`. STC makes the table name from it.
+
+Click the object's name bar to open its properties. In a terminal:
+
+<!-- run: sample -->
+```console
+$ stc add entity product/product.model.json Repayment
+Added obj_repayment.
+```
+
+## Add attributes
+
+Press **+ Add attribute** on the box and type the name. You can give the type and the key in the same line:
+
+| You type | You get |
+| --- | --- |
+| `Paid on: date` | A date |
+| `Amount: decimal` | A decimal with 18 digits, 2 after the point |
+| `Reference: string(35)` | Text of up to 35 characters |
+| `Repayment number*: integer` | A whole number that is the key |
+
+Press Shift+Enter to start another line, and Enter to add them all. In a terminal:
+
+```console
+$ stc add attribute product/product.model.json "Paid on" --object obj_repayment --logical-type date
+Added att_paid_on.
+$ stc add attribute product/product.model.json Amount --object obj_repayment --logical-type decimal --precision 18 --scale 2
+Added att_amount.
+$ stc set product/product.model.json Repayment.Amount nullable=false description="Amount received, in the account's currency."
+Updated nullable, description on Repayment.Amount.
+$ stc show product/product.model.json --object obj_repayment
+obj_repayment  Repayment  [logical]
+  att_paid_on  Paid on: date
+  att_amount  Amount: decimal  required
+```
+
+You do not need to add foreign key columns. A [relationship](relationships.md) adds them.
+
+## Types
+
+| Logical type | Databricks type | Notes |
+| --- | --- | --- |
+| `string` | `STRING` | **Length** is kept in the model only |
+| `integer` | `INT` | |
+| `bigint` | `BIGINT` | |
+| `decimal` | `DECIMAL(p,s)` | Set **Precision** and **Scale** |
+| `boolean` | `BOOLEAN` | |
+| `date` | `DATE` | |
+| `timestamp` | `TIMESTAMP_NTZ` | No time zone |
+| `timestamp_tz` | `TIMESTAMP` | A point in time |
+| `binary` | `BINARY` | |
+| `uuid` | `STRING` | |
+
+To use another type for one column, set a [column override](../reference/object-options.md#column-overrides). To change a type everywhere, use the `typeMapping` [setting](models-and-layers.md#model-settings).
+
+## What the attribute fields do
+
+Click an attribute to open it.
+
+- **Nullable**: "No" makes the column `NOT NULL`. The canvas shows a `*` after the name.
+- **Key**: see [Keys](keys.md).
+- **Code list**: the values the attribute allows. See [Code lists](code-lists.md).
+- **Min** and **Max**: become a CHECK constraint in the DDL.
+- **Description**: becomes the column comment.
+- **Business name**, **Synonyms**, **Classification**, **Owner**, **Steward** and **Source lineage**: notes for people. They do not change the table.
+
+## How one object becomes a table
+
+An object needs nothing else to get a table. To change how the table is made, open the object, then **Advanced**, then **Physicalization**, and choose a **Pattern**. `1:1` means one table for this object. It has nothing to do with one-to-one relationships. The options for keys, column names and clustering appear once a pattern is set.
