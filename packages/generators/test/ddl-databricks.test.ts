@@ -251,6 +251,19 @@ describe('ddl-databricks with subtype patterns', () => {
     golden(name, ddlDatabricks.compile(party(name), undefined, {}));
   });
 
+  // D70 (#180): kinds of kinds. Each split table links to its direct parent; a versioned middle kind is keyed per
+  // version, so the link from its kinds onto the entity key is recorded in physical but omitted from SQL (#101).
+  it.each(['subtype.rollup.tree', 'subtype.split.tree', 'subtype.split.tree.history-middle'])('compiles %s to the golden DDL', (name) => {
+    golden(name, ddlDatabricks.compile(party(name), undefined, {}));
+  });
+
+  it('a kind of a versioned middle kind keeps its SQL FK only to a primary key', () => {
+    const sql = ddlDatabricks.compile(party('subtype.split.tree.history-middle'), undefined, {})[0]!.content;
+    const company = sql.slice(sql.indexOf('CREATE TABLE `main`.`party`.`company`'));
+    expect(company.slice(0, company.indexOf(';'))).not.toContain('FOREIGN KEY');
+    expect(sql).toContain('FOREIGN KEY (`party_number`) REFERENCES `main`.`party`.`party` (`party_number`)');
+  });
+
   it('alters split -> split with history on both sides', () => {
     const options = { mode: 'alter' as const, from: split, allowDestructive: true };
     const m = party('subtype.split.history');

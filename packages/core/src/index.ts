@@ -18,6 +18,7 @@ export * from './json/pos.js';
 export * from './json/ranges.js';
 export { physicalName, tableName } from './physicalize/naming.js';
 export { physicalType } from './physicalize/types.js';
+export { rootOf } from './physicalize/patterns/subtype.js';
 export { createRng, type Clock, type Rng } from './util/rng.js';
 export { sha256Hex } from './util/sha256.js';
 export { evaluateExpr, type AttrLookup, type Scalar } from './expr/evaluate.js';

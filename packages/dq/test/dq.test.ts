@@ -4,6 +4,7 @@ import type { DqDoc, DqOp, ModelDoc, Scenario } from '@stc/schema';
 import { describe, expect, it } from 'vitest';
 import { expectGolden } from '../../../tools/golden.js';
 import { asExpectation, checkSatisfiable, dqKind, newDq, seed, toSql } from '../src/index.js';
+import { businessKey, rolledUpInto } from '../src/resolve.js';
 
 const read = (url: URL): string => readFileSync(url, 'utf8');
 const fx = (name: string): URL => new URL(`./fixtures/${name}`, import.meta.url);
@@ -68,6 +69,21 @@ describe('toSql (duckdb)', () => {
     const rolled = loadOk<ModelDoc>(read(new URL('../../core/test/__golden__/physical.subtype.rollup.history.party.json', import.meta.url)), modelKind);
     const own = { ...rolled, objects: rolled.objects.map((o) => (o.id === 'obj_person' ? { ...o, physicalization: { pattern: '1:1' as const, history: 'scd2' as const } } : o)) };
     expect(seed(own).filter((x) => x.check.kind === 'noOverlap').map((x) => x.check)).toEqual([{ kind: 'noOverlap', object: 'obj_party' }]);
+  });
+
+  it('multi-level kinds (D70): versions key by the root business key at every level; rolled-up kinds follow the root', () => {
+    const golden = (name: string): ModelDoc => loadOk<ModelDoc>(read(new URL(`../../core/test/__golden__/physical.${name}.party.json`, import.meta.url)), modelKind);
+    const split = golden('subtype.split.tree.history');
+    const noOverlap = (m: ModelDoc, object: string): string => toSql(seed(m).map(asExpectation).find((x) => x.check.kind === 'noOverlap' && x.check.object === object)!, 'duckdb', m);
+    expect(noOverlap(split, 'obj_organization')).toContain('FROM "party"."organization" QUALIFY max(coalesce("valid_to", CAST(\'infinity\' AS TIMESTAMP))) OVER (PARTITION BY "party_number"');
+    expect(noOverlap(split, 'obj_company')).toContain('FROM "party"."company" QUALIFY max(coalesce("valid_to", CAST(\'infinity\' AS TIMESTAMP))) OVER (PARTITION BY "party_number"');
+    // Rollup with history on the root: one versioned table; history set on a grandchild kind is the root's to decide.
+    const rollup = golden('subtype.rollup.tree');
+    const versioned = { ...rollup, objects: rollup.objects.map((o) => (o.id === 'obj_party' ? { ...o, physicalization: { pattern: 'subtype.rollup' as const, history: 'scd2' as const } } : o.id === 'obj_company' ? { ...o, physicalization: { pattern: '1:1' as const, history: 'scd2' as const } } : o)) };
+    expect(seed(versioned).filter((x) => x.check.kind === 'noOverlap').map((x) => x.check)).toEqual([{ kind: 'noOverlap', object: 'obj_party' }]);
+    const company = versioned.objects.find((o) => o.id === 'obj_company')!;
+    expect(rolledUpInto(company, versioned)?.id).toBe('obj_party');
+    expect(businessKey(company, versioned)).toEqual(['att_party_number']);
   });
 
   it('quotes identifiers and string literals', () => {

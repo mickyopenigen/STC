@@ -1,0 +1,227 @@
+{
+  "$schema": "https://schemas.stc.invalid/model.schema.v1.json",
+  "formatVersion": "1.9",
+  "model": {
+    "description": "Fictional retail-lending parties with kinds of kinds: organizations are companies, trusts or charities.",
+    "id": "party",
+    "name": "Party"
+  },
+  "settings": {
+    "auditColumns": [
+      {
+        "logicalType": "timestamp_tz",
+        "name": "loaded_at"
+      }
+    ]
+  },
+  "imports": [],
+  "vvls": [],
+  "objects": [
+    {
+      "attributes": [
+        {
+          "id": "att_branch_code",
+          "keyRole": "primary",
+          "logicalType": "string",
+          "name": "Branch code",
+          "nullable": false
+        }
+      ],
+      "id": "obj_branch",
+      "layers": [
+        "logical"
+      ],
+      "name": "Branch"
+    },
+    {
+      "attributes": [
+        {
+          "id": "att_charity_number",
+          "logicalType": "string",
+          "name": "Charity number",
+          "nullable": false
+        }
+      ],
+      "id": "obj_charity",
+      "layers": [
+        "logical"
+      ],
+      "name": "Charity",
+      "supertype": "obj_organization"
+    },
+    {
+      "attributes": [
+        {
+          "id": "att_stock_ticker",
+          "logicalType": "string",
+          "name": "Stock ticker",
+          "nullable": false
+        }
+      ],
+      "id": "obj_company",
+      "layers": [
+        "logical"
+      ],
+      "name": "Company",
+      "supertype": "obj_organization"
+    },
+    {
+      "attributes": [
+        {
+          "id": "att_application_number",
+          "keyRole": "primary",
+          "logicalType": "string",
+          "name": "Application number",
+          "nullable": false
+        }
+      ],
+      "id": "obj_loan_application",
+      "layers": [
+        "logical"
+      ],
+      "name": "Loan application"
+    },
+    {
+      "attributes": [
+        {
+          "id": "att_registration_number",
+          "logicalType": "string",
+          "name": "Registration number",
+          "nullable": false
+        },
+        {
+          "id": "att_incorporation_country",
+          "logicalType": "string",
+          "name": "Country of incorporation",
+          "nullable": false
+        }
+      ],
+      "id": "obj_organization",
+      "layers": [
+        "logical"
+      ],
+      "name": "Organization",
+      "supertype": "obj_party"
+    },
+    {
+      "attributes": [
+        {
+          "id": "att_party_number",
+          "keyRole": "primary",
+          "logicalType": "string",
+          "name": "Party number",
+          "nullable": false
+        },
+        {
+          "id": "att_party_name",
+          "logicalType": "string",
+          "name": "Party name",
+          "nullable": false
+        }
+      ],
+      "id": "obj_party",
+      "layers": [
+        "logical"
+      ],
+      "name": "Party",
+      "physicalization": {
+        "pattern": "subtype.rollup"
+      }
+    },
+    {
+      "attributes": [
+        {
+          "id": "att_birth_date",
+          "logicalType": "date",
+          "name": "Birth date",
+          "nullable": false
+        }
+      ],
+      "id": "obj_person",
+      "layers": [
+        "logical"
+      ],
+      "name": "Person",
+      "supertype": "obj_party"
+    },
+    {
+      "attributes": [
+        {
+          "id": "att_listing_code",
+          "keyRole": "primary",
+          "logicalType": "string",
+          "name": "Listing code",
+          "nullable": false
+        }
+      ],
+      "id": "obj_share_listing",
+      "layers": [
+        "logical"
+      ],
+      "name": "Share listing"
+    },
+    {
+      "attributes": [
+        {
+          "id": "att_trustee_count",
+          "logicalType": "integer",
+          "name": "Trustee count",
+          "nullable": false
+        }
+      ],
+      "id": "obj_trust",
+      "layers": [
+        "logical"
+      ],
+      "name": "Trust",
+      "supertype": "obj_organization"
+    }
+  ],
+  "relationships": [
+    {
+      "cardinality": "1:N",
+      "from": "obj_branch",
+      "id": "rel_branch_organization",
+      "name": "manages",
+      "physicalization": {
+        "params": {
+          "fkColumns": [
+            {
+              "attr": "att_branch_code",
+              "end": "from",
+              "name": "managing_branch_code"
+            }
+          ]
+        }
+      },
+      "to": "obj_organization",
+      "toOptional": false
+    },
+    {
+      "cardinality": "1:N",
+      "from": "obj_branch",
+      "id": "rel_branch_person",
+      "name": "serves",
+      "to": "obj_person",
+      "toOptional": false
+    },
+    {
+      "cardinality": "1:N",
+      "from": "obj_company",
+      "id": "rel_company_listing",
+      "name": "is listed as",
+      "to": "obj_share_listing",
+      "toOptional": false
+    },
+    {
+      "cardinality": "1:N",
+      "from": "obj_organization",
+      "id": "rel_organization_application",
+      "name": "applies for",
+      "to": "obj_loan_application",
+      "toOptional": false
+    }
+  ],
+  "physical": [],
+  "diagrams": []
+}

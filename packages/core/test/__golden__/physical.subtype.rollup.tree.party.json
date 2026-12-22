@@ -1,0 +1,491 @@
+{
+  "$schema": "https://schemas.stc.invalid/model.schema.v1.json",
+  "formatVersion": "1.9",
+  "model": {
+    "description": "Fictional retail-lending parties with kinds of kinds: organizations are companies, trusts or charities.",
+    "id": "party",
+    "name": "Party"
+  },
+  "settings": {
+    "auditColumns": [
+      {
+        "logicalType": "timestamp_tz",
+        "name": "loaded_at"
+      }
+    ]
+  },
+  "imports": [],
+  "vvls": [],
+  "objects": [
+    {
+      "attributes": [
+        {
+          "id": "att_branch_code",
+          "keyRole": "primary",
+          "logicalType": "string",
+          "name": "Branch code",
+          "nullable": false
+        }
+      ],
+      "id": "obj_branch",
+      "layers": [
+        "logical"
+      ],
+      "name": "Branch"
+    },
+    {
+      "attributes": [
+        {
+          "id": "att_charity_number",
+          "logicalType": "string",
+          "name": "Charity number",
+          "nullable": false
+        }
+      ],
+      "id": "obj_charity",
+      "layers": [
+        "logical"
+      ],
+      "name": "Charity",
+      "supertype": "obj_organization"
+    },
+    {
+      "attributes": [
+        {
+          "id": "att_stock_ticker",
+          "logicalType": "string",
+          "name": "Stock ticker",
+          "nullable": false
+        }
+      ],
+      "id": "obj_company",
+      "layers": [
+        "logical"
+      ],
+      "name": "Company",
+      "supertype": "obj_organization"
+    },
+    {
+      "attributes": [
+        {
+          "id": "att_application_number",
+          "keyRole": "primary",
+          "logicalType": "string",
+          "name": "Application number",
+          "nullable": false
+        }
+      ],
+      "id": "obj_loan_application",
+      "layers": [
+        "logical"
+      ],
+      "name": "Loan application"
+    },
+    {
+      "attributes": [
+        {
+          "id": "att_registration_number",
+          "logicalType": "string",
+          "name": "Registration number",
+          "nullable": false
+        },
+        {
+          "id": "att_incorporation_country",
+          "logicalType": "string",
+          "name": "Country of incorporation",
+          "nullable": false
+        }
+      ],
+      "id": "obj_organization",
+      "layers": [
+        "logical"
+      ],
+      "name": "Organization",
+      "supertype": "obj_party"
+    },
+    {
+      "attributes": [
+        {
+          "id": "att_party_number",
+          "keyRole": "primary",
+          "logicalType": "string",
+          "name": "Party number",
+          "nullable": false
+        },
+        {
+          "id": "att_party_name",
+          "logicalType": "string",
+          "name": "Party name",
+          "nullable": false
+        }
+      ],
+      "id": "obj_party",
+      "layers": [
+        "logical"
+      ],
+      "name": "Party",
+      "physicalization": {
+        "pattern": "subtype.rollup"
+      }
+    },
+    {
+      "attributes": [
+        {
+          "id": "att_birth_date",
+          "logicalType": "date",
+          "name": "Birth date",
+          "nullable": false
+        }
+      ],
+      "id": "obj_person",
+      "layers": [
+        "logical"
+      ],
+      "name": "Person",
+      "supertype": "obj_party"
+    },
+    {
+      "attributes": [
+        {
+          "id": "att_listing_code",
+          "keyRole": "primary",
+          "logicalType": "string",
+          "name": "Listing code",
+          "nullable": false
+        }
+      ],
+      "id": "obj_share_listing",
+      "layers": [
+        "logical"
+      ],
+      "name": "Share listing"
+    },
+    {
+      "attributes": [
+        {
+          "id": "att_trustee_count",
+          "logicalType": "integer",
+          "name": "Trustee count",
+          "nullable": false
+        }
+      ],
+      "id": "obj_trust",
+      "layers": [
+        "logical"
+      ],
+      "name": "Trust",
+      "supertype": "obj_organization"
+    }
+  ],
+  "relationships": [
+    {
+      "cardinality": "1:N",
+      "from": "obj_branch",
+      "id": "rel_branch_organization",
+      "name": "manages",
+      "physicalization": {
+        "params": {
+          "fkColumns": [
+            {
+              "attr": "att_branch_code",
+              "end": "from",
+              "name": "managing_branch_code"
+            }
+          ]
+        }
+      },
+      "to": "obj_organization",
+      "toOptional": false
+    },
+    {
+      "cardinality": "1:N",
+      "from": "obj_branch",
+      "id": "rel_branch_person",
+      "name": "serves",
+      "to": "obj_person",
+      "toOptional": false
+    },
+    {
+      "cardinality": "1:N",
+      "from": "obj_company",
+      "id": "rel_company_listing",
+      "name": "is listed as",
+      "to": "obj_share_listing",
+      "toOptional": false
+    },
+    {
+      "cardinality": "1:N",
+      "from": "obj_organization",
+      "id": "rel_organization_application",
+      "name": "applies for",
+      "to": "obj_loan_application",
+      "toOptional": false
+    }
+  ],
+  "physical": [
+    {
+      "columns": [
+        {
+          "id": "col_branch__branch_code",
+          "name": "branch_code",
+          "nullable": false,
+          "physicalType": "STRING",
+          "realizes": "att_branch_code"
+        },
+        {
+          "id": "col_branch__audit_loaded_at",
+          "name": "loaded_at",
+          "nullable": false,
+          "physicalType": "TIMESTAMP",
+          "role": "audit"
+        }
+      ],
+      "generatedBy": {
+        "engineVersion": "0.0.0",
+        "pattern": "1:1"
+      },
+      "id": "tbl_branch",
+      "name": "branch",
+      "primaryKey": [
+        "col_branch__branch_code"
+      ],
+      "realizes": [
+        "obj_branch"
+      ]
+    },
+    {
+      "columns": [
+        {
+          "id": "col_loan_application__application_number",
+          "name": "application_number",
+          "nullable": false,
+          "physicalType": "STRING",
+          "realizes": "att_application_number"
+        },
+        {
+          "id": "col_loan_application__party_number",
+          "name": "party_number",
+          "nullable": false,
+          "physicalType": "STRING",
+          "role": "foreignKey"
+        },
+        {
+          "id": "col_loan_application__audit_loaded_at",
+          "name": "loaded_at",
+          "nullable": false,
+          "physicalType": "TIMESTAMP",
+          "role": "audit"
+        }
+      ],
+      "foreignKeys": [
+        {
+          "columns": [
+            "col_loan_application__party_number"
+          ],
+          "realizes": "rel_organization_application",
+          "references": {
+            "columns": [
+              "col_party__party_number"
+            ],
+            "table": "tbl_party"
+          }
+        }
+      ],
+      "generatedBy": {
+        "engineVersion": "0.0.0",
+        "pattern": "1:1"
+      },
+      "id": "tbl_loan_application",
+      "name": "loan_application",
+      "primaryKey": [
+        "col_loan_application__application_number"
+      ],
+      "realizes": [
+        "obj_loan_application"
+      ]
+    },
+    {
+      "columns": [
+        {
+          "id": "col_party__party_number",
+          "name": "party_number",
+          "nullable": false,
+          "physicalType": "STRING",
+          "realizes": "att_party_number"
+        },
+        {
+          "id": "col_party__party_name",
+          "name": "party_name",
+          "nullable": false,
+          "physicalType": "STRING",
+          "realizes": "att_party_name"
+        },
+        {
+          "id": "col_party__branch_code",
+          "name": "managing_branch_code",
+          "nullable": true,
+          "physicalType": "STRING",
+          "role": "foreignKey"
+        },
+        {
+          "id": "col_party__branch_code_2",
+          "name": "branch_code",
+          "nullable": true,
+          "physicalType": "STRING",
+          "role": "foreignKey"
+        },
+        {
+          "id": "col_party__discriminator",
+          "name": "party_type",
+          "nullable": false,
+          "physicalType": "STRING",
+          "role": "discriminator"
+        },
+        {
+          "id": "col_party__registration_number",
+          "name": "registration_number",
+          "nullable": true,
+          "physicalType": "STRING",
+          "realizes": "att_registration_number"
+        },
+        {
+          "id": "col_party__incorporation_country",
+          "name": "country_of_incorporation",
+          "nullable": true,
+          "physicalType": "STRING",
+          "realizes": "att_incorporation_country"
+        },
+        {
+          "id": "col_party__charity_number",
+          "name": "charity_number",
+          "nullable": true,
+          "physicalType": "STRING",
+          "realizes": "att_charity_number"
+        },
+        {
+          "id": "col_party__stock_ticker",
+          "name": "stock_ticker",
+          "nullable": true,
+          "physicalType": "STRING",
+          "realizes": "att_stock_ticker"
+        },
+        {
+          "id": "col_party__trustee_count",
+          "name": "trustee_count",
+          "nullable": true,
+          "physicalType": "INT",
+          "realizes": "att_trustee_count"
+        },
+        {
+          "id": "col_party__birth_date",
+          "name": "birth_date",
+          "nullable": true,
+          "physicalType": "DATE",
+          "realizes": "att_birth_date"
+        },
+        {
+          "id": "col_party__audit_loaded_at",
+          "name": "loaded_at",
+          "nullable": false,
+          "physicalType": "TIMESTAMP",
+          "role": "audit"
+        }
+      ],
+      "foreignKeys": [
+        {
+          "columns": [
+            "col_party__branch_code"
+          ],
+          "realizes": "rel_branch_organization",
+          "references": {
+            "columns": [
+              "col_branch__branch_code"
+            ],
+            "table": "tbl_branch"
+          }
+        },
+        {
+          "columns": [
+            "col_party__branch_code_2"
+          ],
+          "realizes": "rel_branch_person",
+          "references": {
+            "columns": [
+              "col_branch__branch_code"
+            ],
+            "table": "tbl_branch"
+          }
+        }
+      ],
+      "generatedBy": {
+        "engineVersion": "0.0.0",
+        "pattern": "subtype.rollup"
+      },
+      "id": "tbl_party",
+      "name": "party",
+      "primaryKey": [
+        "col_party__party_number"
+      ],
+      "realizes": [
+        "obj_party",
+        "obj_organization",
+        "obj_charity",
+        "obj_company",
+        "obj_trust",
+        "obj_person"
+      ]
+    },
+    {
+      "columns": [
+        {
+          "id": "col_share_listing__listing_code",
+          "name": "listing_code",
+          "nullable": false,
+          "physicalType": "STRING",
+          "realizes": "att_listing_code"
+        },
+        {
+          "id": "col_share_listing__party_number",
+          "name": "party_number",
+          "nullable": false,
+          "physicalType": "STRING",
+          "role": "foreignKey"
+        },
+        {
+          "id": "col_share_listing__audit_loaded_at",
+          "name": "loaded_at",
+          "nullable": false,
+          "physicalType": "TIMESTAMP",
+          "role": "audit"
+        }
+      ],
+      "foreignKeys": [
+        {
+          "columns": [
+            "col_share_listing__party_number"
+          ],
+          "realizes": "rel_company_listing",
+          "references": {
+            "columns": [
+              "col_party__party_number"
+            ],
+            "table": "tbl_party"
+          }
+        }
+      ],
+      "generatedBy": {
+        "engineVersion": "0.0.0",
+        "pattern": "1:1"
+      },
+      "id": "tbl_share_listing",
+      "name": "share_listing",
+      "primaryKey": [
+        "col_share_listing__listing_code"
+      ],
+      "realizes": [
+        "obj_share_listing"
+      ]
+    }
+  ],
+  "diagrams": []
+}
