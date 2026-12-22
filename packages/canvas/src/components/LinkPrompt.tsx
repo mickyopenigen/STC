@@ -19,7 +19,7 @@ export function linkQuestion(doc: ModelDoc | null, ops: readonly ModelOp[]): Lin
   if (same.length)
     return {
       question: `${self ? `${from} is already linked to itself` : `${to} and ${from} are already linked`} by ${same.join(' and ')}. Add another relationship?`,
-      hint: 'Two make sense when they mean different things, such as a home address and a work address. Their foreign key columns may then need different names.',
+      hint: 'Two make sense when they mean different things, such as a home address and a work address. Name each one for what it means: foreign key columns that would clash are named after their relationship.',
       yes: 'Add another relationship',
     };
   if (!self) return undefined;
