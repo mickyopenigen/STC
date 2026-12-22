@@ -28,6 +28,24 @@ const APPROXIMATE = new Set(['FLOAT', 'REAL', 'DOUBLE']);
 /** Whitespace- and case-insensitive physical type comparison. */
 export const sameType = (a: string, b: string): boolean => a.replace(/\s+/g, '').toUpperCase() === b.replace(/\s+/g, '').toUpperCase();
 
+/** A DDL column type as a logical type and sizes, plus the physical type the imported column gets. */
+function typed(type: string, settings: ModelDoc['settings']) {
+  const m = /^([A-Za-z_]+)\s*(?:\(\s*(\d+)\s*(?:,\s*(\d+)\s*)?\))?$/.exec(type.trim());
+  const base = m?.[1]!.toUpperCase() ?? '';
+  const logicalType = TYPES[base] ?? 'string';
+  // A decimal needs precision and scale: Spark's DECIMAL defaults to (10,0); FLOAT/DOUBLE get (38,18) plus the override.
+  const sizes =
+    logicalType === 'decimal'
+      ? APPROXIMATE.has(base)
+        ? { precision: 38, scale: 18 }
+        : { precision: Number(m?.[2] ?? 10), scale: Number(m?.[3] ?? 0) }
+      : logicalType === 'string' && m?.[2] !== undefined
+        ? { length: Number(m[2]) }
+        : {};
+  const typ = physicalType({ logicalType, ...sizes }, settings);
+  return { base, logicalType, sizes, physical: typ !== undefined && sameType(typ, type) ? typ : type };
+}
+
 /** `customer_sk` -> `Customer sk`, which physicalizes back to `customer_sk`; other names stay as written. */
 const humanize = (n: string): string => (/^[a-z0-9]+(_[a-z0-9]+)*$/.test(n) ? n.charAt(0).toUpperCase() + n.slice(1).replace(/_/g, ' ') : n);
 
@@ -39,13 +57,16 @@ interface Target {
   keys: string[];
   /** Column name -> key attribute ID; undefined for a surrogate key. */
   attrOf: Map<string, string | undefined>;
+  /** Column name -> its physical type. */
+  typeOf: Map<string, string>;
 }
 
 /**
  * Pure: ImportIR -> model ops (D29, ARCHITECTURE Decision 16). Tables become logical objects with `1:1`
  * physicalization params (column name/type overrides, partitioning, clustering, properties) chosen so that
  * physicalize regenerates the source; FKs to a table's primary key become 1:N relationships (FK columns are then
- * generated, not attributes); all-FK tables become M:N bridges; CHECK `IN` lists become proposed VVLs and
+ * generated, not attributes), except FK columns in the primary key, CLUSTER BY or PARTITIONED BY, which become
+ * attributes declaring `fkOf` so they can carry the key role and clustering (D43); all-FK tables become M:N bridges; CHECK `IN` lists become proposed VVLs and
  * `>=`/`<=` become min/max. Nothing physical is written (D23). With `existing`, tables already in its physical
  * layer are left alone and only referenced.
  */
@@ -71,7 +92,7 @@ export function planImport(ir: ImportIR, existing?: ModelDoc, options: PlanImpor
     const objectId = t.realizes[0];
     if (!objectId?.startsWith('obj_')) return [];
     const col = (id: string) => t.columns.find((c) => c.id === id)!;
-    return [{ name: t.name, objectId, keys: (t.primaryKey ?? []).map((id) => col(id).name), attrOf: new Map(t.columns.map((c) => [c.name, c.realizes])) }];
+    return [{ name: t.name, objectId, keys: (t.primaryKey ?? []).map((id) => col(id).name), attrOf: new Map(t.columns.map((c) => [c.name, c.realizes])), typeOf: new Map(t.columns.map((c) => [c.name, c.physicalType])) }];
   });
   const fresh = ir.tables.filter((t) => {
     const known = targets.find((x) => x.name === t.name);
@@ -94,67 +115,77 @@ export function planImport(ir: ImportIR, existing?: ModelDoc, options: PlanImpor
   const objectOf = new Map<IrTable, Target>();
   for (const t of tables) {
     const keys = t.columns.filter((c) => pkCols(t).has(c.name)).map((c) => c.name);
-    objectOf.set(t, { name: t.name, objectId: newId('obj', humanize(t.name)), keys, attrOf: new Map() });
+    objectOf.set(t, { name: t.name, objectId: newId('obj', humanize(t.name)), keys, attrOf: new Map(), typeOf: new Map(t.columns.map((c) => [c.name, typed(c.type, settings).physical])) });
   }
   const resolve = (ref: IrName): Target | undefined =>
     [...objectOf].find(([t]) => sameTable(t, ref))?.[1] ?? (ref.schema === undefined || ref.schema === modelId ? targets.find((x) => x.name === ref.name) : undefined);
   /** FK column for each referenced key column, or why the FK cannot be a relationship. */
+  /** FK columns kept as attributes declaring fkOf (D43): those the primary key, CLUSTER BY or PARTITIONED BY name. */
+  const declares = (t: IrTable): Set<string> => new Set([...pkCols(t), ...(t.clusterBy ?? []), ...(t.partitionBy ?? [])]);
   const fkMap = (t: IrTable, fk: IrForeignKey): { to: Target; colFor: Map<string, string> } | string => {
     const to = resolve(fk.references);
     if (!to) return `References ${fk.references.name}, which is not an object table in this import or model (cross-model FKs need a registry link: stc registry link).`;
     const refs = fk.references.columns.length ? fk.references.columns : to.keys;
     if (!to.keys.length || refs.length !== fk.columns.length || refs.length !== to.keys.length || !to.keys.every((k) => refs.includes(k)))
       return `References columns of ${to.name} other than its primary key; kept as plain columns.`;
-    if (fk.columns.some((c) => pkCols(t).has(c)) && !isBridge(t)) return 'Its columns are part of the primary key (identifying relationships are not modelled); kept as plain columns.';
+    if (!isBridge(t) && refs.some((r, k) => declares(t).has(fk.columns[k]!) && !sameType(t.columns.find((c) => c.name === fk.columns[k])?.type ?? '', to.typeOf.get(r) ?? '')))
+      return `A column in the primary key, CLUSTER BY or PARTITIONED BY has a different type from the ${to.name} key it references; kept as plain columns.`;
     return { to, colFor: new Map(refs.map((r, k) => [r, fk.columns[k]!])) };
   };
-  const pins = (end: 'from' | 'to', m: { to: Target; colFor: Map<string, string> }): FkColumnPin[] =>
+  const pins = (end: 'from' | 'to', m: { to: Target; colFor: Map<string, string> }, skip = new Set<string>()): FkColumnPin[] =>
     m.to.keys.flatMap((k) => {
       const name = m.colFor.get(k)!;
       const attr = m.to.attrOf.get(k);
-      return name === k ? [] : [{ end, ...(attr !== undefined && { attr }), name }];
+      return name === k || skip.has(name) ? [] : [{ end, ...(attr !== undefined && { attr }), name }];
     });
   const vvls = new Map<string, string>();
 
-  for (const t of tables) {
+  // Pass 1 assigns every attribute ID first, so an fkOf or pin can name a key attribute of a table planned later.
+  const planned = tables.map((t) => {
     const self = objectOf.get(t)!;
-    const fks: { fk: IrForeignKey; m: { to: Target; colFor: Map<string, string> } }[] = [];
-    const generated = new Set<string>();
+    const fks: { fk: IrForeignKey; m: { to: Target; colFor: Map<string, string> }; id: string; relName: string }[] = [];
+    const claimed = new Set<string>();
     for (const fk of t.foreignKeys) {
       const m = fkMap(t, fk);
-      if (typeof m === 'string' || fk.columns.some((c) => generated.has(c))) {
+      if (typeof m === 'string' || fk.columns.some((c) => claimed.has(c))) {
         note(t.name, `FOREIGN KEY (${fk.columns.join(', ')})`, typeof m === 'string' ? m : 'Shares columns with another FK; kept as plain columns.');
         continue;
       }
-      fks.push({ fk, m });
-      fk.columns.forEach((c) => generated.add(c));
+      const relName = humanize(`${m.to.name}_${t.name}`);
+      fks.push({ fk, m, id: newId('rel', relName), relName });
+      fk.columns.forEach((c) => claimed.add(c));
     }
+    const generated = new Set([...claimed].filter((c) => !declares(t).has(c)));
+    for (const c of t.columns) if (!generated.has(c.name)) self.attrOf.set(c.name, newId('att', humanize(c.name)));
+    return { t, self, fks, generated };
+  });
+
+  for (const { t, self, fks, generated } of planned) {
+    /** Column -> the fkOf it declares and the key column's physical type. */
+    const fkOf = new Map(
+      fks.flatMap(({ m, id }) =>
+        [...m.colFor].filter(([, c]) => !generated.has(c)).map(([k, c]) => {
+          const attr = m.to.attrOf.get(k);
+          return [c, { fkOf: { relationship: id, ...(attr !== undefined && { attr }) }, keyType: m.to.typeOf.get(k)! }] as const;
+        }),
+      ),
+    );
     objectOps.push({ op: 'addObject', id: self.objectId, name: humanize(t.name), layers: ['logical'], ...(t.comment !== undefined && { fields: { description: t.comment } }) });
 
     const columns: { attr: string; physicalName?: string; physicalType?: string }[] = [];
     for (const c of t.columns) {
       if (generated.has(c.name)) continue;
       const name = humanize(c.name);
-      const id = newId('att', name);
-      self.attrOf.set(c.name, id);
-      const m = /^([A-Za-z_]+)\s*(?:\(\s*(\d+)\s*(?:,\s*(\d+)\s*)?\))?$/.exec(c.type.trim());
-      const base = m?.[1]!.toUpperCase() ?? '';
-      const logicalType = TYPES[base] ?? 'string';
-      // A decimal needs precision and scale: Spark's DECIMAL defaults to (10,0); FLOAT/DOUBLE get (38,18) plus the override.
-      const sizes =
-        logicalType === 'decimal'
-          ? APPROXIMATE.has(base)
-            ? { precision: 38, scale: 18 }
-            : { precision: Number(m?.[2] ?? 10), scale: Number(m?.[3] ?? 0) }
-          : logicalType === 'string' && m?.[2] !== undefined
-            ? { length: Number(m[2]) }
-            : {};
+      const id = self.attrOf.get(c.name)!;
+      const fk = fkOf.get(c.name);
+      const { base, logicalType, sizes, physical } = typed(c.type, settings);
       if (!TYPES[base] || APPROXIMATE.has(base)) note(t.name, `${c.name} ${c.type}`, `No exact logical type; imported as ${logicalType} with a physicalType override.`);
       const pk = pkCols(t).has(c.name);
       const fields: Record<string, unknown> = {
         ...sizes,
         ...(c.comment !== undefined && { description: c.comment }),
         ...(pk && { keyRole: 'primary' }),
+        ...(fk && { fkOf: fk.fkOf }),
         ...(c.notNull ? { nullable: false } : pk ? { nullable: true } : {}),
       };
       for (const ck of t.checks.filter((x) => x.column === c.name)) {
@@ -176,10 +207,11 @@ export function planImport(ir: ImportIR, existing?: ModelDoc, options: PlanImpor
         if (ck.max !== undefined) fields.max = ck.max;
       }
       objectOps.push({ op: 'addAttribute', objectId: self.objectId, id, name, logicalType, ...(Object.keys(fields).length && { fields }) } as ModelOp);
-      const typ = physicalType({ logicalType, ...sizes }, settings);
+      // A declared FK column's type must equal the key's exactly (fkMap checked they are the same type).
+      const want = fk?.keyType ?? physical;
       const o = {
         ...(physicalName(name, ns) !== c.name && { physicalName: c.name }),
-        ...((typ === undefined || !sameType(typ, c.type)) && { physicalType: c.type }),
+        ...(physicalType({ logicalType, ...sizes }, settings) !== want && { physicalType: want }),
       };
       if (Object.keys(o).length) columns.push({ attr: id, ...o });
     }
@@ -189,7 +221,7 @@ export function planImport(ir: ImportIR, existing?: ModelDoc, options: PlanImpor
     const attrs = (what: string, cols: string[] | undefined): string[] | undefined => {
       if (!cols) return undefined;
       if (cols.every((c) => self.attrOf.has(c))) return cols.map((c) => self.attrOf.get(c)!);
-      note(t.name, `${what} (${cols.join(', ')})`, 'Names a column that is not an attribute (an FK column or unknown); not imported.');
+      note(t.name, `${what} (${cols.join(', ')})`, 'Names a column the table does not have; not imported.');
       return undefined;
     };
     const [partitionBy, clusterBy] = [attrs('PARTITIONED BY', t.partitionBy), attrs('CLUSTER BY', t.clusterBy)];
@@ -202,13 +234,11 @@ export function planImport(ir: ImportIR, existing?: ModelDoc, options: PlanImpor
     };
     if (Object.keys(params).length) objectOps.push({ op: 'setPhysicalization', target: self.objectId, physicalization: { pattern: '1:1', params } } as ModelOp);
 
-    // FK columns become relationships with pinned column names (D43 default); the declared-attribute form (fkOf) is not emitted.
-    for (const { fk, m } of fks) {
-      const relName = humanize(`${m.to.name}_${t.name}`);
-      const id = newId('rel', relName);
+    // FK columns become relationships with pinned column names (D43 default), or attributes declaring fkOf (above).
+    for (const { fk, m, id, relName } of fks) {
       const notNull = fk.columns.every((c) => t.columns.find((x) => x.name === c)?.notNull);
       relOps.push({ op: 'addRelationship', id, name: relName, from: m.to.objectId, to: self.objectId, cardinality: '1:N', ...(notNull && { toOptional: false }) });
-      const fkColumns = pins('from', m);
+      const fkColumns = pins('from', m, new Set(fkOf.keys()));
       if (fkColumns.length) relOps.push({ op: 'setPhysicalization', target: id, physicalization: { params: { fkColumns } } } as ModelOp);
     }
   }

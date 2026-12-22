@@ -472,6 +472,10 @@
         "logicalType": "bigint",
         "fields": {
           "keyRole": "primary",
+          "fkOf": {
+            "relationship": "rel_repayment_repayment_line",
+            "attr": "att_repayment_id"
+          },
           "nullable": false
         }
       },
@@ -509,6 +513,15 @@
             ]
           }
         }
+      },
+      {
+        "op": "addRelationship",
+        "id": "rel_repayment_repayment_line",
+        "name": "Repayment repayment line",
+        "from": "obj_repayment",
+        "to": "obj_repayment_line",
+        "cardinality": "1:N",
+        "toOptional": false
       },
       {
         "op": "addRelationship",
@@ -584,11 +597,6 @@
         "table": "repayment",
         "item": "CHECK (amount > 0)",
         "message": "Only IN lists and >=/<= bounds on a non-FK column are imported."
-      },
-      {
-        "table": "repayment_line",
-        "item": "FOREIGN KEY (repayment_id)",
-        "message": "Its columns are part of the primary key (identifying relationships are not modelled); kept as plain columns."
       }
     ]
   },
@@ -615,8 +623,13 @@
     },
     {
       "table": "repayment_line",
+      "item": "column order",
+      "message": "Source [\"repayment_id\",\"line_no\"]; regenerated [\"line_no\",\"repayment_id\"]."
+    },
+    {
+      "table": "repayment_line",
       "item": "foreign keys",
-      "message": "Source [{\"name\":\"repayment_line_fk\",\"columns\":[\"repayment_id\"],\"references\":{\"name\":\"repayment\",\"columns\":[\"repayment_id\"]}}]; regenerated []."
+      "message": "Source [{\"name\":\"repayment_line_fk\",\"columns\":[\"repayment_id\"],\"references\":{\"name\":\"repayment\",\"columns\":[\"repayment_id\"]}}]; regenerated [{\"name\":\"repayment_line_repayment_id_fk\",\"columns\":[\"repayment_id\"],\"references\":{\"name\":\"repayment\",\"columns\":[\"repayment_id\"]}}]."
     },
     {
       "table": "branch_partner",
