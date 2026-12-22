@@ -84,6 +84,8 @@ async function setText(label, value, key = 'Enter') {
     await field(label).press(key);
   });
 }
+/** Label of one picker in the relationship sentence. */
+const howMany = (half) => pop().locator('.stc-sentence select').nth(half === 'has' ? 0 : 1).getAttribute('aria-label');
 const choose = (label, value) => act(() => field(label).selectOption(value));
 async function addAttr(name, type) {
   return act(async () => {
@@ -746,15 +748,15 @@ const steps = {
     return PASS(`From = ${f} (the dropped-on parent), To = ${t}.`);
   },
   'r-card': async () => {
-    const rej = await choose('Cardinality', 'M:N');
+    const rej = await choose(await howMany('belongs'), 'one or more');
     const r = (await doc()).relationships.find((x) => x.name === 'Holds');
-    return (r.cardinality === 'M:N' ? PASS : FAIL)(`cardinality ${r.cardinality} ${rej}`);
+    return (r.cardinality === 'M:N' ? PASS : FAIL)(`"${(await pop().locator('.stc-sentence strong').allInnerTexts()).join(' / ')}": cardinality ${r.cardinality} ${rej}`);
   },
   'r-optional': async () => {
     const id = (await doc()).relationships.find((x) => x.name === 'Holds').id;
     const ends = () => page.locator(`.react-flow__edge[data-id="${id}"] path.react-flow__edge-path`).evaluate((p) => `${p.getAttribute('marker-start')} / ${p.getAttribute('marker-end')}`);
     const before = await ends();
-    const rej = await choose('From optional (a from need not have a to)', 'true');
+    const rej = await choose(await howMany('has'), 'zero or more');
     const after = await ends();
     const r = (await doc()).relationships.find((x) => x.name === 'Holds');
     return (after.includes('optional') ? PASS : FAIL)(`fromOptional=${r.fromOptional}; edge ends ${before} -> ${after} (D58: fromOptional drawn on the "to" end). ${rej}`);
@@ -1275,7 +1277,7 @@ const steps = {
   'fk-edge': async () => {
     const edge = page.locator('.react-flow__edge[data-id="rel_account_loans"]');
     const title = await edge.locator('title').textContent().catch(() => null);
-    return (title === 'Loan holds the foreign key: Loan → Account via account_number' ? PASS : FAIL)(`Edge tooltip: "${title}".`);
+    return (title === 'Each Account has many Loan; each Loan belongs to one Account.\nLoan holds the foreign key: Loan → Account via account_number' ? PASS : FAIL)(`Edge tooltip: "${title}".`);
   },
   'fk-hint': async () => {
     let shown = '';

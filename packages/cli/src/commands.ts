@@ -75,7 +75,7 @@ import {
   type CommandResult,
   type CommandSpec,
 } from './command.js';
-import { irFromUnityCatalog, parseDatabricksDdl, planImport, renderDiffHtml, renderDiffMarkdown, unityCatalogQueries, verifyImport, type ImportIR, type ImportReportItem, type UcRows } from '@stc/generators';
+import { irFromUnityCatalog, parseDatabricksDdl, planImport, renderDiffHtml, renderDiffMarkdown, reportImport, unityCatalogQueries, type ImportIR, type ImportReportItem, type UcRows } from '@stc/generators';
 import { databricksAuth, runStatement, UcError } from './unity-catalog.js';
 import { HostError, STDIN, type Host } from './host.js';
 import { toJson } from './render.js';
@@ -617,8 +617,7 @@ export const importDdl: CommandSpec<ImportDdlInput, ImportDdlData> = {
     r.data
       ? [
           `Imported into ${r.data.file} (model ${r.data.modelId}, ${r.data.ops} op(s)).`,
-          ...r.data.unmapped.map((u) => `unmapped ${u.table ? `${u.table}: ` : ''}${u.item}: ${u.message}`),
-          ...r.data.residuals.map((u) => `residual ${u.table ? `${u.table}: ` : ''}${u.item}: ${u.message}`),
+          ...(r.report?.length ? r.report : ['Everything was carried over exactly.']),
         ].join('\n')
       : '',
 };
@@ -671,9 +670,9 @@ async function importInto(
   if (!phys.ok) return fail(phys.errors.map(inFile(f)));
   const invalid = validateText('model', phys.text, { gate: 'validate', registry }).filter((d) => d.severity === 'error');
   if (invalid.length) return fail(invalid.map(inFile(f)));
-  const residuals = verifyImport(ir, (load(phys.text, modelKind) as { doc: ModelDoc }).doc, registry);
+  const { residuals, lines } = reportImport(ir, plan.unmapped, (load(phys.text, modelKind) as { doc: ModelDoc }).doc, registry);
   await host.writeTextAtomic(file!, phys.text);
-  return finish({ file: f, modelId: plan.modelId, ops: plan.ops.length, unmapped: plan.unmapped, residuals }, [], [f]);
+  return { ...finish({ file: f, modelId: plan.modelId, ops: plan.ops.length, unmapped: plan.unmapped, residuals }, [], [f]), report: lines };
 }
 
 // ── import unity-catalog ─────────────────────────────────────────────────────

@@ -30,7 +30,7 @@ export interface PhysCtx {
   type(t: TypedValue, path: string, objectId: string): string;
   /** PHYS_PARAM_INVALID with the specific remedy, and fixes when one is machine-applicable. */
   invalid(path: string, objectId: string, message: string, hint: string, fixes?: Fix[]): void;
-  /** PHYS_PARAM_IGNORED: a param that does not apply to the pattern; generation proceeds without it. */
+  /** PHYS_PARAM_IGNORED: a param that does not apply to the pattern, or a subtype.* pattern without kinds; generation proceeds without it. */
   ignored(path: string, objectId: string, message: string, hint: string, fixes?: Fix[]): void;
   /** The object/relationship `params[key]`, else `settings[key]` (#85), with the pointer it came from ('' for a link param). */
   setting<K extends OverridableSetting>(key: K, params: Partial<Pick<Settings, K>> | undefined, paramsPath: string): { value: Settings[K]; path: string };

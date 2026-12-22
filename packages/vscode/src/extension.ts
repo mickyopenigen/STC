@@ -329,11 +329,10 @@ async function importDdlCommand(sqlUri?: vscode.Uri): Promise<void> {
     return void vscode.window.showErrorMessage(`${vscode.workspace.asRelativePath(uri)} already exists. Choose a new file name.`);
   await vscode.workspace.fs.writeFile(uri, new TextEncoder().encode(r.text));
   await vscode.commands.executeCommand('vscode.openWith', uri, VIEW_TYPE);
-  const left = [...r.unmapped.map((u) => ['Not imported', u] as const), ...r.residuals.map((u) => ['Imported differently', u] as const)];
-  if (!left.length) return;
+  if (!r.report.length) return;
   output.appendLine(`Import of ${vscode.workspace.asRelativePath(sqlUri)} into ${vscode.workspace.asRelativePath(uri)}:`);
-  for (const [what, u] of left) output.appendLine(`  ${what}: ${u.table ? `${u.table}: ` : ''}${u.item}: ${u.message}`);
-  if (await vscode.window.showWarningMessage(`${left.length} item(s) in the DDL could not be carried over exactly.`, 'Show details')) output.show();
+  for (const line of r.report) output.appendLine(line);
+  if (await vscode.window.showWarningMessage(`The model differs from the DDL: ${r.report[0]}`, 'Show details')) output.show();
 }
 
 /**

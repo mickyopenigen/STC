@@ -168,11 +168,9 @@ describe('canvas actions emit one op batch each', () => {
     const { batch } = setup();
     selectObject('Customer');
     fireEvent.click(button('Customer address'));
-    fireEvent.change(field('Cardinality'), { target: { value: '1:N' } });
-    expect(batch()).toEqual([{ op: 'updateRelationship', id: 'rel_customer_address', set: { cardinality: '1:N' } }]);
-    fireEvent.change(field('To optional (a to need not have a from)'), { target: { value: 'false' } });
-    expect(batch()).toEqual([{ op: 'updateRelationship', id: 'rel_customer_address', set: { toOptional: false } }]);
-    fireEvent.change(field('From optional (a from need not have a to)'), { target: { value: 'true' } });
+    fireEvent.change(field('How many Customer each Address belongs to'), { target: { value: 'exactly one' } });
+    expect(batch()).toEqual([{ op: 'updateRelationship', id: 'rel_customer_address', set: { cardinality: '1:N', toOptional: false } }]);
+    fireEvent.change(field('How many Address each Customer has'), { target: { value: 'zero or more' } });
     expect(batch()).toEqual([{ op: 'updateRelationship', id: 'rel_customer_address', set: { fromOptional: true } }]);
     type('Parameters (JSON)', '{"tableName":"cust_addr"}');
     expect(batch()).toEqual([
@@ -611,6 +609,20 @@ describe('subtypes (#147, plain words #152)', () => {
     expect(phys.textContent).toContain('Stored with Account (a table per kind).');
     fireEvent.click(screen.getByRole('button', { name: 'Account' }));
     expect(screen.getByRole('complementary', { name: 'Properties of object Account' })).toBeTruthy();
+  });
+
+  it('a "Store kinds as" setting without kinds shows the warning and a reset that clears it (#234)', () => {
+    const doc = product(...edit.setPhysicalization('obj_account', { pattern: 'subtype.rollup', history: 'scd2', params: { discriminatorColumn: 'account_kind' } }));
+    const { diagnostics } = physicalize(doc);
+    const posted: ModelOpBatch[] = [];
+    render(<PropertiesPanel doc={doc} selection={{ kind: 'object', id: 'obj_account' }} select={() => {}} emit={(ops) => void posted.push(ops)} diagnostics={diagnostics} />);
+    const note = 'Account has no kinds, so its "Store kinds as" setting is ignored and it is stored in its own table. Reset it, or make another object a kind of Account.';
+    expect(plainText(doc, diagnostics.find((d) => d.objectId === 'obj_account')!)).toBe(note);
+    expect(screen.getByRole('note').textContent).toContain(note);
+    expect(screen.getByRole('note').closest('details')!.open).toBe(true);
+    fireEvent.click(screen.getByRole('button', { name: 'Reset to its own table' }));
+    expect(posted).toEqual([edit.setPhysicalization('obj_account', { pattern: '1:1', history: 'scd2' })]);
+    expect(physicalize(apply(doc, posted[0]!)).diagnostics.filter((d) => d.objectId === 'obj_account')).toEqual([]);
   });
 
   it('rollup shows the discriminatorColumn param, set and cleared within params', () => {

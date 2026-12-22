@@ -18,6 +18,8 @@ export interface CommandResult<O = Record<string, unknown>> {
   data?: O;
   diagnostics: CliDiagnostic[];
   writes: string[];
+  /** Lines for the human renderer only; `renderJson` leaves them out. */
+  report?: string[];
 }
 
 export interface CommandSpec<I = never, O = Record<string, unknown>> {

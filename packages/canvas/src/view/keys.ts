@@ -8,7 +8,7 @@ export const NOT_REFERENCED = 'Not referenced by any table yet';
 /** `loan.account_number → account.account_number` */
 export const pairText = (table: string, column: string, refTable: string, refColumn: string): string => `${table}.${column} → ${refTable}.${refColumn}`;
 
-const objectName = (doc: ModelDoc, id: string): string => doc.objects.find((o) => o.id === id)?.name ?? id;
+export const objectName = (doc: ModelDoc, id: string): string => doc.objects.find((o) => o.id === id)?.name ?? id;
 
 /** `loan.account_number → account.account_number (Account's business key)`, plus a pinned or declared name. */
 export function pairLine(doc: ModelDoc, m: FkMapping, e: FkEnd, p: FkPair): string {

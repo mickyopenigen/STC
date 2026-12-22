@@ -256,7 +256,8 @@ function statement(src: string, st: Tok[], ir: ImportIR): void {
     if (i < st.length) fail('Expected the end of the statement');
     return;
   }
-  need('CREATE');
+  const ONLY = 'Only CREATE TABLE, CREATE VIEW and ALTER TABLE ADD CONSTRAINT are imported';
+  if (!kw('CREATE')) fail(ONLY);
   kw('OR', 'REPLACE');
   if (kw('TABLE') || kw('EXTERNAL', 'TABLE')) {
     kw('IF', 'NOT', 'EXISTS');
@@ -304,7 +305,7 @@ function statement(src: string, st: Tok[], ir: ImportIR): void {
   }
   if (!kw('TEMPORARY')) kw('TEMP');
   kw('MATERIALIZED');
-  if (!kw('VIEW')) fail('Only CREATE TABLE, CREATE VIEW and ALTER TABLE ADD CONSTRAINT are imported');
+  if (!kw('VIEW')) fail(ONLY);
   kw('IF', 'NOT', 'EXISTS');
   const v: IrView = { ...qname(), query: '' };
   if (isOp(st[i], '(')) {

@@ -257,6 +257,16 @@ describe('P3a acceptance criteria (CLI against examples/retail-lending)', () => 
     }
   });
 
+  it('import ddl prints a plain grouped report, and --json has no trace of it (#227)', async () => {
+    write('lending.sql', readFileSync(new URL('../../generators/test/fixtures/lending.sql', import.meta.url), 'utf8'));
+    const human = await stc('import', 'ddl', 'lending.sql', '--out', 'a.model.json');
+    expect(human.exitCode).toBe(0);
+    expectGolden(import.meta.url, 'import-ddl-lending.txt', human.stdout);
+    const r = await json('import', 'ddl', 'lending.sql', '--out', 'b.model.json');
+    expect(Object.keys(r.result)).toEqual(['ok', 'exitCode', 'data', 'diagnostics', 'writes']);
+    expect(Object.keys(r.result.data)).toEqual(['file', 'modelId', 'ops', 'residuals', 'unmapped']);
+  });
+
   describe('AC5: stc import unity-catalog against recorded information_schema responses', () => {
     const RECORDED = JSON.parse(readFileSync(new URL('fixtures/unity-catalog/product.json', import.meta.url), 'utf8')) as Record<string, unknown>;
     const QUERIES = unityCatalogQueries('main');
@@ -276,11 +286,14 @@ describe('P3a acceptance criteria (CLI against examples/retail-lending)', () => 
         }
         return new Response(JSON.stringify(status === 200 ? RECORDED[key] : { error_code: 'PERMISSION_DENIED', message: 'No access to the warehouse.' }), { status });
       }) as typeof globalThis.fetch;
-      const run = (...argv: string[]) => runCli([...argv, '--json'], { ...createNodeHost(dir), env: (k: string) => env[k], fetch });
-      return async (...argv: string[]) => {
-        const r = await run('import', 'unity-catalog', '--warehouse', 'wh-fictional', '--catalog', 'main', '--schema', 'product', ...argv);
+      const host = { ...createNodeHost(dir), env: (k: string) => env[k], fetch };
+      const run = (...argv: string[]) => runCli([...argv, '--json'], host);
+      const args = ['import', 'unity-catalog', '--warehouse', 'wh-fictional', '--catalog', 'main', '--schema', 'product'];
+      const json = async (...argv: string[]) => {
+        const r = await run(...args, ...argv);
         return { ...r, result: JSON.parse(r.stdout) };
       };
+      return Object.assign(json, { human: (...argv: string[]) => runCli([...args, ...argv], host) });
     };
 
     it('AC5: round-trips the product schema via a ~/.databrickscfg profile, issuing only SELECTs', async () => {
@@ -298,6 +311,16 @@ describe('P3a acceptance criteria (CLI against examples/retail-lending)', () => 
       expect((await stc('compile', 'ddl-databricks', PRODUCT, '--out', 'again')).exitCode).toBe(0);
       expect(read('again/deploy.sql')).toBe(before);
     }, 10_000);
+
+    it('prints the same plain report as import ddl', async () => {
+      const r = await uc({ DATABRICKS_HOST: URL_, DATABRICKS_TOKEN: 'fictional-token' }).human('--out', 'uc.model.json');
+      expect(r.stdout).toBe(
+        'Imported into uc.model.json (model product, 11 op(s)).\n' +
+          '1 lost, 0 changed, 0 proposed, 0 harmless difference(s).\n' +
+          'Lost:\n' +
+          '  information_schema: CHECK constraints, CLUSTER BY and table properties are not in information_schema; not imported.\n',
+      );
+    });
 
     it('exits 2 without credentials and 3 on an API error, writing nothing', async () => {
       const before = read(PRODUCT);
