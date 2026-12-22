@@ -130,7 +130,6 @@ export function planImport(ir: ImportIR, existing?: ModelDoc, options: PlanImpor
       fk.columns.forEach((c) => generated.add(c));
     }
     objectOps.push({ op: 'addObject', id: self.objectId, name: humanize(t.name), layers: ['logical'], ...(t.comment !== undefined && { fields: { description: t.comment } }) });
-    if (tableName(humanize(t.name), ns) !== t.name) note(t.name, 'table name', `Physicalizes as ${tableName(humanize(t.name), ns)}; table names cannot be pinned.`);
 
     const columns: { attr: string; physicalName?: string; physicalType?: string }[] = [];
     for (const c of t.columns) {
@@ -195,6 +194,7 @@ export function planImport(ir: ImportIR, existing?: ModelDoc, options: PlanImpor
     };
     const [partitionBy, clusterBy] = [attrs('PARTITIONED BY', t.partitionBy), attrs('CLUSTER BY', t.clusterBy)];
     const params = {
+      ...(tableName(humanize(t.name), ns) !== t.name && { tableName: t.name }),
       ...(columns.length && { columns }),
       ...(partitionBy && { partitionBy }),
       ...(clusterBy && { clusterBy }),

@@ -251,6 +251,32 @@ describe('naming standard', () => {
   });
 });
 
+describe('object table name pin (D71)', () => {
+  const d = doc(productText);
+  const pin = (m: ModelDoc, id: string, tableName: string): ModelDoc => ({
+    ...m,
+    objects: m.objects.map((o) => (o.id === id ? { ...o, physicalization: { pattern: o.physicalization?.pattern ?? '1:1', ...o.physicalization, params: { ...o.physicalization?.params, tableName } } } : o)),
+  });
+
+  it('names the table without changing its ID; a pin that collides is a NAMING_VIOLATION error', () => {
+    const r = physicalize(pin(d, 'obj_loan', 'legacy_loans'));
+    expect(r.diagnostics).toEqual([]);
+    expect(r.physical.find((t) => t.id === 'tbl_loan')?.name).toBe('legacy_loans');
+    const clash = physicalize(pin(d, 'obj_loan', 'ACCOUNT')).diagnostics;
+    expect(clash.map((x) => [x.code, x.severity, x.objectId])).toContainEqual(['NAMING_VIOLATION', 'error', 'obj_loan']);
+    expect(physicalize(pin(d, 'obj_loan', 'Legacy-Loans')).diagnostics.map((x) => [x.code, x.path])).toEqual([['NAMING_STYLE', '/objects/1/physicalization/params/tableName']]);
+  });
+
+  it('pins a split kind table; on a rolled-up kind it is ignored', () => {
+    const party = fx('party.model.json');
+    const split = doc(party.replace('"pattern": "subtype.rollup"', '"pattern": "subtype.split"'));
+    expect(physicalize(pin(split, 'obj_person', 'individual')).physical.find((t) => t.id === 'tbl_person')?.name).toBe('individual');
+    const rolled = physicalize(pin(doc(party), 'obj_person', 'individual'));
+    expect(rolled.diagnostics.map((x) => [x.code, x.objectId])).toEqual([['PHYS_PARAM_IGNORED', 'obj_person']]);
+    expect(rolled.physical).toEqual(physicalize(doc(party)).physical);
+  });
+});
+
 describe('subtype patterns', () => {
   const rollupText = fx('party.model.json');
   const splitText = rollupText.replace('"pattern": "subtype.rollup"', '"pattern": "subtype.split"');
