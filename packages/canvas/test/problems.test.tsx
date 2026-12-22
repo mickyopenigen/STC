@@ -142,6 +142,17 @@ describe('problem words', () => {
     ).toContain('Loan keeps history but has no key, so its versions cannot be told apart. Set Key to Primary on an attribute, or set Surrogate key › Key kind to a generated number or UUID.');
   });
 
+  it('keeps the remedy for a column name used twice, and names the field only for a name that breaks the standard', () => {
+    const hints = (m: ModelDoc) => {
+      const r = physicalizeText(JSON.stringify(m), {});
+      return r.ok ? [] : r.errors.map((e) => problemHint(m, e));
+    };
+    const twice = edited((m) => obj(m, 'obj_loan').attributes.slice(0, 2).forEach((a) => (a.name = 'Same')));
+    expect(hints(twice)).toEqual(['Rename one of the two logical elements, or pin a different physical name.']);
+    const reserved = edited((m) => ((m.settings.namingStandard = { ...m.settings.namingStandard, reservedWords: ['principal'] }), delete obj(m, 'obj_loan').physicalization));
+    expect(hints(reserved)).toEqual(['Rename the attribute, or set its column name in Loan › Physicalization › Column overrides.']);
+  });
+
   it('says which table is out of date, and to fix errors first while Physicalize would refuse', () => {
     const drift = (m: ModelDoc) => validateText('model', JSON.stringify(m), { gate: 'validate' }).filter((x) => x.code === 'PHYSICAL_DRIFT').map((x) => problemText(m, x));
     const missing = edited((m) => (m.physical = m.physical.filter((t) => t.id !== 'tbl_loan')));

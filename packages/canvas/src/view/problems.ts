@@ -106,8 +106,9 @@ export const problemText = (doc: ModelDoc, d: Diagnostic): string => plainText(d
 export function problemHint(doc: ModelDoc, d: Diagnostic): string | undefined {
   if (plainText(doc, d)) return undefined;
   const { selection, group } = problemTarget(doc, d);
-  // The logical name breaks the naming standard (a pinned name's hint already says what to pin).
-  if ((d.code === 'NAMING_VIOLATION' || d.code === 'NAMING_STYLE') && !d.path.includes('/physicalization')) {
+  // The logical name breaks the naming standard. A pinned name's hint already says what to pin, and a name used twice
+  // (reported at the element, not its name) has its own remedy.
+  if ((d.code === 'NAMING_VIOLATION' || d.code === 'NAMING_STYLE') && d.path.endsWith('/name') && !d.path.includes('/physicalization')) {
     if (selection?.kind === 'attribute') return `Rename the attribute, or set its column name in ${group} › Physicalization › ${objectParams.columns.title}.`;
     if (selection?.kind === 'object') return `Rename ${group}, or set ${group} › Physicalization › ${objectParams.tableName.title}.`;
   }
