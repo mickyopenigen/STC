@@ -148,26 +148,6 @@
       {
         "op": "addAttribute",
         "objectId": "obj_payment",
-        "id": "att_acct_no_3",
-        "name": "ACCT_NO",
-        "logicalType": "string",
-        "fields": {
-          "nullable": false
-        }
-      },
-      {
-        "op": "addAttribute",
-        "objectId": "obj_payment",
-        "id": "att_line_no_2",
-        "name": "LINE_NO",
-        "logicalType": "integer",
-        "fields": {
-          "nullable": false
-        }
-      },
-      {
-        "op": "addAttribute",
-        "objectId": "obj_payment",
         "id": "att_pay_amt",
         "name": "PAY_AMT",
         "logicalType": "decimal",
@@ -187,14 +167,6 @@
               {
                 "attr": "att_pay_id",
                 "physicalName": "PAY_ID"
-              },
-              {
-                "attr": "att_acct_no_3",
-                "physicalName": "ACCT_NO"
-              },
-              {
-                "attr": "att_line_no_2",
-                "physicalName": "LINE_NO"
               },
               {
                 "attr": "att_pay_amt",
@@ -226,9 +198,16 @@
       {
         "op": "addAttribute",
         "objectId": "obj_reminder",
-        "id": "att_line_no_3",
-        "name": "LINE_NO",
-        "logicalType": "integer"
+        "id": "att_acct_no_3",
+        "name": "ACCT_NO",
+        "logicalType": "string",
+        "fields": {
+          "fkOf": {
+            "relationship": "rel_loan_hdr_reminder",
+            "attr": "att_acct_no"
+          },
+          "nullable": false
+        }
       },
       {
         "op": "addAttribute",
@@ -253,81 +232,12 @@
                 "physicalName": "REM_ID"
               },
               {
-                "attr": "att_line_no_3",
-                "physicalName": "LINE_NO"
+                "attr": "att_acct_no_3",
+                "physicalName": "ACCT_NO"
               },
               {
                 "attr": "att_stat_cd",
                 "physicalName": "STAT_CD"
-              }
-            ]
-          }
-        }
-      },
-      {
-        "op": "addObject",
-        "id": "obj_pay_sched",
-        "name": "PAY_SCHED",
-        "layers": [
-          "logical"
-        ]
-      },
-      {
-        "op": "addAttribute",
-        "objectId": "obj_pay_sched",
-        "id": "att_pay_id_2",
-        "name": "PAY_ID",
-        "logicalType": "bigint",
-        "fields": {
-          "keyRole": "primary",
-          "fkOf": {
-            "relationship": "rel_payment_pay_sched",
-            "attr": "att_pay_id"
-          },
-          "nullable": false
-        }
-      },
-      {
-        "op": "addAttribute",
-        "objectId": "obj_pay_sched",
-        "id": "att_acct_no_4",
-        "name": "ACCT_NO",
-        "logicalType": "string",
-        "fields": {
-          "keyRole": "primary",
-          "nullable": false
-        }
-      },
-      {
-        "op": "addAttribute",
-        "objectId": "obj_pay_sched",
-        "id": "att_line_no_4",
-        "name": "LINE_NO",
-        "logicalType": "integer",
-        "fields": {
-          "keyRole": "primary",
-          "nullable": false
-        }
-      },
-      {
-        "op": "setPhysicalization",
-        "target": "obj_pay_sched",
-        "physicalization": {
-          "pattern": "1:1",
-          "params": {
-            "tableName": "PAY_SCHED",
-            "columns": [
-              {
-                "attr": "att_pay_id_2",
-                "physicalName": "PAY_ID"
-              },
-              {
-                "attr": "att_acct_no_4",
-                "physicalName": "ACCT_NO"
-              },
-              {
-                "attr": "att_line_no_4",
-                "physicalName": "LINE_NO"
               }
             ]
           }
@@ -344,12 +254,44 @@
       },
       {
         "op": "addRelationship",
+        "id": "rel_loan_sched_payment",
+        "name": "LOAN_SCHED_PAYMENT",
+        "from": "obj_loan_sched",
+        "to": "obj_payment",
+        "cardinality": "1:N",
+        "toOptional": false
+      },
+      {
+        "op": "addRelationship",
         "id": "rel_loan_hdr_reminder",
         "name": "LOAN_HDR_REMINDER",
         "from": "obj_loan_hdr",
         "to": "obj_reminder",
         "cardinality": "1:N",
         "toOptional": false
+      },
+      {
+        "op": "addRelationship",
+        "id": "rel_loan_sched_reminder",
+        "name": "LOAN_SCHED_REMINDER",
+        "from": "obj_loan_sched",
+        "to": "obj_reminder",
+        "cardinality": "1:N"
+      },
+      {
+        "op": "setPhysicalization",
+        "target": "rel_loan_sched_reminder",
+        "physicalization": {
+          "params": {
+            "fkColumns": [
+              {
+                "end": "from",
+                "attr": "att_acct_no_2",
+                "name": "ACCT_NO"
+              }
+            ]
+          }
+        }
       },
       {
         "op": "addRelationship",
@@ -376,12 +318,21 @@
       },
       {
         "op": "addRelationship",
-        "id": "rel_payment_pay_sched",
-        "name": "PAYMENT_PAY_SCHED",
+        "id": "rel_pay_sched",
+        "name": "PAY_SCHED",
         "from": "obj_payment",
-        "to": "obj_pay_sched",
-        "cardinality": "1:N",
-        "toOptional": false
+        "to": "obj_loan_sched",
+        "cardinality": "M:N"
+      },
+      {
+        "op": "setPhysicalization",
+        "target": "rel_pay_sched",
+        "physicalization": {
+          "pattern": "bridge",
+          "params": {
+            "tableName": "PAY_SCHED"
+          }
+        }
       }
     ],
     "unmapped": [
@@ -390,24 +341,6 @@
         "table": "OPEN_REMINDER",
         "item": "CREATE VIEW",
         "message": "Views are not imported."
-      },
-      {
-        "category": "lost",
-        "table": "PAYMENT",
-        "item": "FOREIGN KEY (ACCT_NO, LINE_NO)",
-        "message": "The primary key of LOAN_SCHED contains a foreign key column, which a relationship cannot reference yet; kept as plain columns."
-      },
-      {
-        "category": "lost",
-        "table": "REMINDER",
-        "item": "FOREIGN KEY (ACCT_NO, LINE_NO)",
-        "message": "The primary key of LOAN_SCHED contains a foreign key column, which a relationship cannot reference yet; kept as plain columns."
-      },
-      {
-        "category": "lost",
-        "table": "PAY_SCHED",
-        "item": "FOREIGN KEY (ACCT_NO, LINE_NO)",
-        "message": "The primary key of LOAN_SCHED contains a foreign key column, which a relationship cannot reference yet; kept as plain columns."
       },
       {
         "category": "proposed",
@@ -443,16 +376,16 @@
       "message": "Source {\"name\":\"PK_PAYMENT\",\"columns\":[\"PAY_ID\"]}; regenerated {\"name\":\"PAYMENT_pk\",\"columns\":[\"PAY_ID\"]}."
     },
     {
-      "category": "lost",
+      "category": "changed",
       "table": "PAYMENT",
       "item": "foreign keys",
-      "message": "Source [{\"name\":\"FK_PAY_SCHED\",\"columns\":[\"ACCT_NO\",\"LINE_NO\"],\"references\":{\"name\":\"LOAN_SCHED\",\"columns\":[\"ACCT_NO\",\"LINE_NO\"]}}]; regenerated []."
+      "message": "Source [{\"name\":\"FK_PAY_SCHED\",\"columns\":[\"ACCT_NO\",\"LINE_NO\"],\"references\":{\"name\":\"LOAN_SCHED\",\"columns\":[\"ACCT_NO\",\"LINE_NO\"]}}]; regenerated [{\"name\":\"PAYMENT_ACCT_NO_LINE_NO_fk\",\"columns\":[\"ACCT_NO\",\"LINE_NO\"],\"references\":{\"name\":\"LOAN_SCHED\",\"columns\":[\"ACCT_NO\",\"LINE_NO\"]}}]."
     },
     {
       "category": "changed",
       "table": "REMINDER",
       "item": "column order",
-      "message": "Source [\"REM_ID\",\"ACCT_NO\",\"LINE_NO\",\"PREV_REM_ID\",\"STAT_CD\"]; regenerated [\"REM_ID\",\"ACCT_NO\",\"PREV_REM_ID\",\"LINE_NO\",\"STAT_CD\"]."
+      "message": "Source [\"REM_ID\",\"ACCT_NO\",\"LINE_NO\",\"PREV_REM_ID\",\"STAT_CD\"]; regenerated [\"REM_ID\",\"LINE_NO\",\"PREV_REM_ID\",\"ACCT_NO\",\"STAT_CD\"]."
     },
     {
       "category": "changed",
@@ -461,10 +394,10 @@
       "message": "Source {\"name\":\"PK_REMINDER\",\"columns\":[\"REM_ID\"]}; regenerated {\"name\":\"REMINDER_pk\",\"columns\":[\"REM_ID\"]}."
     },
     {
-      "category": "lost",
+      "category": "changed",
       "table": "REMINDER",
       "item": "foreign keys",
-      "message": "Source [{\"name\":\"FK_REM_LOAN\",\"columns\":[\"ACCT_NO\"],\"references\":{\"name\":\"LOAN_HDR\",\"columns\":[\"ACCT_NO\"]}},{\"name\":\"FK_REM_PREV\",\"columns\":[\"PREV_REM_ID\"],\"references\":{\"name\":\"REMINDER\",\"columns\":[\"REM_ID\"]}},{\"name\":\"FK_REM_SCHED\",\"columns\":[\"ACCT_NO\",\"LINE_NO\"],\"references\":{\"name\":\"LOAN_SCHED\",\"columns\":[\"ACCT_NO\",\"LINE_NO\"]}}]; regenerated [{\"name\":\"REMINDER_ACCT_NO_fk\",\"columns\":[\"ACCT_NO\"],\"references\":{\"name\":\"LOAN_HDR\",\"columns\":[\"ACCT_NO\"]}},{\"name\":\"REMINDER_PREV_REM_ID_fk\",\"columns\":[\"PREV_REM_ID\"],\"references\":{\"name\":\"REMINDER\",\"columns\":[\"REM_ID\"]}}]."
+      "message": "Source [{\"name\":\"FK_REM_LOAN\",\"columns\":[\"ACCT_NO\"],\"references\":{\"name\":\"LOAN_HDR\",\"columns\":[\"ACCT_NO\"]}},{\"name\":\"FK_REM_PREV\",\"columns\":[\"PREV_REM_ID\"],\"references\":{\"name\":\"REMINDER\",\"columns\":[\"REM_ID\"]}},{\"name\":\"FK_REM_SCHED\",\"columns\":[\"ACCT_NO\",\"LINE_NO\"],\"references\":{\"name\":\"LOAN_SCHED\",\"columns\":[\"ACCT_NO\",\"LINE_NO\"]}}]; regenerated [{\"name\":\"REMINDER_ACCT_NO_LINE_NO_fk\",\"columns\":[\"ACCT_NO\",\"LINE_NO\"],\"references\":{\"name\":\"LOAN_SCHED\",\"columns\":[\"ACCT_NO\",\"LINE_NO\"]}},{\"name\":\"REMINDER_ACCT_NO_fk\",\"columns\":[\"ACCT_NO\"],\"references\":{\"name\":\"LOAN_HDR\",\"columns\":[\"ACCT_NO\"]}},{\"name\":\"REMINDER_PREV_REM_ID_fk\",\"columns\":[\"PREV_REM_ID\"],\"references\":{\"name\":\"REMINDER\",\"columns\":[\"REM_ID\"]}}]."
     },
     {
       "category": "changed",
@@ -479,10 +412,10 @@
       "message": "Source {\"name\":\"PK_PAY_SCHED\",\"columns\":[\"PAY_ID\",\"ACCT_NO\",\"LINE_NO\"]}; regenerated {\"name\":\"PAY_SCHED_pk\",\"columns\":[\"PAY_ID\",\"ACCT_NO\",\"LINE_NO\"]}."
     },
     {
-      "category": "lost",
+      "category": "changed",
       "table": "PAY_SCHED",
       "item": "foreign keys",
-      "message": "Source [{\"name\":\"FK_PS_PAY\",\"columns\":[\"PAY_ID\"],\"references\":{\"name\":\"PAYMENT\",\"columns\":[\"PAY_ID\"]}},{\"name\":\"FK_PS_SCHED\",\"columns\":[\"ACCT_NO\",\"LINE_NO\"],\"references\":{\"name\":\"LOAN_SCHED\",\"columns\":[\"ACCT_NO\",\"LINE_NO\"]}}]; regenerated [{\"name\":\"PAY_SCHED_PAY_ID_fk\",\"columns\":[\"PAY_ID\"],\"references\":{\"name\":\"PAYMENT\",\"columns\":[\"PAY_ID\"]}}]."
+      "message": "Source [{\"name\":\"FK_PS_PAY\",\"columns\":[\"PAY_ID\"],\"references\":{\"name\":\"PAYMENT\",\"columns\":[\"PAY_ID\"]}},{\"name\":\"FK_PS_SCHED\",\"columns\":[\"ACCT_NO\",\"LINE_NO\"],\"references\":{\"name\":\"LOAN_SCHED\",\"columns\":[\"ACCT_NO\",\"LINE_NO\"]}}]; regenerated [{\"name\":\"PAY_SCHED_ACCT_NO_LINE_NO_fk\",\"columns\":[\"ACCT_NO\",\"LINE_NO\"],\"references\":{\"name\":\"LOAN_SCHED\",\"columns\":[\"ACCT_NO\",\"LINE_NO\"]}},{\"name\":\"PAY_SCHED_PAY_ID_fk\",\"columns\":[\"PAY_ID\"],\"references\":{\"name\":\"PAYMENT\",\"columns\":[\"PAY_ID\"]}}]."
     }
   ]
 }

@@ -179,7 +179,6 @@ describe('import ddl of hand-written DDL', () => {
 
   describe('composite FKs (#221)', () => {
     const composite = readFileSync(new URL('fixtures/composite-fk.sql', import.meta.url), 'utf8');
-    const LINE_FK = 'FOREIGN KEY (ACCT_NO, LINE_NO)';
 
     it.each([
       ['composite-fk.sql', composite],
@@ -200,22 +199,15 @@ describe('import ddl of hand-written DDL', () => {
       }
     });
 
-    it('keeps the columns as plain attributes, reports the FK lost, and files each item under its category (golden)', () => {
+    it('keeps every FK and reports only what is lost, each item under its category (golden)', () => {
       const ir = parseDatabricksDdl(composite);
       const plan = planImport(ir);
       expect(plan.unmapped.map((u) => [u.category, u.table, u.item])).toEqual([
         ['lost', 'OPEN_REMINDER', 'CREATE VIEW'],
-        ['lost', 'PAYMENT', LINE_FK],
-        ['lost', 'REMINDER', LINE_FK],
-        ['lost', 'PAY_SCHED', LINE_FK],
         ['proposed', 'REMINDER', "CHECK (STAT_CD IN ('OPEN', 'SENT'))"],
       ]);
       const residuals = verifyImport(ir, importDdl(ir));
-      expect(residuals.filter((r) => r.category === 'lost').map((r) => [r.table, r.item])).toEqual([
-        ['PAYMENT', 'foreign keys'],
-        ['REMINDER', 'foreign keys'],
-        ['PAY_SCHED', 'foreign keys'],
-      ]);
+      expect(residuals.filter((r) => r.category === 'lost').map((r) => [r.table, r.item])).toEqual([]);
       expect(residuals).toContainEqual(expect.objectContaining({ category: 'changed', table: 'LOAN_SCHED', item: 'foreign keys' })); // renamed only
       expectGolden(import.meta.url, 'import/composite-fk.json', JSON.stringify({ plan, residuals }, null, 2) + '\n');
     });
@@ -224,8 +216,109 @@ describe('import ddl of hand-written DDL', () => {
       const [header, child, payment] = composite.split(/(?=^CREATE )/m).slice(1);
       const base = importDdl(parseDatabricksDdl(header! + child!));
       const plan = planImport(parseDatabricksDdl(payment!), base);
-      expect(plan.unmapped.map((u) => [u.category, u.item])).toEqual([['lost', LINE_FK]]);
-      expect(plan.ops.flatMap((o) => (o.op === 'addAttribute' ? [o.name] : []))).toEqual(['PAY_ID', 'ACCT_NO', 'LINE_NO', 'PAY_AMT']);
+      expect(plan.unmapped).toEqual([]);
+      expect(plan.ops.flatMap((o) => (o.op === 'addAttribute' ? [o.name] : []))).toEqual(['PAY_ID', 'PAY_AMT']);
+      // REMINDER shares ACCT_NO between both parents, one of which holds the other's key.
+      const reminder = planImport(parseDatabricksDdl(composite.slice(composite.indexOf('CREATE TABLE REMINDER'), composite.indexOf('-- Made only of FKs'))), base);
+      expect(reminder.unmapped.filter((u) => u.category === 'lost')).toEqual([]);
+      const into = applyModelText(serialize(base, modelKind), reminder.ops, {}, 'required');
+      if (!into.ok) throw new Error(JSON.stringify(into.errors));
+      const table = (load(into.text, modelKind) as { doc: ModelDoc }).doc.physical.find((t) => t.name === 'REMINDER')!;
+      expect(table.columns.map((c) => c.name).sort()).toEqual(['ACCT_NO', 'LINE_NO', 'PREV_REM_ID', 'REM_ID', 'STAT_CD']);
+      expect(table.foreignKeys).toHaveLength(3);
+    });
+
+    /** Names are generated and column order may move, which the report counts as harmless. */
+    const shape = (x: ImportIR) =>
+      x.tables
+        .map((t) => ({
+          name: t.name,
+          columns: [...t.columns].sort((a, b) => (a.name < b.name ? -1 : 1)),
+          key: t.primaryKey?.columns,
+          fks: t.foreignKeys.map((f) => [f.references.name, f.columns.map((c, i) => [c, f.references.columns[i]]).sort()].join()).sort(),
+        }))
+        .sort((a, b) => (a.name < b.name ? -1 : 1));
+    const LOAN = 'CREATE TABLE s.loan (loan_id STRING NOT NULL, PRIMARY KEY (loan_id));';
+    const INSTALMENT = 'CREATE TABLE s.instalment (loan_id STRING NOT NULL, instalment_no INT NOT NULL, PRIMARY KEY (loan_id, instalment_no), FOREIGN KEY (loan_id) REFERENCES s.loan (loan_id));';
+
+    it.each([
+      ['a composite chain', `${LOAN} ${INSTALMENT}
+        CREATE TABLE s.waiver (loan_id STRING NOT NULL, instalment_no INT NOT NULL, waiver_no INT NOT NULL, PRIMARY KEY (loan_id, instalment_no, waiver_no), FOREIGN KEY (loan_id, instalment_no) REFERENCES s.instalment (loan_id, instalment_no));
+        CREATE TABLE s.note (note_id INT NOT NULL, loan_id STRING, instalment_no INT, waiver_no INT, PRIMARY KEY (note_id), FOREIGN KEY (waiver_no, loan_id, instalment_no) REFERENCES s.waiver (waiver_no, loan_id, instalment_no));`],
+      ['a shared column, NOT NULL next to a nullable one', `${LOAN} ${INSTALMENT}
+        CREATE TABLE s.payment (payment_id INT NOT NULL, loan_id STRING NOT NULL, instalment_no INT, PRIMARY KEY (payment_id), FOREIGN KEY (loan_id) REFERENCES s.loan (loan_id), FOREIGN KEY (loan_id, instalment_no) REFERENCES s.instalment (loan_id, instalment_no));`],
+      ['the same with only the composite FK', `${LOAN} ${INSTALMENT}
+        CREATE TABLE s.payment (payment_id INT NOT NULL, loan_id STRING NOT NULL, instalment_no INT, PRIMARY KEY (payment_id), FOREIGN KEY (loan_id, instalment_no) REFERENCES s.instalment (loan_id, instalment_no));`],
+      ['two links to one parent, one keeping the plain name', `${LOAN}
+        CREATE TABLE s.payment (payment_id INT NOT NULL, loan_id STRING NOT NULL, old_loan STRING, PRIMARY KEY (payment_id), FOREIGN KEY (old_loan) REFERENCES s.loan (loan_id), FOREIGN KEY (loan_id) REFERENCES s.loan (loan_id));`],
+      ['two composite links to one parent that share a column', `${LOAN} ${INSTALMENT}
+        CREATE TABLE s.swap (swap_id INT NOT NULL, loan_id STRING NOT NULL, old_no INT NOT NULL, new_no INT NOT NULL, PRIMARY KEY (swap_id), FOREIGN KEY (loan_id, old_no) REFERENCES s.instalment (loan_id, instalment_no), FOREIGN KEY (loan_id, new_no) REFERENCES s.instalment (loan_id, instalment_no));`],
+      ['a self-reference sharing part of a key that is itself an FK', `CREATE TABLE s.branch (branch_no INT NOT NULL, PRIMARY KEY (branch_no));
+        CREATE TABLE s.officer (branch_no INT NOT NULL, officer_no INT NOT NULL, lead_no INT, PRIMARY KEY (branch_no, officer_no), FOREIGN KEY (branch_no, lead_no) REFERENCES s.officer (branch_no, officer_no), FOREIGN KEY (branch_no) REFERENCES s.branch (branch_no));`],
+      ['keys that inherit from each other in a loop', `CREATE TABLE s.a (id INT NOT NULL, x INT, PRIMARY KEY (id), FOREIGN KEY (id) REFERENCES s.b (id));
+        CREATE TABLE s.b (id INT NOT NULL, x INT, PRIMARY KEY (id), FOREIGN KEY (id) REFERENCES s.a (id));
+        CREATE TABLE s.c (id INT NOT NULL, x INT, PRIMARY KEY (x), FOREIGN KEY (id) REFERENCES s.b (id), FOREIGN KEY (id) REFERENCES s.a (id));`.replace('x INT, PRIMARY KEY (x)', 'x INT NOT NULL, PRIMARY KEY (x)')],
+      ['types written differently along a chain', `CREATE TABLE s.region (code varchar(4) NOT NULL, PRIMARY KEY (code));
+        CREATE TABLE s.branch (code VARCHAR(4) NOT NULL, PRIMARY KEY (code), FOREIGN KEY (code) REFERENCES s.region (code));
+        CREATE TABLE s.desk (code VARCHAR( 4 ) NOT NULL, PRIMARY KEY (code), FOREIGN KEY (code) REFERENCES s.branch (code), FOREIGN KEY (code) REFERENCES s.region (code));`],
+      ['a table of two FKs that another table references', `${LOAN} CREATE TABLE s.borrower (borrower_id INT NOT NULL, PRIMARY KEY (borrower_id));
+        CREATE TABLE s.party (loan_id STRING NOT NULL, borrower_id INT NOT NULL, PRIMARY KEY (loan_id, borrower_id), FOREIGN KEY (loan_id) REFERENCES s.loan (loan_id), FOREIGN KEY (borrower_id) REFERENCES s.borrower (borrower_id));
+        CREATE TABLE s.consent (consent_id INT NOT NULL, loan_id STRING NOT NULL, borrower_id INT NOT NULL, PRIMARY KEY (consent_id), FOREIGN KEY (loan_id, borrower_id) REFERENCES s.party (loan_id, borrower_id));`],
+      ['a link table to a child, its FKs written the other way round', `${LOAN} ${INSTALMENT} CREATE TABLE s.fee (fee_id INT NOT NULL, PRIMARY KEY (fee_id));
+        CREATE TABLE s.fee_instalment (fee_id INT NOT NULL, loan_id STRING NOT NULL, instalment_no INT NOT NULL, PRIMARY KEY (fee_id, loan_id, instalment_no), FOREIGN KEY (loan_id, instalment_no) REFERENCES s.instalment (loan_id, instalment_no), FOREIGN KEY (fee_id) REFERENCES s.fee (fee_id));`],
+    ])('round-trips every table, column, key and FK (#217): %s', (_, ddl) => {
+      for (const text of [ddl, ddl.split(/(?=CREATE TABLE)/).reverse().join('')]) {
+        const ir = parseDatabricksDdl(text);
+        const plan = planImport(ir);
+        expect(plan.unmapped).toEqual([]);
+        const model = importDdl(ir);
+        const out = ddlDatabricks.compile(model, undefined, {})[0]!.content;
+        const types = (x: ReturnType<typeof shape>) => JSON.parse(JSON.stringify(x).replace(/varchar\( ?4 ?\)/gi, 'VARCHAR(4)'));
+        expect(types(shape(parseDatabricksDdl(out)))).toEqual(types(shape(ir)));
+        expect(reportImport(ir, plan.unmapped, model).lines.slice(0, 1).join()).toMatch(/^(0 lost, 0 changed, 0 proposed, .*)?$/);
+        // The next compile against the imported model has nothing to change.
+        const again = physicalizeText(serialize(model, modelKind));
+        if (!again.ok) throw new Error(JSON.stringify(again.errors));
+        const next = (load(again.text, modelKind) as { doc: ModelDoc }).doc;
+        expect(ddlDatabricks.compile(next, undefined, { mode: 'alter', from: model }).map((a) => a.content.replace(/^--.*$/gm, '').trim()).join('')).toBe('');
+      }
+    });
+
+    it('declares a shared column on one relationship and pins it on the other', () => {
+      const plan = planImport(parseDatabricksDdl(`${LOAN} ${INSTALMENT}
+        CREATE TABLE s.payment (payment_id INT NOT NULL, loan_id STRING NOT NULL, instalment_no INT NOT NULL, PRIMARY KEY (payment_id), FOREIGN KEY (loan_id) REFERENCES s.loan (loan_id), FOREIGN KEY (loan_id, instalment_no) REFERENCES s.instalment (loan_id, instalment_no));`));
+      expect(plan.ops.flatMap((o) => (o.op === 'addAttribute' && o.fields?.fkOf && o.objectId === 'obj_payment' ? [[o.name, o.fields.fkOf]] : []))).toEqual([['Loan id', { relationship: 'rel_loan_payment', attr: 'att_loan_id' }]]);
+      expect(plan.ops.filter((o) => o.op === 'setPhysicalization')).toEqual([
+        { op: 'setPhysicalization', target: 'rel_instalment_payment', physicalization: { params: { fkColumns: [{ end: 'from', attr: 'att_loan_id_2', name: 'loan_id' }] } } },
+      ]);
+    });
+
+    it('reports an FK whose shared column would need two keys, and one the source repeats', () => {
+      const ir = parseDatabricksDdl(`${LOAN} CREATE TABLE s.card (card_id STRING NOT NULL, PRIMARY KEY (card_id));
+        CREATE TABLE s.fee (fee_id INT NOT NULL, ref STRING, PRIMARY KEY (fee_id), FOREIGN KEY (ref) REFERENCES s.loan (loan_id), FOREIGN KEY (ref) REFERENCES s.card (card_id), FOREIGN KEY (ref) REFERENCES s.loan (loan_id));`);
+      const plan = planImport(ir);
+      expect(reportImport(ir, plan.unmapped, importDdl(ir)).lines.slice(0, 5)).toEqual([
+        '1 lost, 1 changed, 0 proposed, 5 harmless difference(s).',
+        'Lost:',
+        '  fee: FOREIGN KEY (ref): It shares a column with another foreign key that leads to a different key; the columns are kept, without this foreign key.',
+        'Changed:',
+        '  fee: FOREIGN KEY (ref): The source has this foreign key to loan more than once; kept once.',
+      ]);
+    });
+
+    it('imports the same from Unity Catalog', () => {
+      const col = (table_name: string, column_name: string, full_data_type: string, is_nullable = 'NO') => ({ table_name, column_name, full_data_type, is_nullable, comment: null, partition_index: null });
+      const fk = (table_name: string, constraint_name: string, column_name: string, ref_table: string, ref_column: string) => ({ table_name, constraint_name, column_name, ref_schema: 's', ref_table, ref_column });
+      const pk = (table_name: string, column_name: string) => ({ table_name, constraint_name: `${table_name}_pk`, column_name });
+      const ir = irFromUnityCatalog('main', 's', {
+        tables: ['instalment', 'loan', 'payment'].map((table_name) => ({ table_name, table_type: 'MANAGED', data_source_format: 'DELTA', comment: null })),
+        columns: [col('instalment', 'loan_id', 'string'), col('instalment', 'instalment_no', 'int'), col('loan', 'loan_id', 'string'), col('payment', 'payment_id', 'int'), col('payment', 'loan_id', 'string'), col('payment', 'instalment_no', 'int', 'YES')],
+        primaryKeys: [pk('instalment', 'loan_id'), pk('instalment', 'instalment_no'), pk('loan', 'loan_id'), pk('payment', 'payment_id')],
+        foreignKeys: [fk('instalment', 'i_fk', 'loan_id', 'loan', 'loan_id'), fk('payment', 'p1_fk', 'loan_id', 'instalment', 'loan_id'), fk('payment', 'p1_fk', 'instalment_no', 'instalment', 'instalment_no'), fk('payment', 'p2_fk', 'loan_id', 'loan', 'loan_id')],
+      });
+      const out = parseDatabricksDdl(ddlDatabricks.compile(importDdl(ir), undefined, {})[0]!.content);
+      const upper = (x: ReturnType<typeof shape>) => x.map((t) => ({ ...t, columns: t.columns.map((c) => ({ ...c, type: c.type.toUpperCase() })) }));
+      expect(upper(shape(out))).toEqual(upper(shape(ir)));
     });
 
     it('reports a column the model does not regenerate as lost', () => {
@@ -241,17 +334,17 @@ describe('import ddl of hand-written DDL', () => {
     const report = (ir: ImportIR, model = importDdl(ir)): string[] => reportImport(ir, planImport(ir).unmapped, model).lines;
 
     it('groups the items, counts harmless ones, lists a lost FK once and prints no JSON', () => {
-      const lines = report(parseDatabricksDdl(composite));
-      expect(lines[0]).toBe('4 lost, 1 changed, 1 proposed, 10 harmless difference(s).');
+      const lines = report(parseDatabricksDdl(`${composite} ALTER TABLE PAYMENT ADD CONSTRAINT FK_PAY_REM FOREIGN KEY (PAY_ID) REFERENCES REMINDER (PREV_REM_ID);`));
+      expect(lines[0]).toBe('2 lost, 1 changed, 1 proposed, 13 harmless difference(s).');
       expect(lines.filter((l) => l.startsWith('  PAYMENT: '))).toEqual([
-        '  PAYMENT: FOREIGN KEY (ACCT_NO, LINE_NO): The primary key of LOAN_SCHED contains a foreign key column, which a relationship cannot reference yet; kept as plain columns.',
+        '  PAYMENT: FOREIGN KEY (PAY_ID): References columns of REMINDER other than its primary key; kept as plain columns.',
       ]);
-      expect(lines.at(-1)).toBe('Harmless (only names or order differ): 9 renamed constraint(s), 1 table(s) with reordered columns.');
+      expect(lines.at(-1)).toBe('Harmless (only names or order differ): 12 renamed constraint(s), 1 table(s) with reordered columns.');
       expect(lines.join('\n')).not.toMatch(/[{}]|\["/);
     });
 
     it('still lists a loss the plan did not explain, next to one it did', () => {
-      const ir = parseDatabricksDdl(composite);
+      const ir = parseDatabricksDdl(`${composite} ALTER TABLE REMINDER ADD CONSTRAINT FK_REM_PAY FOREIGN KEY (REM_ID) REFERENCES PAYMENT (PAY_AMT);`);
       const model = importDdl(ir);
       const reminder = model.physical.find((t) => t.name === 'REMINDER')!;
       reminder.foreignKeys = reminder.foreignKeys!.slice(1);
