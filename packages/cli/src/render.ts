@@ -11,7 +11,7 @@ const PLAIN = layout([]);
 export const toJson = (value: unknown): string => serialize(value, PLAIN);
 
 /** What `--json` prints, and (P2) what MCP returns. */
-export const renderJson = (result: CommandResult<unknown>): string => serialize(result, RESULT);
+export const renderJson = (result: CommandResult<unknown>): string => serialize({ ...result, report: undefined }, RESULT);
 
 /** `severity CODE path (op n): message`, then an indented `fix:` line (the hint, else the code's generic fix). */
 const lines = (d: CliDiagnostic, indent: string): string[] => {

@@ -157,12 +157,21 @@ export const CODES = {
   FK_ATTRIBUTE_INVALID: {
     severity: 'error',
     gates: ALL,
-    description: 'An attribute declared as a relationship FK (fkOf, D43) is on the wrong side, does not match a key the relationship references, has a different physical type, is declared or pinned twice, or takes its value from itself in a loop.',
-    fix: "Point fkOf at a key the relationship references, match the key's physical type, remove the duplicate declaration or pin, or break the loop.",
+    description: 'An attribute declared as a relationship FK (fkOf, D43) is on the wrong side, does not match a key the relationship references, has a different physical type, or is declared or pinned twice.',
+    fix: "Point fkOf at a key the relationship references, match the key's physical type, or remove the duplicate declaration or pin.",
     explain:
       'An attribute may stand in for one FK column of a local 1:1 or 1:N relationship (fkOf). It must sit on the relationship\'s to object, reference a key the from end actually uses (see fkReferences), ' +
-      'have exactly the same physical type as that key (no widening: INT cannot reference BIGINT), and be the only declaration or pin for that column. When keys are inherited (a key attribute that is itself fkOf), the chain must end at an attribute or surrogate key that supplies the value, not loop back. M:N relationships use a bridge and cannot take declared FK attributes. ' +
+      'have exactly the same physical type as that key (no widening: INT cannot reference BIGINT), and be the only declaration or pin for that column. M:N relationships use a bridge and cannot take declared FK attributes. ' +
       'Fix the fkOf target or the attribute type (updateAttribute), or remove fkOf to let physicalization derive the column.',
+  },
+  FK_ATTRIBUTE_LOOP: {
+    severity: 'warning',
+    gates: ALL,
+    description: 'Key attributes inherit their value from each other in a loop through fkOf (D75), so no table assigns the value first.',
+    fix: 'Remove fkOf from the attribute whose object first assigns the value, or set settings.diagnostics.FK_ATTRIBUTE_LOOP to off if the loop is intended.',
+    explain:
+      'An inherited key attribute (one with fkOf) takes its value from the key attribute it references, and a chain of them normally ends at an attribute or surrogate key that supplies the value. Here the chain leads back to itself through several attributes. ' +
+      'The tables and FKs are still generated correctly, so this is a warning, but it usually means one relationship points the wrong way. An attribute that references itself, as in a self-reference that shares part of the key, is not reported.',
   },
   REALIZES_LAYER_INVALID: {
     severity: 'warning',
@@ -257,10 +266,11 @@ export const CODES = {
   PHYS_PARAM_IGNORED: {
     severity: 'warning',
     gates: ['validate', 'check'],
-    description: 'A physicalization param does not apply to the chosen pattern (e.g. a relationship tableName without bridge, tableName on a rolled-up kind, discriminatorColumn without subtype.rollup, history on a rolled-up subtype), so generation ignores it.',
+    description: 'A physicalization param does not apply to the chosen pattern (e.g. a relationship tableName without bridge, tableName on a rolled-up kind, discriminatorColumn without subtype.rollup, history on a rolled-up subtype), or a subtype.* pattern is set on an object with no kinds (D77), so generation ignores it.',
     fix: 'Remove the param or change the pattern.',
     explain:
       'Some params only mean something for one pattern: a relationship tableName and to-end FK pins for bridge, discriminatorColumn for subtype.rollup. With another pattern the engine generates the table without them. ' +
+      'In the same way subtype.rollup and subtype.split only mean something on an object that has kinds: without any (for example after its last kind was deleted) the object is stored as 1:1, keeping its history and other params. ' +
       'Remove the param (setPhysicalization), or switch to the pattern it belongs to.',
   },
   BUSINESS_KEY_CONFLICT: {

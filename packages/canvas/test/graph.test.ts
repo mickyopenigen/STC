@@ -24,7 +24,7 @@ describe('buildGraph', () => {
           label: 'Customer address',
           fromEnd: 'many',
           toEnd: 'many',
-          title: 'Neither object holds a foreign key: table customer_address links them, with a foreign key to each.',
+          title: 'Each Customer has many Address; each Address belongs to many Customer.\nNeither object holds a foreign key: table customer_address links them, with a foreign key to each.',
         },
       },
     ]);

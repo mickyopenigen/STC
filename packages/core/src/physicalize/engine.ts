@@ -29,7 +29,7 @@ export interface PhysCtx {
   type(t: TypedValue, path: string, objectId: string): string;
   /** PHYS_PARAM_INVALID with the specific remedy, and fixes when one is machine-applicable. */
   invalid(path: string, objectId: string, message: string, hint: string, fixes?: Fix[]): void;
-  /** PHYS_PARAM_IGNORED: a param that does not apply to the pattern; generation proceeds without it. */
+  /** PHYS_PARAM_IGNORED: a param that does not apply to the pattern, or a subtype.* pattern without kinds; generation proceeds without it. */
   ignored(path: string, objectId: string, message: string, hint: string, fixes?: Fix[]): void;
   /** The object/relationship `params[key]`, else `settings[key]` (#85), with the pointer it came from ('' for a link param). */
   setting<K extends OverridableSetting>(key: K, params: Partial<Pick<Settings, K>> | undefined, paramsPath: string): { value: Settings[K]; path: string };
@@ -316,7 +316,7 @@ function objectTables(model: ModelDoc, ctx: PhysCtx, pattern: (id: string) => Pa
     .flatMap(({ object, path }) => pattern(object.physicalization?.pattern ?? '1:1').expand({ kind: 'object', object, path }, ctx));
 }
 
-/** A key inherited in a loop (D75): nothing supplies its value. Only key attributes can be referenced, so every loop is one. */
+/** Key attributes that inherit from each other in a loop (D75). One naming itself is a self-reference that shares part of the key: fine. */
 function keyLoops(inherits: ReadonlyMap<string, { from: string | undefined; path: string }>, ctx: PhysCtx): void {
   const seen = new Set<string>();
   for (const start of [...inherits.keys()].sort()) {
@@ -326,9 +326,9 @@ function keyLoops(inherits: ReadonlyMap<string, { from: string | undefined; path
       seen.add(id);
       chain.push(id);
     }
-    if (id === undefined || !chain.includes(id)) continue; // it ends at a value, or joins a chain already walked
+    if (id === undefined || !chain.includes(id) || inherits.get(id)!.from === id) continue; // it ends at a value, joins a chain already walked, or names itself
     const loop = [...chain.slice(chain.indexOf(id)), id].join(' -> ');
-    ctx.diags.push(diag('FK_ATTRIBUTE_INVALID', `${inherits.get(id)!.path}/fkOf`, id, `${id} takes its value from itself through fkOf (${loop}), so nothing supplies it.`, 'Remove fkOf from the attribute in the loop whose object first assigns the value.'));
+    ctx.diags.push(diag('FK_ATTRIBUTE_LOOP', `${inherits.get(id)!.path}/fkOf`, id, `${id} takes its value from itself through fkOf (${loop}), so no table assigns it first.`));
   }
 }
 

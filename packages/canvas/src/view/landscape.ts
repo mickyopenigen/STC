@@ -3,6 +3,7 @@
 import type { ModelDoc, RegistryDoc } from '@stc/schema';
 import type { GhostObject } from '../protocol.js';
 import { ends, GRID, NODE_W, type EdgeData } from './graph.js';
+import { relationshipSentence } from './sentence.js';
 
 const PAD = 2 * GRID;
 const ROW = 3 * GRID;
@@ -65,7 +66,7 @@ export function landscapeGraph(registry: RegistryDoc, doc?: ModelDoc, ghosts: re
     source: l.from,
     target: l.to,
     type: 'crowsfoot' as const,
-    data: { label: l.relationship, ...ends(l.cardinality) },
+    data: { label: l.relationship, ...ends(l.cardinality), title: relationshipSentence(l, nameOf(l.from), nameOf(l.to)) },
   }));
   return { nodes, edges };
 }

@@ -338,10 +338,41 @@ describe('subtype patterns', () => {
     expect(tables.find((t) => t.id === 'tbl_loan_application')?.foreignKeys?.[0]?.references).toEqual({ table: 'tbl_person', columns: ['col_person__party_sk'] });
   });
 
-  it('reports a subtype pattern without subtypes and a subtype with its own non-1:1 pattern', () => {
+  it.each(['subtype.rollup', 'subtype.split'] as const)('%s without kinds warns once and stores the object as 1:1, keeping history and params (D77)', (pattern) => {
     const d = doc(rollupText);
-    const lonely = { ...d, objects: d.objects.filter((o) => o.supertype === undefined) };
-    expect(physicalize(lonely).diagnostics.map((x) => [x.code, x.path])).toEqual([['PHYS_PARAM_INVALID', '/objects/2/physicalization/pattern']]);
+    const party = (physicalization: ModelDoc['objects'][number]['physicalization']): ModelDoc => ({
+      ...d,
+      objects: d.objects.filter((o) => o.supertype === undefined).map((o) => (o.id === 'obj_party' ? { ...o, physicalization } : o)),
+    });
+    const kept = { history: 'scd2' as const, params: { tableName: 'party_master', scd2: { validFrom: 'start_ts' } } };
+    const cases = [
+      [{ pattern }, { pattern: '1:1' }],
+      [{ pattern, params: { discriminatorColumn: 'kind' } }, { pattern: '1:1' }],
+      [{ ...kept, pattern, params: { ...kept.params, discriminatorColumn: 'kind' } }, { ...kept, pattern: '1:1' }],
+    ] as const;
+    for (const [set, plain] of cases) {
+      const r = physicalize(party(set));
+      expect(r.diagnostics.map((x) => [x.code, x.severity, x.path])).toEqual([['PHYS_PARAM_IGNORED', 'warning', '/objects/2/physicalization/pattern']]);
+      expect(r.diagnostics[0]?.fixes?.[0]?.ops).toEqual([{ op: 'setPhysicalization', target: 'obj_party', physicalization: plain }]);
+      expect(r.physical).toEqual(physicalize(party(plain)).physical);
+      expect(r.physical.find((t) => t.id === 'tbl_party')?.generatedBy.pattern).toBe('history' in plain ? 'scd2' : '1:1');
+    }
+    // A kind that is only conceptual is not stored, so it does not count.
+    const unticked: ModelDoc = { ...d, relationships: [], objects: d.objects.map((o) => (o.supertype ? { ...o, layers: ['conceptual'] } : o)) };
+    expect(physicalize(unticked).diagnostics.map((x) => x.code)).toEqual(['PHYS_PARAM_IGNORED']);
+  });
+
+  it('deleting the last kind leaves a model that physicalizes, with a warning and no drift (D77)', () => {
+    const d = doc(rollupText);
+    const model: ModelDoc = { ...d, objects: d.objects.filter((o) => o.id === 'obj_party' || o.id === 'obj_person'), relationships: [], physical: [], diagrams: [] };
+    const r = applyModelText(JSON.stringify(model), [{ op: 'removeObject', id: 'obj_person' }]);
+    if (!r.ok) throw new Error(JSON.stringify(r.errors));
+    expect(validateText('model', r.text, { gate: 'check' }).map((x) => [x.code, x.severity])).toEqual([['PHYS_PARAM_IGNORED', 'warning']]);
+    expect(doc(r.text).physical.map((t) => [t.id, t.generatedBy.pattern])).toEqual([['tbl_party', '1:1']]);
+  });
+
+  it('reports a subtype with its own non-1:1 pattern', () => {
+    const d = doc(rollupText);
     const own = { ...d, objects: d.objects.map((o) => (o.id === 'obj_person' ? { ...o, physicalization: { pattern: 'subtype.split' as const } } : o)) };
     expect(physicalize(own).diagnostics.map((x) => [x.code, x.path])).toEqual([['PHYS_PARAM_INVALID', '/objects/4/physicalization/pattern']]);
   });
@@ -748,6 +779,7 @@ describe('identifying links and composite FKs (D75, #217)', () => {
         return `${f.realizes}: ${t.name}(${names(t, f.columns)}) -> ${to.name}(${names(to, f.references.columns)})`;
       }),
     );
+  const employee = (): ModelDoc => doc(fx('employee.model.json'));
   const chain = [
     'rel_instalment_charge: charge(charged_loan, charged_instalment) -> instalment(loan_no, instalment_no)',
     'rel_loan_instalment: instalment(loan_no) -> loan(loan_no)',
@@ -853,13 +885,35 @@ describe('identifying links and composite FKs (D75, #217)', () => {
     expect(fks(physicalize(m).physical)).toContain('rel_a_replaces: instalment(replaced_loan, replaced_no) -> instalment(loan_no, instalment_no)');
   });
 
-  it('rejects a key inherited in a loop, once per loop: onto itself, or back through the parent', () => {
-    const found = (m: ModelDoc) => validateText('model', serialize(m, modelKind), { gate: 'validate' }).filter((d) => d.code !== 'PHYSICAL_DRIFT').map((d) => [d.code, d.path, d.objectId]);
-    const self = attr(base, 'att_loan_no', { fkOf: { relationship: 'rel_self' } });
-    expect(found({ ...self, relationships: [...base.relationships, { id: 'rel_self', name: 'self', from: 'obj_loan', to: 'obj_loan', cardinality: '1:N' }] })).toEqual([['FK_ATTRIBUTE_INVALID', '/objects/2/attributes/0/fkOf', 'att_loan_no']]);
+  it('a self-reference may share part of the key: an attribute that names itself is no loop (D61)', () => {
+    const m = employee();
+    const { physical, diagnostics } = physicalize(m);
+    expect(diagnostics).toEqual([]);
+    expect(fks(physical)).toEqual(['rel_manages: employee(org_id, manager_no) -> employee(org_id, employee_no)']);
+    expect(physical[0]!.columns.map((c) => [c.name, c.nullable])).toEqual([['org_id', false], ['employee_no', false], ['manager_no', true]]);
+  });
+
+  it('warns about a key inherited in a loop, once per loop, and still generates the same tables in any order', () => {
     // Loan's key comes from Instalment, whose loan comes from Loan; the undeclared instalment number is an ordinary FK column.
     const back = attr(base, 'att_loan_no', { fkOf: { relationship: 'rel_back', attr: 'att_instalment_loan' } });
-    expect(found({ ...back, relationships: [...base.relationships, { id: 'rel_back', name: 'back', from: 'obj_instalment', to: 'obj_loan', cardinality: '1:N' }] })).toEqual([['FK_ATTRIBUTE_INVALID', '/objects/1/attributes/0/fkOf', 'att_instalment_loan']]);
+    const m: ModelDoc = { ...back, relationships: [...base.relationships, { id: 'rel_back', name: 'back', from: 'obj_instalment', to: 'obj_loan', cardinality: '1:N' }] };
+    const { physical, diagnostics } = physicalize(m);
+    expect(diagnostics.map((d) => [d.code, d.severity, d.path, d.objectId])).toEqual([['FK_ATTRIBUTE_LOOP', 'warning', '/objects/1/attributes/0/fkOf', 'att_instalment_loan']]);
+    expect(fks(physical)).toEqual(expect.arrayContaining([...chain, 'rel_back: loan(loan_no, instalment_no) -> instalment(loan_no, instalment_no)']));
+    for (const [loan, backId] of [['rel_a', 'rel_z'], ['rel_z', 'rel_a']] as const) {
+      const r = rename(m, { rel_loan_instalment: loan, rel_back: backId });
+      expect(rename({ ...r, physical: physicalize(r).physical }, { [loan]: 'rel_loan_instalment', [backId]: 'rel_back' }).physical.map((t) => t.columns)).toEqual(physical.map((t) => t.columns));
+    }
+    const off = serialize({ ...m, physical, settings: { ...m.settings, diagnostics: { FK_ATTRIBUTE_LOOP: 'off' } } }, modelKind);
+    expect(codes(off)).toEqual([]);
+  });
+
+  it('two attributes of one key that swap through a self-reference: a loop, with every reference resolving', () => {
+    const m = attr(attr(employee(), 'att_org_id', { fkOf: { relationship: 'rel_manages', attr: 'att_employee_no' } }), 'att_employee_no', { fkOf: { relationship: 'rel_manages', attr: 'att_org_id' } });
+    const swapped = attr(m, 'att_manager_no', { fkOf: undefined });
+    const { physical, diagnostics } = physicalize(swapped);
+    expect(diagnostics.map((d) => d.code)).toEqual(['FK_ATTRIBUTE_LOOP']);
+    expect(fks(physical)).toEqual(['rel_manages: employee(employee_no, org_id) -> employee(org_id, employee_no)']);
   });
 });
 

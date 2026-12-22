@@ -4,6 +4,7 @@ import type { Attribute, Cardinality, ModelDoc, ModelObject, PhysicalObject, Reg
 import { diagramView, fkMappings, type DiagramView } from '@stc/core/query';
 import type { GhostObject, ImportedVvl } from '../protocol.js';
 import { edgeTitle, pairText, pkText } from './keys.js';
+import { relationshipSentence } from './sentence.js';
 
 export type ViewLayer = 'conceptual' | 'logical' | 'physical';
 export const VIEW_LAYERS: readonly ViewLayer[] = ['conceptual', 'logical', 'physical'];
@@ -109,7 +110,7 @@ export interface EdgeData {
   toEnd: End;
   fromMark?: Mark;
   toMark?: Mark;
-  /** Tooltip: which end holds the FK, via which columns (logical layer). */
+  /** Tooltip: the relationship in a sentence, then which end holds the FK via which columns (logical layer). */
   title?: string;
   [key: string]: unknown;
 }
@@ -266,7 +267,7 @@ function logicalGraph(
     nodes.push({ id: ref, type: 'ghost', position: positions.get(ref)!, data });
   }
 
-  const shown = new Set(nodes.map((n) => n.id));
+  const shown = new Map(nodes.map((n) => [n.id, n.data.name]));
   const fks = layer === 'logical' ? fkMappings(doc) : undefined;
   const edges: ViewEdge[] = doc.relationships
     .filter((r) => shown.has(r.from) && shown.has(r.to))
@@ -275,7 +276,7 @@ function logicalGraph(
       source: r.from,
       target: r.to,
       type: 'crowsfoot',
-      data: { label: r.name, ...ends(r.cardinality), ...marks(r), ...(fks ? { title: edgeTitle(doc, r, fks.get(r.id)) } : {}) },
+      data: { label: r.name, ...ends(r.cardinality), ...marks(r), title: relationshipSentence(r, shown.get(r.from)!, shown.get(r.to)!) + (fks ? `\n${edgeTitle(doc, r, fks.get(r.id))}` : '') },
     }));
   // Supertype -> subtype, so auto-layout ranks the supertype first. The id cannot clash with a rel_ id.
   for (const o of objects) {
@@ -289,7 +290,7 @@ function logicalGraph(
   for (const l of opts.registry?.links ?? []) {
     const [source, target] = [local(l.from), local(l.to)];
     if (shown.has(source) && shown.has(target) && (source !== l.from || target !== l.to)) {
-      edges.push({ id: l.id, source, target, type: 'crowsfoot', data: { label: l.relationship, ...ends(l.cardinality), ...marks(l) } });
+      edges.push({ id: l.id, source, target, type: 'crowsfoot', data: { label: l.relationship, ...ends(l.cardinality), ...marks(l), title: relationshipSentence(l, shown.get(source)!, shown.get(target)!) } });
     }
   }
   return { nodes, edges };

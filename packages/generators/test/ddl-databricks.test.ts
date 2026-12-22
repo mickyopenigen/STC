@@ -230,6 +230,16 @@ describe('ddl-databricks with composite, inherited keys (D75)', () => {
     expect(ddlDatabricks.check!(r.doc, undefined, options)).toEqual([]);
     golden('identifying-alter', ddlDatabricks.compile(r.doc, undefined, options));
   });
+
+  it('a self-reference that shares part of the key is a composite FK onto the same table (D61)', () => {
+    const e = load(readFileSync(new URL('../../core/test/fixtures/physicalize/employee.model.json', import.meta.url), 'utf8'), modelKind);
+    if (!e.ok) throw new Error(JSON.stringify(e.errors));
+    const { physical, diagnostics } = physicalize(e.doc);
+    expect(diagnostics).toEqual([]);
+    const artifacts = ddlDatabricks.compile({ ...e.doc, physical }, undefined, {});
+    golden('identifying-self', artifacts);
+    expect(artifacts[0]!.content).toContain('FOREIGN KEY (`org_id`, `manager_no`) REFERENCES `main`.`employees`.`employee` (`org_id`, `employee_no`)');
+  });
 });
 
 describe('ddl-databricks FKs that do not reference the primary key (#101)', () => {

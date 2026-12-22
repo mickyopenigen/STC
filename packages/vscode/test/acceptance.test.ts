@@ -130,8 +130,8 @@ describe('P1 acceptance criteria (canvas + host against examples/retail-lending)
     // Relationship: cardinality, optionality, physicalization params.
     fireEvent.click(header('Client'));
     fireEvent.click(button('Customer address'));
-    await ops(() => fireEvent.change(field('Cardinality'), { target: { value: '1:N' } }));
-    await ops(() => fireEvent.change(field('From optional (a from need not have a to)'), { target: { value: 'true' } }));
+    await ops(() => fireEvent.change(field('How many Client each Address belongs to'), { target: { value: 'exactly one' } }));
+    await ops(() => fireEvent.change(field('How many Address each Client has'), { target: { value: 'zero or more' } }));
     await ops(() => commit('Parameters (JSON)', '{"tableName":"client_addr"}'));
 
     // VVL manager: create, add a value, deprecate it.

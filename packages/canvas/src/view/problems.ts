@@ -68,6 +68,7 @@ export function plainText(doc: ModelDoc, d: Diagnostic): string | undefined {
   if (d.code === 'PHYS_PARAM_INVALID' && d.path === `/objects/${doc.objects.indexOf(o)}` && o.physicalization?.pattern === 'subtype.split' && o.physicalization.history === 'scd2')
     return `${o.name} keeps history, so each of its kinds links to it by its key, and it has none. Set Key to Primary on an attribute, or set History to None.`;
   if (d.code !== 'PHYS_PARAM_IGNORED') return undefined;
+  if (d.path.endsWith('/physicalization/pattern')) return `${o.name} has no kinds, so its "Store kinds as" setting is ignored and it is stored in its own table. Reset it, or make another object a kind of ${o.name}.`;
   if (d.path.endsWith('/params/discriminatorColumn')) return `${o.name}: Kind column name only applies when kinds are stored as one table for all kinds, so it is ignored. Clear it.`;
   if (root === o) return undefined;
   const sup = root.name;
