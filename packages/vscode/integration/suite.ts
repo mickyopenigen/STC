@@ -314,7 +314,8 @@ const tests: [string, () => Promise<void>][] = [
       for (let i = 0; i < 3; i++) await vscode.commands.executeCommand('workbench.action.quickOpenSelectNext');
       await vscode.commands.executeCommand('workbench.action.acceptSelectedQuickOpenItem');
       await until(() => settings()?.checks === false, 'CHECK constraints off in the model');
-      assert.match(readFileSync(uri.fsPath, 'utf8'), /"checks": false/);
+      // The save finishes after the document changes.
+      await until(() => /"checks": false/.test(readFileSync(uri.fsPath, 'utf8')), 'CHECK constraints off on disk');
       // The list comes back after a change; closing it ends the command without compiling.
       await new Promise((r) => setTimeout(r, 1000));
       await vscode.commands.executeCommand('workbench.action.closeQuickOpen');

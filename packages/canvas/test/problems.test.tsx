@@ -176,6 +176,10 @@ describe('problem words', () => {
     const drift = (m: ModelDoc) => validateText('model', JSON.stringify(m), { gate: 'validate' }).filter((x) => x.code === 'PHYSICAL_DRIFT').map((x) => problemText(m, x));
     const missing = edited((m) => (m.physical = m.physical.filter((t) => t.id !== 'tbl_loan')));
     expect(drift(missing)).toContain('There is no table for Loan yet. Run STC: Physicalize to regenerate the tables.');
+    // A column whose whole table is missing names both, never its id.
+    const column = { code: 'PHYSICAL_DRIFT', severity: 'error', path: '/physical/columns', objectId: 'col_loan__principal', message: '', fixes: [{}] } as unknown as Diagnostic;
+    expect(problemText(missing, column)).toBe('There is no column principal yet, because Loan has no table. Run STC: Physicalize to regenerate the tables.');
+    expect(drift(missing).join()).not.toMatch(/(col|tbl)_/);
     const old = edited((m) => (m.physical.find((t) => t.id === 'tbl_loan')!.name = 'old_loan'));
     expect(drift(old)).toEqual(['Table old_loan does not match the logical model. Run STC: Physicalize to regenerate the tables.']);
     const blocked = edited((m) => (noKeys(m, 'obj_account'), delete obj(m, 'obj_account').physicalization));
