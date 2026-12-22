@@ -1,9 +1,14 @@
 // Layout ops: the only model change the diagram itself proposes. Pure; the host applies (and core snaps).
 import ELK from 'elkjs/lib/elk.bundled.js';
+import type { DiagramView } from '@stc/core/query';
 import type { DiagramNode, ModelOp } from '@stc/schema';
 import { GRID, NODE_W, nodeHeight, rowCount as rows, snap, type ViewGraph } from './graph.js';
 
 type Pos = { x: number; y: number };
+
+/** The nodes a view still shows: objects and tables its tag filter leaves out, or that are gone, drop out at the next layout save; ghosts stay. */
+export const onView = (nodes: readonly DiagramNode[], view: Pick<DiagramView, 'objects' | 'tables'>): DiagramNode[] =>
+  nodes.filter((n) => (n.ref.startsWith('obj_') ? view.objects.has(n.ref) : n.ref.startsWith('tbl_') ? view.tables.has(n.ref) : true));
 
 /**
  * The diagram's nodes with `moved` positions applied, snapped and sorted by ref. Nodes of the diagram that

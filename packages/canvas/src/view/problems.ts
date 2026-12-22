@@ -49,6 +49,10 @@ export function problemTarget(doc: ModelDoc, d: Diagnostic): ProblemTarget {
 export function plainText(doc: ModelDoc, d: Diagnostic): string | undefined {
   const o = doc.objects.find((x) => x.id === d.objectId);
   if (!o) return undefined;
+  if (d.code === 'TAG_UNDECLARED') {
+    const tag = o.tags?.[Number(d.path.split('/').pop())] ?? '';
+    return `${o.name}: the tag "${tag}" is not in this model's list of tags. Check its spelling, or add it to the list in the model's settings.`;
+  }
   if (d.code === 'SUPERTYPE_INVALID') return `${o.name}: "Is a kind of" must name an existing object, and kinds cannot loop back to themselves. Pick another object, or Nothing (standalone).`;
   const supOf = doc.objects.find((x) => x.id === o.supertype);
   // D70: the root of the kind tree decides how every level is stored.

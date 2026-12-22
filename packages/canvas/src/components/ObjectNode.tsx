@@ -1,7 +1,7 @@
 import { memo, useContext } from 'react';
 import { Handle, Position, type Node, type NodeProps } from '@xyflow/react';
-import type { AttrRow, ObjectNodeData } from '../view/graph.js';
-import { SelectContext, ShowVvlContext } from './context.js';
+import type { AttrRow, ObjectNodeData, Stub } from '../view/graph.js';
+import { SelectContext, ShowObjectContext, ShowVvlContext } from './context.js';
 import type { ProblemCounts } from '../view/problems.js';
 import { ProblemBadge } from './Problems.js';
 
@@ -34,6 +34,23 @@ export function RowHandles({ id, isKey }: { id: string; isKey: boolean }) {
       {isKey && <Handle type="target" position={Position.Left} id={id} isConnectable className="stc-handle stc-row-handle" />}
       <Handle type="source" position={Position.Right} id={id} isConnectable className="stc-handle stc-row-handle" />
     </>
+  );
+}
+
+/** Relationships to objects off this diagram, as short stubs out of the node's right side; a click shows the other object. */
+export function Stubs({ stubs }: { stubs: readonly Stub[] | undefined }) {
+  const show = useContext(ShowObjectContext);
+  if (!stubs) return null;
+  return (
+    <ul className="stc-stubs" aria-label="Linked objects not on this diagram">
+      {stubs.map((s) => (
+        <li key={s.relationship}>
+          <button type="button" className="stc-stub nodrag" title={`${s.name} is linked to this but not on this diagram. Show it.`} onClick={() => show(s.other)}>
+            {s.name}
+          </button>
+        </li>
+      ))}
+    </ul>
   );
 }
 
@@ -149,6 +166,7 @@ export const ObjectNode = memo(function ObjectNode({ data, isConnectable }: Node
           connectable={isConnectable}
         />
       )}
+      <Stubs stubs={data.stubs} />
     </div>
   );
 });

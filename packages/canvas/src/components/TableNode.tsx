@@ -9,7 +9,7 @@ import type { TableNodeData } from '../view/graph.js';
 import { RevealContext, useCanvasEnv } from './context.js';
 import type { ProblemCounts } from '../view/problems.js';
 import { ProblemBadge } from './Problems.js';
-import { Anchors, KeyIcon, RowHandles } from './ObjectNode.js';
+import { Anchors, KeyIcon, RowHandles, Stubs } from './ObjectNode.js';
 
 /** Human label for a source location: the element's name and id. */
 export function sourceLabel(doc: ModelDoc, registry: RegistryDoc | undefined, loc: SourceLocation): string {
@@ -142,6 +142,7 @@ export const TableNode = memo(function TableNode({ data, isConnectable }: NodePr
         ))}
       </ul>
       {active && <DrivenByPanel elementId={active} />}
+      <Stubs stubs={data.stubs} />
     </div>
   );
 });

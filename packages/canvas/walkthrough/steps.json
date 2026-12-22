@@ -588,7 +588,12 @@
       },
       {
         "id": "dg-rename",
-        "t": "Press Rename diagram."
+        "t": "Press Edit diagram and rename it “Main overview”."
+      },
+      {
+        "id": "dg-tags",
+        "t": "Open Repayment's properties and type “repayments” in Tags. Switch to the “Repayments only” diagram, press Edit diagram, type “repayments” in Only show objects tagged and press Save. Click a stub.",
+        "e": "The diagram shows only Repayment, with a short stub naming each linked object; a stub click shows that object on a diagram that has it."
       },
       {
         "id": "dg-delete",

@@ -7,6 +7,7 @@ import { objectParams, relationshipParams, type ParamMeta } from '@stc/schema/pa
 import type { Diagnostic } from '@stc/core';
 import * as edit from '../edit/ops.js';
 import { holderText, pairLine, pairText } from '../view/keys.js';
+import { modelTags } from '../view/graph.js';
 import { plainText } from '../view/problems.js';
 import type { Selection } from './context.js';
 
@@ -48,6 +49,12 @@ const objectFields = (supertypes: Options): FieldDef[] => [
     label: 'Rules (JSON)',
     kind: 'json',
     example: [{ name: 'Principal is positive', expr: { op: 'gt', left: { attr: 'att_principal' }, right: { value: 0 } } }],
+  },
+  {
+    key: 'tags',
+    label: 'Tags',
+    kind: 'list',
+    help: 'A diagram that only shows some tags shows this object when it has one of them. Separate tags with commas.',
   },
 ];
 
@@ -125,7 +132,8 @@ export function parseField(kind: FieldKind, text: string): { value: unknown } | 
     case 'bool':
       return { value: t === 'true' };
     case 'list':
-      return { value: t.split(',').map((s) => s.trim()).filter(Boolean) };
+      // Deduped: tags must be unique (core rejects duplicates), and a repeated synonym or ref says nothing more.
+      return { value: [...new Set(t.split(',').map((s) => s.trim()).filter(Boolean))] };
     case 'json':
       try {
         return { value: JSON.parse(t) as unknown };
@@ -609,6 +617,32 @@ function KeysSection({ doc, rel, fk, select, emit }: { doc: ModelDoc; rel: Relat
   );
 }
 
+/** Under the Tags field: the model's other tags as one-click adds, and a tag outside the model's tag list (TAG_UNDECLARED) in plain words. */
+function TagSuggestions({ doc, object, diagnostics, onAdd }: { doc: ModelDoc; object: ModelObject; diagnostics: readonly Diagnostic[]; onAdd(tag: string): void }) {
+  const more = modelTags(doc).filter((t) => !object.tags?.includes(t));
+  return (
+    <>
+      {more.length > 0 && (
+        <div className="stc-field stc-tag-suggestions" role="group" aria-label="Add a tag used in this model">
+          <span className="stc-muted">Add a tag:</span>{' '}
+          {more.map((t) => (
+            <button key={t} type="button" className="stc-chip" aria-label={`Add tag ${t}`} onClick={() => onAdd(t)}>
+              + {t}
+            </button>
+          ))}
+        </div>
+      )}
+      {diagnostics
+        .filter((d) => d.code === 'TAG_UNDECLARED' && d.objectId === object.id)
+        .map((d) => (
+          <p key={d.path} className="stc-field-warning" role="note">
+            {plainText(doc, d) ?? d.message}
+          </p>
+        ))}
+    </>
+  );
+}
+
 export interface PropertiesPanelProps {
   doc: ModelDoc;
   selection: Selection;
@@ -695,6 +729,7 @@ export function PropertiesPanel({ doc, selection, select, emit, diagnostics = []
           Delete object
         </button>
         <Fields defs={objectFields(supertypeOptions(doc, object.id))} values={object} onCommit={setField} />
+        <TagSuggestions doc={doc} object={object} diagnostics={diagnostics} onAdd={(t) => emit(edit.setField('object', object.id, 'tags', [...(object.tags ?? []), t]))} />
         {notice?.id === object.id && (!notice.split || doc.objects.find((o) => o.id === notice.split)?.physicalization?.pattern.startsWith('subtype.')) && (
           <p className="stc-muted" role="status">
             {notice.text}

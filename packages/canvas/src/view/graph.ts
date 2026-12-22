@@ -1,7 +1,7 @@
 // Pure projection of a model onto what the canvas draws for one layer. No React, no DOM, no model logic
 // beyond reading: the canvas never derives or changes model state.
 import type { Attribute, Cardinality, ModelDoc, ModelObject, PhysicalObject, RegistryDoc, Relationship, Vvl } from '@stc/schema';
-import { fkMappings } from '@stc/core/query';
+import { diagramView, fkMappings, type DiagramView } from '@stc/core/query';
 import type { GhostObject, ImportedVvl } from '../protocol.js';
 import { edgeTitle, pairText, pkText } from './keys.js';
 
@@ -56,7 +56,16 @@ export interface ObjectNodeData {
   attributes: AttrRow[] | null;
   /** The attribute selected in the properties panel, if it is on this object (view state, set by the canvas). */
   selectedAttr?: string;
+  /** Relationships to objects this diagram's tag filter leaves out, drawn as short stubs; absent when none. */
+  stubs?: Stub[];
   [key: string]: unknown;
+}
+
+/** A relationship whose other end is off the diagram: its id, the other object's id and name. */
+export interface Stub {
+  relationship: string;
+  other: string;
+  name: string;
 }
 
 /** An imported object placed on this model's diagram: read-only, rendered distinctly. */
@@ -82,6 +91,8 @@ export interface TableNodeData {
   columns: ColRow[];
   /** The local object the table realizes; undefined for relationship and registry-link tables (not connectable). */
   object?: string;
+  /** Stubs of the object the table realizes, as on the logical layer. */
+  stubs?: Stub[];
   [key: string]: unknown;
 }
 
@@ -178,6 +189,9 @@ function placer(positioned: { y: number; h: number }[]): (h: number) => { x: num
   };
 }
 
+/** Every tag the model declares (settings.tags) or uses on an object, sorted: suggestions for tag fields. */
+export const modelTags = (doc: ModelDoc): string[] => [...new Set([...(doc.settings.tags ?? []), ...doc.objects.flatMap((o) => o.tags ?? [])])].sort();
+
 /** The named diagram, or the model's first one. */
 export function pickDiagram(doc: ModelDoc, diagramId?: string): ModelDoc['diagrams'][number] | undefined {
   return doc.diagrams.find((g) => g.id === diagramId) ?? doc.diagrams[0];
@@ -193,11 +207,18 @@ export interface GraphOptions {
 export function buildGraph(doc: ModelDoc, layer: ViewLayer, opts: GraphOptions = {}): ViewGraph {
   const diagram = pickDiagram(doc, opts.diagramId);
   const positions = new Map((diagram?.nodes ?? []).map((n) => [n.ref, { x: n.x, y: n.y }]));
-  if (layer === 'physical') return spaced(physicalGraph(doc, positions, opts.registry));
+  // D66: the diagram's tag filter decides which objects and tables it shows.
+  const view = diagramView(doc, diagram);
+  const stubs = new Map<string, Stub[]>();
+  for (const s of view.stubs) {
+    const other = doc.objects.find((o) => o.id === s.other);
+    stubs.set(s.shown, [...(stubs.get(s.shown) ?? []), { relationship: s.relationship, other: s.other, name: other?.name ?? s.other }]);
+  }
+  if (layer === 'physical') return spaced(physicalGraph(doc, positions, view, stubs, opts.registry));
   // Ghosts: imported objects this diagram places. Refs qualified with this model's own id are local.
   const own = `${doc.model.id}:`;
   const ghostRefs = (diagram?.nodes ?? []).map((n) => n.ref).filter((r) => r.includes(':') && !r.startsWith(own));
-  return spaced(logicalGraph(doc, layer, positions, ghostRefs, opts));
+  return spaced(logicalGraph(doc, layer, positions, ghostRefs, view, stubs, opts));
 }
 
 const spaced = (g: ViewGraph): ViewGraph => ({ ...g, nodes: clearOverlaps(g.nodes) });
@@ -222,16 +243,18 @@ function logicalGraph(
   layer: 'conceptual' | 'logical',
   positions: Map<string, { x: number; y: number }>,
   ghostRefs: string[],
+  view: DiagramView,
+  stubs: ReadonlyMap<string, Stub[]>,
   opts: GraphOptions,
 ): ViewGraph {
   const vvls = new Map<string, Vvl>([...doc.vvls.map((v) => [v.id, v] as const), ...(opts.importedVvls ?? []).map((i) => [i.ref, i.vvl] as const)]);
-  const objects = doc.objects.filter((o) => (o.layers as string[]).includes(layer));
+  const objects = doc.objects.filter((o) => (o.layers as string[]).includes(layer) && view.objects.has(o.id));
   const place = placer(objects.flatMap((o) => (positions.has(o.id) ? [{ y: positions.get(o.id)!.y, h: nodeHeight(o.attributes.length) }] : [])));
 
   const nodes: ViewNode[] = objects.map((o) => {
     const attributes = layer === 'conceptual' ? null : attrRows(o, vvls);
     const position = positions.get(o.id) ?? place(nodeHeight(attributes?.length ?? 0));
-    return { id: o.id, type: 'object', position, data: { kind: 'object', id: o.id, name: o.name, attributes } };
+    return { id: o.id, type: 'object', position, data: { kind: 'object', id: o.id, name: o.name, attributes, ...(stubs.has(o.id) ? { stubs: stubs.get(o.id)! } : {}) } };
   });
   for (const ref of ghostRefs) {
     const [modelId, objectId] = ref.split(':') as [string, string];
@@ -271,11 +294,18 @@ function logicalGraph(
   return { nodes, edges };
 }
 
-function physicalGraph(doc: ModelDoc, positions: Map<string, { x: number; y: number }>, registry: RegistryDoc | undefined): ViewGraph {
+function physicalGraph(
+  doc: ModelDoc,
+  positions: Map<string, { x: number; y: number }>,
+  view: DiagramView,
+  stubs: ReadonlyMap<string, Stub[]>,
+  registry: RegistryDoc | undefined,
+): ViewGraph {
+  const tables = doc.physical.filter((t) => view.tables.has(t.id));
   const height = (t: PhysicalObject): number => nodeHeight(t.columns.length);
   // A table sits where the diagram places it (D65), else where the object it realizes sits; the rest are placed after.
   const anchor = (t: PhysicalObject): { x: number; y: number } | undefined => positions.get(t.id) ?? positions.get(t.realizes[0]);
-  const place = placer(doc.physical.flatMap((t) => (anchor(t) ? [{ y: anchor(t)!.y, h: height(t) }] : [])));
+  const place = placer(tables.flatMap((t) => (anchor(t) ? [{ y: anchor(t)!.y, h: height(t) }] : [])));
 
   // An FK realizes a local relationship or a registry link (`<modelId>:<lnk_ id>`); edges and FK tags show its name.
   const realized = (ref: string): { cardinality: Cardinality; name: string } | undefined => {
@@ -293,7 +323,7 @@ function physicalGraph(doc: ModelDoc, positions: Map<string, { x: number; y: num
     }
   }
 
-  const nodes: ViewNode[] = doc.physical.map((t) => {
+  const nodes: ViewNode[] = tables.map((t) => {
     const pk = new Set(t.primaryKey ?? []);
     const fkTo = new Map<string, NonNullable<ColRow['fkTo']>>();
     for (const f of t.foreignKeys ?? []) {
@@ -335,12 +365,20 @@ function physicalGraph(doc: ModelDoc, positions: Map<string, { x: number; y: num
       id: t.id,
       type: 'table',
       position: anchor(t) ?? place(height(t)),
-      data: { kind: 'table', id: t.id, name: t.name, pattern: t.generatedBy.pattern, columns, ...(object ? { object } : {}) },
+      data: {
+        kind: 'table',
+        id: t.id,
+        name: t.name,
+        pattern: t.generatedBy.pattern,
+        columns,
+        ...(object ? { object } : {}),
+        ...(object && stubs.has(object) ? { stubs: stubs.get(object)! } : {}),
+      },
     };
   });
 
   const shown = new Set(nodes.map((n) => n.id));
-  const edges: ViewEdge[] = doc.physical.flatMap((t) =>
+  const edges: ViewEdge[] = tables.flatMap((t) =>
     (t.foreignKeys ?? [])
       .filter((f) => shown.has(f.references.table))
       .map((f, i) => ({

@@ -3,7 +3,7 @@
 // model to name targets; core validates and applies. There are deliberately no builders for physical
 // elements (D23): nothing here takes a tbl_/col_ id or writes the `physical` section.
 import { uniqueId } from '@stc/core/query';
-import type { Attribute, DiagramNode, Layer, LogicalType, ModelDoc, ModelObject, ModelOp, ModelOpBatch, ObjectPhysicalization, Relationship, RelationshipPhysicalization } from '@stc/schema';
+import type { Attribute, Diagram, DiagramNode, Layer, LogicalType, ModelDoc, ModelObject, ModelOp, ModelOpBatch, ObjectPhysicalization, Relationship, RelationshipPhysicalization } from '@stc/schema';
 
 export type ElementKind = 'object' | 'attribute' | 'relationship';
 
@@ -12,7 +12,11 @@ export const LOGICAL_TYPES = ['string', 'integer', 'bigint', 'decimal', 'boolean
 
 const UPDATE = { object: 'updateObject', attribute: 'updateAttribute', relationship: 'updateRelationship' } as const;
 
-export const addObject = (name: string, layer: Layer): ModelOpBatch => [{ op: 'addObject', name, layers: [layer] }];
+/** With `tag` (a filtered diagram's first tag), the new object carries it, so it stays on the diagram it was added to. */
+export const addObject = (name: string, layer: Layer, tag?: string): ModelOpBatch => [{ op: 'addObject', name, layers: [layer], ...(tag ? { fields: { tags: [tag] } } : {}) }];
+
+/** Tags typed as comma-separated text: trimmed, empties and duplicates dropped (core rejects those; it sorts). */
+export const parseTags = (text: string): string[] => [...new Set(text.split(',').map((t) => t.trim()).filter(Boolean))];
 
 /** `base`, or "`base` 2", 3, … when taken (case-insensitively, as physical names compare). */
 function unusedName(base: string, names: readonly string[]): string {
@@ -121,8 +125,16 @@ export function swapDirection(r: Relationship): ModelOpBatch {
 }
 
 /** A new diagram seeded with `nodes`; core assigns the `dgm_` id from the name. */
-export const addDiagram = (name: string, nodes: DiagramNode[]): ModelOpBatch => [{ op: 'addDiagram', name, nodes }];
-export const renameDiagram = (id: string, name: string): ModelOpBatch => [{ op: 'updateDiagram', id, set: { name } }];
+export const addDiagram = (name: string, nodes: DiagramNode[], tags: string[] = []): ModelOpBatch => [{ op: 'addDiagram', name, nodes, ...(tags.length ? { tags } : {}) }];
+
+/** A diagram's new name and tag filter as one updateDiagram (empty tags clear the filter); nothing when neither changed. */
+export function editDiagram(d: Pick<Diagram, 'id' | 'name' | 'tags'>, name: string, tags: string[]): ModelOpBatch {
+  const tagsChanged = [...tags].sort().join('\n') !== (d.tags ?? []).join('\n');
+  const set = { ...(name !== d.name ? { name } : {}), ...(tagsChanged && tags.length ? { tags } : {}) };
+  const unset = tagsChanged && !tags.length;
+  if (!Object.keys(set).length && !unset) return [];
+  return [{ op: 'updateDiagram', id: d.id, ...(Object.keys(set).length ? { set } : {}), ...(unset ? { unset: ['tags' as const] } : {}) }];
+}
 
 export const setPhysicalization = (target: string, physicalization: ObjectPhysicalization | RelationshipPhysicalization | null): ModelOpBatch => [
   { op: 'setPhysicalization', target, physicalization },

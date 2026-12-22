@@ -1,9 +1,10 @@
-// New diagram, Rename diagram, and the offer to create a first diagram when a model has none (#74).
+// New diagram, Edit diagram, the offer to create a first diagram when a model has none (#74), and tag filters (#109).
 import { afterEach, describe, expect, it } from 'vitest';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
-import { applyText, modelKind, serialize } from '@stc/core';
+import { applyText, modelKind, serialize, type Diagnostic } from '@stc/core';
 import type { ModelDoc, ModelOp } from '@stc/schema';
 import { Canvas } from '../src/components/Canvas.js';
+import { PropertiesPanel } from '../src/components/PropertiesPanel.js';
 import type { CanvasToHost, StateMessage } from '../src/protocol.js';
 import { buildGraph } from '../src/view/graph.js';
 import { autoLayoutNodes } from '../src/view/layout.js';
@@ -166,18 +167,148 @@ describe('diagram actions', () => {
     expect(picker().value).toBe(added.id);
   });
 
-  it('Rename diagram posts updateDiagram; an unchanged name posts nothing', async () => {
+  it('Edit diagram renames it with updateDiagram; an unchanged name posts nothing', async () => {
     const { posted, doc } = setup(withDiagram());
-    fireEvent.click(screen.getByText('Rename diagram'));
-    const input = screen.getByLabelText('Rename diagram Main') as HTMLInputElement;
+    fireEvent.click(screen.getByText('Edit diagram'));
+    const input = screen.getByLabelText('Name of diagram Main') as HTMLInputElement;
     fireEvent.submit(input.form!);
     expect(posted).toEqual([]);
-    fireEvent.click(screen.getByText('Rename diagram'));
-    fireEvent.change(screen.getByLabelText('Rename diagram Main'), { target: { value: 'Overview' } });
-    fireEvent.submit((screen.getByLabelText('Rename diagram Main') as HTMLInputElement).form!);
+    fireEvent.click(screen.getByText('Edit diagram'));
+    fireEvent.change(screen.getByLabelText('Name of diagram Main'), { target: { value: 'Overview' } });
+    fireEvent.submit((screen.getByLabelText('Name of diagram Main') as HTMLInputElement).form!);
     await act(async () => {});
     expect(posted).toEqual([[{ op: 'updateDiagram', id: 'dgm_main', set: { name: 'Overview' } }]]);
     expect(doc().diagrams[0]!.name).toBe('Overview');
     expect(picker().selectedOptions[0]!.text).toBe('Overview');
+  });
+});
+
+describe('diagrams filtered by tag (#109, D66)', () => {
+  /** Customer tagged "party" (Address with `addressTags`), a Parties diagram showing "party" and a Places one showing "place". */
+  const tagged = (addressTags?: string[]): ModelDoc => {
+    const d = structuredClone(exampleModel('customer'));
+    d.objects.find((o) => o.id === 'obj_customer')!.tags = ['party'];
+    if (addressTags) d.objects.find((o) => o.id === 'obj_address')!.tags = addressTags;
+    d.diagrams = [
+      { id: 'dgm_parties', name: 'Parties', tags: ['party'], nodes: [{ ref: 'obj_address', x: 400, y: 0 }, { ref: 'obj_customer', x: 0, y: 0 }] },
+      { id: 'dgm_places', name: 'Places', tags: ['place'], nodes: [] },
+    ];
+    return d;
+  };
+  const rel = exampleModel('customer').relationships[0]!.id;
+  // React Flow keeps nodes hidden until measured, which jsdom never does, so role queries miss them.
+  const stub = (name: string) => [...document.querySelectorAll<HTMLElement>('.stc-stub')].find((e) => e.textContent === name)!;
+  const shown = () => [...document.querySelectorAll<HTMLElement>('.react-flow__node')].map((e) => e.dataset.id).sort();
+
+  it('shows only tagged objects, with a stub per relationship to an object off the diagram, on every layer', () => {
+    const g = buildGraph(tagged(), 'logical', { diagramId: 'dgm_parties' });
+    expect(g.nodes.map((n) => n.id)).toEqual(['obj_customer']);
+    expect(g.edges).toEqual([]);
+    expect(g.nodes[0]!.data.stubs).toEqual([{ relationship: rel, other: 'obj_address', name: 'Address' }]);
+    const p = buildGraph(tagged(), 'physical', { diagramId: 'dgm_parties' });
+    // The customer-address bridge needs Address's table; the registry-link table only needs its local end (Customer's).
+    expect(p.nodes.map((n) => n.id)).toEqual(['tbl_customer', 'tbl_holds']);
+    expect(p.nodes[0]!.data.stubs).toEqual([{ relationship: rel, other: 'obj_address', name: 'Address' }]);
+    // No filter: everything, no stubs.
+    expect(buildGraph(exampleModel('customer'), 'logical').nodes.every((n) => n.data.stubs === undefined)).toBe(true);
+  });
+
+  it('a stub click switches to a diagram whose tags include the other object', async () => {
+    setup(tagged(['place']));
+    expect(shown()).toEqual(['obj_customer']);
+    fireEvent.click(stub('Address'));
+    await act(async () => {});
+    expect(picker().value).toBe('dgm_places');
+    expect(shown()).toEqual(['obj_address']);
+  });
+
+  it('a stub to an object no diagram shows switches to all objects', async () => {
+    setup(tagged());
+    fireEvent.click(stub('Address'));
+    await act(async () => {});
+    expect(picker().selectedOptions[0]!.text).toBe('All objects');
+    expect(shown()).toEqual(['obj_address', 'obj_customer']);
+    expect(screen.getByText('Showing Address among all objects: no diagram\'s tags include it.')).toBeTruthy();
+  });
+
+  it('names the tags when nothing on the layer matches', () => {
+    setup(tagged());
+    fireEvent.change(picker(), { target: { value: 'dgm_places' } });
+    expect(screen.getByText(/^No logical objects have the tag "place"\. An object added here gets the tag "place"\./)).toBeTruthy();
+  });
+
+  it('Add object on a filtered diagram gives the new object the diagram\'s first tag, so it stays shown', async () => {
+    const { posted } = setup(tagged());
+    fireEvent.click(screen.getByText('Add object'));
+    fireEvent.submit((screen.getByLabelText('New object name') as HTMLInputElement).form!);
+    await act(async () => {});
+    expect(posted).toEqual([[{ op: 'addObject', name: 'New object', layers: ['logical'], fields: { tags: ['party'] } }]]);
+    expect(shown()).toEqual(['obj_customer', 'obj_new_object']);
+  });
+
+  it('New diagram asks for tags (trimmed, deduped) and keeps only the positions they select', async () => {
+    const d = tagged();
+    d.diagrams = [{ id: 'dgm_main', name: 'Main', nodes: [{ ref: 'obj_address', x: 400, y: 0 }, { ref: 'obj_customer', x: 0, y: 0 }] }];
+    const { posted, doc, create } = setup(d);
+    fireEvent.click(screen.getByText('New diagram'));
+    expect(screen.getByText(/Tags in this model: party/)).toBeTruthy();
+    fireEvent.change(screen.getByLabelText(/Only show objects tagged/), { target: { value: ' party, party ,' } });
+    await create('Parties');
+    expect(posted).toEqual([[{ op: 'addDiagram', name: 'Parties', nodes: [{ ref: 'obj_customer', x: 0, y: 0 }], tags: ['party'] }]]);
+    expect(doc().diagrams[1]!.tags).toEqual(['party']);
+    expect(shown()).toEqual(['obj_customer']);
+  });
+
+  it('Edit diagram changes the tag filter, and an empty filter clears it', async () => {
+    const { posted, doc } = setup(tagged());
+    const edit = (tags: string) => {
+      fireEvent.click(screen.getByText('Edit diagram'));
+      fireEvent.change(screen.getByLabelText(/Only show objects tagged/), { target: { value: tags } });
+      fireEvent.submit((screen.getByLabelText('Name of diagram Parties') as HTMLInputElement).form!);
+    };
+    edit('place, party');
+    await act(async () => {});
+    edit('party, place');
+    await act(async () => {});
+    edit('');
+    await act(async () => {});
+    expect(posted).toEqual([
+      [{ op: 'updateDiagram', id: 'dgm_parties', set: { tags: ['place', 'party'] } }],
+      [{ op: 'updateDiagram', id: 'dgm_parties', unset: ['tags'] }],
+    ]);
+    expect(doc().diagrams[0]!.tags).toBeUndefined();
+    expect(shown()).toEqual(['obj_address', 'obj_customer']);
+  });
+
+  it('a layout save drops positions of objects the filter no longer selects', async () => {
+    const { posted, node } = setup(tagged());
+    await drag(node('obj_customer'), 47, 61);
+    expect(posted).toHaveLength(1);
+    const [op] = posted[0]!;
+    expect(op!.op === 'setLayout' && op.nodes.map((n) => n.ref)).toEqual(['obj_customer']);
+  });
+
+  it('the Tags field trims and dedupes, a suggestion adds a tag, and an undeclared tag is explained', () => {
+    const d = tagged(['place']);
+    d.settings.tags = ['party', 'place'];
+    d.objects.find((o) => o.id === 'obj_customer')!.tags = ['party', 'vip'];
+    const i = d.objects.findIndex((o) => o.id === 'obj_customer');
+    const warning: Diagnostic = { code: 'TAG_UNDECLARED', severity: 'warning', path: `/objects/${i}/tags/1`, objectId: 'obj_customer', message: '' };
+    const posted: ModelOp[][] = [];
+    render(<PropertiesPanel doc={d} selection={{ kind: 'object', id: 'obj_customer' }} select={() => {}} emit={(ops) => void posted.push(ops)} diagnostics={[warning]} />);
+    const tags = screen.getByLabelText('Tags') as HTMLInputElement;
+    expect(tags.value).toBe('party, vip');
+    fireEvent.change(tags, { target: { value: ' vip, party,vip , ' } });
+    fireEvent.blur(tags);
+    fireEvent.change(tags, { target: { value: '' } });
+    fireEvent.blur(tags);
+    fireEvent.click(screen.getByRole('button', { name: 'Add tag place' }));
+    expect(posted).toEqual([
+      [{ op: 'updateObject', id: 'obj_customer', set: { tags: ['vip', 'party'] } }],
+      [{ op: 'updateObject', id: 'obj_customer', unset: ['tags'] }],
+      [{ op: 'updateObject', id: 'obj_customer', set: { tags: ['party', 'vip', 'place'] } }],
+    ]);
+    for (const ops of posted) expect(applyText('model', serialize(d, modelKind), ops).ok).toBe(true);
+    expect(screen.getByRole('note').textContent).toBe('Customer: the tag "vip" is not in this model\'s list of tags. Check its spelling, or add it to the list in the model\'s settings.');
   });
 });

@@ -1,13 +1,14 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { Background, Controls, Panel, ReactFlow, useConnection, useOptionsStore, type ColorMode, type Connection, type Edge, type Node, type NodeChange, type ReactFlowInstance } from '@xyflow/react';
 import type { Diagnostic } from '@stc/core';
+import { diagramView } from '@stc/core/query';
 import type { DiagramNode, ModelDoc, ModelOp } from '@stc/schema';
-import { addAttribute, addDiagram, addObject, connect, newAttributeName, newObjectName, removeAttribute, removeObject, renameDiagram } from '../edit/ops.js';
+import { addAttribute, addDiagram, addObject, connect, editDiagram, newAttributeName, newObjectName, parseTags, removeAttribute, removeObject } from '../edit/ops.js';
 import type { HostPort, StateMessage } from '../protocol.js';
-import { buildGraph, connectEnd, GRID, neighbourhood, pickDiagram, VIEW_LAYERS, type ViewEdge, type ViewLayer } from '../view/graph.js';
+import { buildGraph, connectEnd, GRID, modelTags, neighbourhood, pickDiagram, VIEW_LAYERS, type ViewEdge, type ViewLayer } from '../view/graph.js';
 import { plainText, problemCounts, problemTarget, type ProblemCounts, type ProblemTarget } from '../view/problems.js';
-import { autoLayoutNodes, movedNodes, shownNodes } from '../view/layout.js';
-import { CanvasEnvContext, RevealContext, SelectContext, ShowVvlContext, type CanvasEnv, type Selection } from './context.js';
+import { autoLayoutNodes, movedNodes, onView, shownNodes } from '../view/layout.js';
+import { CanvasEnvContext, RevealContext, ShowObjectContext, SelectContext, ShowVvlContext, type CanvasEnv, type Selection } from './context.js';
 import { FIELD_LABELS, PropertiesPanel } from './PropertiesPanel.js';
 import { PropertiesPopover } from './Popover.js';
 import { ProblemsDrawer } from './Problems.js';
@@ -154,32 +155,52 @@ export interface CanvasProps {
   landscapeRequest?: number;
 }
 
-/** Inline name prompt for renames and new diagrams. Posts nothing itself; an empty name submits nothing. */
-function NameForm(props: { label: string; initial: string; submit: string; onSubmit(name: string): void; onCancel(): void; children?: ReactNode }) {
+/** "a" or "b", for naming a diagram's tags in plain words. */
+const tagList = (tags: readonly string[]): string => tags.map((t) => `"${t}"`).join(' or ');
+
+/**
+ * Inline name prompt for renames and diagrams. Posts nothing itself; an empty name submits nothing. With `tags` (a
+ * diagram's filter as text) it also asks which tags the diagram shows; `known` lists the model's tags as a hint.
+ */
+function NameForm(props: {
+  label: string;
+  initial: string;
+  submit: string;
+  tags?: string;
+  known?: readonly string[];
+  onSubmit(name: string, tags: string[]): void;
+  onCancel(): void;
+  children?: ReactNode;
+}) {
   return (
     <form
       className="stc-inline-form stc-rename"
       onSubmit={(e) => {
         e.preventDefault();
-        const name = String(new FormData(e.currentTarget).get('name') ?? '').trim();
-        if (name) props.onSubmit(name);
+        const data = new FormData(e.currentTarget);
+        const name = String(data.get('name') ?? '').trim();
+        if (name) props.onSubmit(name, parseTags(String(data.get('tags') ?? '')));
+      }}
+      onKeyDown={(e) => {
+        if (e.key !== 'Escape') return;
+        e.stopPropagation(); // cancels this bar only, not the properties popover
+        props.onCancel();
       }}
     >
       {props.children}
       <label>
         {props.label}{' '}
-        <input
-          name="name"
-          defaultValue={props.initial}
-          autoFocus
-          onFocus={(e) => e.currentTarget.select()}
-          onKeyDown={(e) => {
-            if (e.key !== 'Escape') return;
-            e.stopPropagation(); // cancels this bar only, not the properties popover
-            props.onCancel();
-          }}
-        />
+        <input name="name" defaultValue={props.initial} autoFocus onFocus={(e) => e.currentTarget.select()} />
       </label>
+      {props.tags !== undefined && (
+        <label title="Separate tags with commas. Leave empty to show every object.">
+          Only show objects tagged{' '}
+          <input name="tags" defaultValue={props.tags} placeholder="every object" aria-describedby="stc-known-tags" />
+          <span id="stc-known-tags" className="stc-muted">
+            {props.known?.length ? ` Tags in this model: ${props.known.join(', ')}` : ' No object has a tag yet.'}
+          </span>
+        </label>
+      )}
       <button type="submit">{props.submit}</button>
       <button type="button" onClick={props.onCancel}>
         Cancel
@@ -187,6 +208,9 @@ function NameForm(props: { label: string; initial: string; submit: string; onSub
     </form>
   );
 }
+
+/** The diagram picker's value for every object without a saved diagram: offered when each diagram filters by tag. */
+const ALL = '';
 
 const SHORTCUTS =
   'Selecting an object highlights its connections. Shortcuts on a selected object: Enter opens its properties (Escape closes them), A adds an attribute, F2 renames, Delete removes. / or Ctrl+F searches.';
@@ -304,12 +328,12 @@ export function Canvas({ state, layer, onLayerChange, host, rejected, landscapeR
   const registry = state?.registry;
   const ghosts = state?.ghosts;
   const importedVvls = state?.importedVvls;
-  const diagram = doc ? pickDiagram(doc, diagramId) : undefined;
+  const diagram = doc && diagramId !== ALL ? pickDiagram(doc, diagramId) : undefined;
   const graph = useMemo(
     () =>
       doc
         ? // Without a diagram, the seed being named is the layout shown, so unsaved moves and auto-layout stay drawn (#140).
-          buildGraph(!diagram && seed ? { ...doc, diagrams: [{ id: 'dgm_unsaved', name: '', nodes: seed }] } : doc, layer, {
+          buildGraph(diagram ? doc : { ...doc, diagrams: seed ? [{ id: 'dgm_unsaved', name: '', nodes: seed }] : [] }, layer, {
             ...(diagram ? { diagramId: diagram.id } : {}),
             ...(registry ? { registry } : {}),
             ...(ghosts ? { ghosts } : {}),
@@ -326,11 +350,26 @@ export function Canvas({ state, layer, onLayerChange, host, rejected, landscapeR
   useEffect(() => {
     layoutRun.current++;
   }, [state?.version, diagram?.id, layer, seed]);
-  // The diagram's nodes (or, without one, the unsaved seed), less table nodes whose table re-physicalization removed: the next layout save drops them (D65).
-  const kept = useMemo(
-    () => (diagram?.nodes ?? seed ?? []).filter((n) => !n.ref.startsWith('tbl_') || doc?.physical.some((t) => t.id === n.ref)),
-    [diagram, seed, doc],
-  );
+  // The diagram's nodes (or, without one, the unsaved seed), less objects its tags no longer select and tables re-physicalization removed: the next layout save drops them (D65, D66).
+  const kept = useMemo(() => (doc ? onView(diagram?.nodes ?? seed ?? [], diagramView(doc, diagram)) : []), [diagram, seed, doc]);
+  // A stub click: show the object on another diagram whose tags select it, or among all objects. Behind a ref so nodes see one stable function.
+  const [revealing, setRevealing] = useState<string>();
+  const showObjectNow = useRef<(id: string) => void>(() => {});
+  showObjectNow.current = (id) => {
+    if (!doc) return;
+    const target = doc.diagrams.find((d) => d.id !== diagram?.id && diagramView(doc, d).objects.has(id));
+    const name = doc.objects.find((o) => o.id === id)?.name ?? id;
+    setDiagramId(target?.id ?? ALL);
+    select({ kind: 'object', id });
+    setRevealing(id);
+    setNotice(target ? `Showing ${name} on diagram ${target.name}.` : `Showing ${name} among all objects: no diagram's tags include it.`);
+  };
+  const showObject = useCallback((id: string) => showObjectNow.current(id), []);
+  useEffect(() => {
+    if (!revealing || !flow || !graph?.nodes.some((n) => n.id === revealing)) return;
+    void flow.fitView({ nodes: [{ id: revealing }], maxZoom: 1, duration: 200 });
+    setRevealing(undefined);
+  }, [revealing, flow, graph]);
   const selectedAttr = selection?.kind === 'attribute' ? selection.id : undefined;
   const selected = useMemo(
     () => (selectedAttr ? (doc?.objects.find((o) => o.attributes.some((a) => a.id === selectedAttr))?.id ?? null) : selection?.kind === 'object' ? selection.id : null),
@@ -475,18 +514,20 @@ export function Canvas({ state, layer, onLayerChange, host, rejected, landscapeR
         {doc && doc.diagrams.length > 0 && (
           <label>
             Diagram{' '}
-            <select value={diagram?.id} onChange={(e) => setDiagramId(e.target.value)}>
+            <select value={diagram?.id ?? ALL} onChange={(e) => setDiagramId(e.target.value)}>
               {doc.diagrams.map((d) => (
                 <option key={d.id} value={d.id}>
                   {d.name}
                 </option>
               ))}
+              {/* An unfiltered diagram already shows every object. */}
+              {(!diagram || doc.diagrams.every((d) => d.tags?.length)) && <option value={ALL}>All objects</option>}
             </select>
           </label>
         )}
         {layoutable && diagram && mode === 'diagram' && (
-          <button type="button" onClick={() => setRenaming(diagram.id)}>
-            Rename diagram
+          <button type="button" title="Rename this diagram or change which tags it shows" onClick={() => setRenaming(diagram.id)}>
+            Edit diagram
           </button>
         )}
         {layoutable && mode === 'diagram' && (
@@ -551,7 +592,7 @@ export function Canvas({ state, layer, onLayerChange, host, rejected, landscapeR
           onCancel={() => setAdding(false)}
           onSubmit={(name) => {
             addedFrom.current = new Set(doc!.objects.map((o) => o.id));
-            emit(addObject(name, layer));
+            emit(addObject(name, layer, diagram?.tags?.[0]));
             setAdding(false);
           }}
         />
@@ -559,14 +600,16 @@ export function Canvas({ state, layer, onLayerChange, host, rejected, landscapeR
       {(renamingObject ?? renamingAttr ?? renamingDiagram) && (
         <NameForm
           key={renaming}
-          label={renamingDiagram ? `Rename diagram ${renamingDiagram.name}` : `Rename ${(renamingObject ?? renamingAttr)!.name}`}
+          label={renamingDiagram ? `Name of diagram ${renamingDiagram.name}` : `Rename ${(renamingObject ?? renamingAttr)!.name}`}
           initial={(renamingObject ?? renamingAttr ?? renamingDiagram)!.name}
-          submit="Rename"
+          submit={renamingDiagram ? 'Save' : 'Rename'}
+          {...(renamingDiagram ? { tags: (renamingDiagram.tags ?? []).join(', '), known: modelTags(doc!) } : {})}
           onCancel={() => setRenaming(null)}
-          onSubmit={(name) => {
+          onSubmit={(name, tags) => {
             if (renamingObject && name !== renamingObject.name) emit([{ op: 'updateObject', id: renamingObject.id, set: { name } }]);
             if (renamingAttr && name !== renamingAttr.name) emit([{ op: 'updateAttribute', id: renamingAttr.id, set: { name } }]);
-            if (renamingDiagram && name !== renamingDiagram.name) emit(renameDiagram(renamingDiagram.id, name));
+            const ops = renamingDiagram ? editDiagram(renamingDiagram, name, tags) : [];
+            if (ops.length) emit(ops);
             setRenaming(null);
           }}
         />
@@ -574,19 +617,28 @@ export function Canvas({ state, layer, onLayerChange, host, rejected, landscapeR
       {seed && layoutable && (
         <NameForm
           label="New diagram name"
-          initial={diagram ? `Diagram ${doc!.diagrams.length + 1}` : 'Main'}
+          initial={doc!.diagrams.length ? `Diagram ${doc!.diagrams.length + 1}` : 'Main'}
           submit="Create diagram"
+          tags=""
+          known={modelTags(doc!)}
           onCancel={() => {
             setSeed(null);
             setDrag(null);
           }}
-          onSubmit={(name) => {
+          onSubmit={(name, tags) => {
             createdFrom.current = new Set(doc!.diagrams.map((d) => d.id));
-            emit(addDiagram(name, seed));
+            // Positions only for what the new diagram's tags select.
+            emit(addDiagram(name, onView(seed, diagramView(doc!, { tags })), tags));
             setSeed(null);
           }}
         >
-          {!diagram && <span>Positions are saved in a diagram, and this model has none yet. Create one to keep this layout.</span>}
+          {!diagram && (
+            <span>
+              {doc!.diagrams.length
+                ? 'Positions are saved in a diagram, and the all-objects view is not one. Create one to keep this layout.'
+                : 'Positions are saved in a diagram, and this model has none yet. Create one to keep this layout.'}
+            </span>
+          )}
         </NameForm>
       )}
       {!doc && <DiagnosticsBanner title="The model cannot be shown until these problems are fixed." diagnostics={state.diagnostics} />}
@@ -620,8 +672,15 @@ export function Canvas({ state, layer, onLayerChange, host, rejected, landscapeR
             <SelectContext.Provider value={choose}>
             <ShowVvlContext.Provider value={showVvl}>
             <RevealContext.Provider value={revealNode}>
+            <ShowObjectContext.Provider value={showObject}>
             <CrowsFootMarkers />
-            {nodes.length === 0 && <div className="stc-empty">No {LAYER_LABEL[layer].toLowerCase()} elements in this model.</div>}
+            {nodes.length === 0 && (
+              <div className="stc-empty">
+                {diagram?.tags?.length
+                  ? `No ${LAYER_LABEL[layer].toLowerCase()} objects have the tag ${tagList(diagram.tags)}. ${editable ? `An object added here gets the tag "${diagram.tags[0]}". ` : ''}To show an object here, give it one of these tags in its properties.`
+                  : `No ${LAYER_LABEL[layer].toLowerCase()} elements in this model.`}
+              </div>
+            )}
             <div className="stc-flow" aria-describedby="stc-shortcuts">
               <p id="stc-shortcuts" className="stc-sr-only">
                 {SHORTCUTS}
@@ -683,6 +742,7 @@ export function Canvas({ state, layer, onLayerChange, host, rejected, landscapeR
                 )}
               </ReactFlow>
             </div>
+            </ShowObjectContext.Provider>
             </RevealContext.Provider>
             </ShowVvlContext.Provider>
             </SelectContext.Provider>

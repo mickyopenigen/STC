@@ -71,8 +71,11 @@ export function minimalEdit(a: string, b: string): { start: number; end: number;
 }
 
 const LAYOUT_OPS = new Set(['setLayout', 'addDiagram', 'updateDiagram', 'removeDiagram']);
-/** True when every op touches only diagrams, so the batch cannot change the physical layer. */
-export const layoutOnly = (ops: readonly { op: string }[]): boolean => ops.every((o) => LAYOUT_OPS.has(o.op));
+/** An updateObject that only sets or clears tags: tags pick diagram membership (D66) and never reach the physical layer. */
+const tagsOnly = (o: { op: string; set?: object; unset?: string[] }): boolean =>
+  o.op === 'updateObject' && Object.keys(o.set ?? {}).every((k) => k === 'tags') && (o.unset ?? []).every((k) => k === 'tags');
+/** True when every op touches only diagrams or object tags, so the batch cannot change the physical layer. */
+export const layoutOnly = (ops: readonly { op: string }[]): boolean => ops.every((o) => LAYOUT_OPS.has(o.op) || tagsOnly(o));
 
 /**
  * The editor re-physicalizes after every logical batch (D63, clarifying D25), so drift never reaches the user.
