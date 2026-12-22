@@ -160,12 +160,12 @@ function render(model: ModelDoc, registry: RegistryView | undefined, options: Dd
       if (a.pattern !== undefined) skip('text pattern');
       if (a.applicableWhen) skip('only applies under a condition');
       if (!on) {
-        if (a.vvlRef) skip('value list (CHECK constraints are off)');
+        if (a.vvlRef) skip('code list (CHECK constraints are off)');
         if (a.min !== undefined || a.max !== undefined) skip('minimum or maximum (CHECK constraints are off)');
         continue;
       }
       const codes = a.vvlRef ? (resolve(a.vvlRef) as Vvl).values : [];
-      if (a.vvlRef && !codes.length) skip('value list (the list is empty)');
+      if (a.vvlRef && !codes.length) skip('code list (the list is empty)');
       const conds: string[] = [];
       if (codes.length) conds.push(`${q(c.name)} IN (${codes.map((v) => lit(v.code)).join(', ')})`);
       if (a.min !== undefined) conds.push(`${q(c.name)} >= ${value(a.min)}`);

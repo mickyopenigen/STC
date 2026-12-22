@@ -368,7 +368,7 @@ describe('P3a acceptance criteria (CLI against examples/retail-lending)', () => 
     const saved = await deploy();
     expect(saved).toContain('CREATE TABLE `lending`.`loans`.`loan`');
     expect(saved).not.toContain('CHECK (');
-    expect(saved).toContain('--   loan.product_type: value list (CHECK constraints are off)');
+    expect(saved).toContain('--   loan.product_type: code list (CHECK constraints are off)');
     expect(await deploy('--catalog', 'dev', '--checks')).toContain('ALTER TABLE `dev`.`loans`.`loan` ADD CONSTRAINT `loan_product_type_ck` CHECK');
   });
 

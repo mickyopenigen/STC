@@ -115,8 +115,8 @@ describe('the model settings for the DDL (D74)', () => {
     expect(notes(deploy(m, { checks: false }))).toEqual(
       expect.arrayContaining([
         ...always,
-        '--   account.currency: value list (CHECK constraints are off)',
-        '--   loan.product_type: value list (CHECK constraints are off)',
+        '--   account.currency: code list (CHECK constraints are off)',
+        '--   loan.product_type: code list (CHECK constraints are off)',
         '--   loan.principal: minimum or maximum (CHECK constraints are off)',
       ]),
     );
@@ -129,7 +129,7 @@ describe('the model settings for the DDL (D74)', () => {
     const a = customer.objects.flatMap((o) => o.attributes).find((a) => a.id === 'att_country')!;
     a.vvlRef = 'vvl_empty';
     expect(deploy(customer)).not.toContain('IN ()');
-    expect(deploy(customer)).toContain('--   address.country: value list (the list is empty)');
+    expect(deploy(customer)).toContain('--   address.country: code list (the list is empty)');
   });
 });
 

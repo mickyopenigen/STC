@@ -792,12 +792,12 @@ is NULL. When the model has rules the DDL does not enforce, the header of `deplo
 ```sql
 -- Rules in the model that this DDL does not enforce:
 --   loan.principal: unique
---   loan.product_type: value list (CHECK constraints are off)
+--   loan.product_type: code list (CHECK constraints are off)
 ```
 
 The list covers unique attributes, text patterns, attributes that only apply under a condition, object rules and empty
-code lists, plus code lists and `min`/`max` when checks are off. The header calls a
-code list a "value list". Primary and foreign keys are informational in Databricks and are not in the list.
+code lists, plus code lists and `min`/`max` when checks are off.
+Primary and foreign keys are informational in Databricks and are not in the list.
 
 A cross-model FK (or, with checks on, a cross-model code list) needs the registry; without one the compile exits 1
 with `REF_CROSS_UNCHECKED`. Each golden DDL file is parsed in CI with sqlglot's Databricks dialect
