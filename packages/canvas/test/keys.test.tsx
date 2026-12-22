@@ -53,6 +53,25 @@ describe('Keys section', () => {
     expect(panel(declared).keys().textContent).toContain("loan.acct_no → account.account_number (Account's business key; column is attribute Acct no)");
   });
 
+  it('a column two relationships share, and columns named from the link', () => {
+    const doc = apply(product, [
+      { op: 'addObject', name: 'Statement', layers: ['logical'] },
+      { op: 'addAttribute', objectId: 'obj_statement', name: 'Account number', logicalType: 'string' },
+      { op: 'addAttribute', objectId: 'obj_statement', name: 'Statement no', logicalType: 'integer' },
+      { op: 'updateAttribute', id: 'att_statement_no', set: { keyRole: 'primary' } },
+      { op: 'addRelationship', name: 'gets', from: 'obj_account', to: 'obj_statement', cardinality: '1:N' },
+      { op: 'updateAttribute', id: 'att_account_number_2', set: { keyRole: 'primary', fkOf: { relationship: 'rel_gets', attr: 'att_account_number' } } },
+      { op: 'addRelationship', name: 'lists', from: 'obj_statement', to: 'obj_loan', cardinality: '1:N' },
+    ]);
+    expect(panel(doc).keys().textContent).toContain('loan.account_number → account.account_number (Account\'s business key; shared with "lists")');
+    const physical = buildGraph({ ...doc, physical: physicalize(doc).physical }, 'physical').nodes.find((n) => n.id === 'tbl_loan')!.data as TableNodeData;
+    const tag = physical.columns.find((c) => c.name === 'account_number')!.fkTo!;
+    expect(tag.title.split('\n')).toHaveLength(2);
+    cleanup();
+    const twice = apply(product, [{ op: 'addRelationship', name: 'guarantees', from: 'obj_account', to: 'obj_loan', cardinality: '1:N' }]);
+    expect(panel(twice, 'rel_guarantees').keys().textContent).toContain("loan.guarantees_account_number → account.account_number (Account's business key; named from the link)");
+  });
+
   it('M:N: the bridge table holds an FK to each end', () => {
     const t = panel(customer, 'rel_customer_address').keys().textContent;
     expect(t).toContain('Neither object holds a foreign key: table customer_address links them');

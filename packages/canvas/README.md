@@ -27,7 +27,7 @@ Lines are routed at right angles round the boxes, and each label sits on its lin
 
 **Focus.** Selecting an object fades everything more than **Connection depth** links away. While anything is faded, a note at the top right says "Showing Loan and its neighbours." with a **Show all** button that clears the selection.
 
-**Keys.** A relationship's properties have a Keys section (#145): who holds the FK, each column pair with what it references (the parent's business key or surrogate key) and whether its name is pinned or comes from an attribute declared with `fkOf`, plus a link to the parent's key settings. It comes from a fresh physicalize run (`fkMappings`), so it is right even when the stored physical layer is stale. The wording is shared with the physical tags (`src/view/keys.ts`). While a connect drag is in progress a hint says which end becomes what.
+**Keys.** A relationship's properties have a Keys section (#145): who holds the FK, each column pair with what it references (the parent's business key or surrogate key) and whether its name is pinned, comes from an attribute declared with `fkOf`, is shared with another relationship's foreign key or is named from the link (D75), plus a link to the parent's key settings. It comes from a fresh physicalize run (`fkMappings`), so it is right even when the stored physical layer is stale. The wording is shared with the physical tags (`src/view/keys.ts`). While a connect drag is in progress a hint says which end becomes what.
 
 ## Editing
 

@@ -1,0 +1,38 @@
+{
+  "$schema": "https://schemas.stc.invalid/model.schema.v1.json",
+  "formatVersion": "1.3",
+  "model": { "id": "payments", "name": "Payments" },
+  "settings": {},
+  "imports": [],
+  "vvls": [],
+  "objects": [
+    {
+      "id": "obj_loan",
+      "name": "Loan",
+      "layers": ["logical"],
+      "attributes": [{ "id": "att_loan_id", "name": "Loan id", "logicalType": "string", "keyRole": "primary", "nullable": false }]
+    },
+    {
+      "id": "obj_instalment",
+      "name": "Instalment",
+      "layers": ["logical"],
+      "attributes": [
+        { "id": "att_instalment_loan_id", "name": "Loan id", "logicalType": "string", "keyRole": "primary", "nullable": false, "fkOf": { "relationship": "rel_loan_instalment", "attr": "att_loan_id" } },
+        { "id": "att_instalment_no", "name": "Instalment no", "logicalType": "integer", "keyRole": "primary", "nullable": false }
+      ]
+    },
+    {
+      "id": "obj_payment",
+      "name": "Payment",
+      "layers": ["logical"],
+      "attributes": [{ "id": "att_payment_id", "name": "Payment id", "logicalType": "string", "keyRole": "primary", "nullable": false }]
+    }
+  ],
+  "relationships": [
+    { "id": "rel_loan_instalment", "name": "is repaid by", "from": "obj_loan", "to": "obj_instalment", "cardinality": "1:N", "toOptional": false },
+    { "id": "rel_loan_payment", "name": "receives", "from": "obj_loan", "to": "obj_payment", "cardinality": "1:N", "toOptional": false },
+    { "id": "rel_instalment_payment", "name": "is settled by", "from": "obj_instalment", "to": "obj_payment", "cardinality": "1:N" }
+  ],
+  "physical": [],
+  "diagrams": []
+}
