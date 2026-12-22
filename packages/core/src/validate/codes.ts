@@ -173,6 +173,15 @@ export const CODES = {
       'realizes normally traces a logical object to the conceptual object it implements (D3a). Other layer pairs are allowed, for example a mart object realizing a canonical one, so this is a warning, not an error. ' +
       'If the target is a mistake, change it (updateObject); if the pairing is deliberate, silence the code in settings.diagnostics.',
   },
+  TAG_UNDECLARED: {
+    severity: 'warning',
+    gates: ALL,
+    description: 'An object tag is not in the declared tag list settings.tags (D66).',
+    fix: 'Add the tag to settings.tags, change the object tag (updateObject), or set settings.diagnostics.TAG_UNDECLARED to off.',
+    explain:
+      'Object tags are free-form; diagrams use them as subject areas (a diagram shows the objects carrying any of its tags). A model may declare its tag vocabulary in settings.tags so that a typo does not quietly create a new subject area. ' +
+      'Tags never change the physical layer, so an undeclared one is only a warning. Fix the spelling, add the tag to settings.tags, or silence the code in settings.diagnostics.',
+  },
   REALIZES_CYCLE: {
     severity: 'error',
     gates: ALL,

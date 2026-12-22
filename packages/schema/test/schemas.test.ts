@@ -150,7 +150,9 @@ const suites: Record<string, { validate: Validator<unknown>; invalid: Invalid[];
       ['object physicalization pattern on a relationship', (d) => (d[19].physicalization = { pattern: '1:1' }), '/19/physicalization'],
       ['unset of an unknown field', (d) => (d[4].unset = ['colour']), '/4/unset/0'],
       ['negative move index', (d) => (d[6].index = -1), '/6/index'],
-      ['updateDiagram without a name', (d) => (d[23].set = {}), '/23/set'],
+      ['updateDiagram with an empty set', (d) => (d[23].set = {}), '/23/set'],
+      ['duplicate object tag (D66)', (d) => (d[4].set.tags = ['core', 'core']), '/4/set/tags'],
+      ['tag with surrounding whitespace (D66)', (d) => (d[22].tags = [' core']), '/22/tags/0'],
     ],
   },
   'registry-ops': {

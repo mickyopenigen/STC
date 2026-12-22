@@ -36,6 +36,14 @@ describe('diff', () => {
     ]);
   });
 
+  it('reports object tags (D66) as a changed field; tag order is not a change', () => {
+    const tagged = (tags: string[]): ModelDoc => ({ ...v1, objects: v1.objects.map((o) => (o.id === 'obj_address' ? { ...o, tags } : o)) });
+    expect(diff(v1, tagged(['party', 'core']), modelKind)).toEqual([
+      { kind: 'changed', section: 'objects', entity: 'object', id: 'obj_address', fields: [{ path: '/tags', after: ['core', 'party'] }] },
+    ]);
+    expect(diff(tagged(['core', 'party']), tagged(['party', 'core']), modelKind)).toEqual([]);
+  });
+
   it('reports a cross-object attribute move as moved', () => {
     const cs = diff(v1, v2, modelKind);
     expect(find(cs, 'moved', 'att_country')).toEqual({

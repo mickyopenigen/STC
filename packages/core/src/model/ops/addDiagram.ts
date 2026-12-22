@@ -10,6 +10,6 @@ export const addDiagram: ModelOpDef<'addDiagram'> = {
     const di = diagramIndex(doc, op.id!);
     return di >= 0 ? taken(`/diagrams/${di}`, op.id!) : missingNodes(doc, op.nodes ?? []);
   },
-  apply: (doc, op) => ({ ...doc, diagrams: [...doc.diagrams, { id: op.id!, name: op.name, nodes: op.nodes ?? [] }] }),
+  apply: (doc, op) => ({ ...doc, diagrams: [...doc.diagrams, { id: op.id!, name: op.name, nodes: op.nodes ?? [], ...(op.tags ? { tags: op.tags } : {}) }] }),
   inverse: (_doc, op) => [{ op: 'removeDiagram', id: op.id! }],
 };

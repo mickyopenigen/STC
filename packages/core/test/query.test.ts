@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import type { ModelDoc } from '@stc/schema';
 import { describe, expect, it } from 'vitest';
 import { applyOps as applyOpsFn, applyText, createRegistryView, load, modelKind, physicalizeText, registryKind } from '../src/index.js';
-import { drivenBy, fkMappings, vvlKey, vvlUsage } from '../src/query/index.js';
+import { diagramView, drivenBy, fkMappings, vvlKey, vvlUsage } from '../src/query/index.js';
 
 const models = new URL('../../../examples/retail-lending/models/', import.meta.url);
 const reg = load(readFileSync(new URL('registry.json', models), 'utf8'), registryKind);
@@ -252,5 +252,54 @@ describe('fkMappings', () => {
     expect(pairs({ ...product, physical: [] })).toEqual(pairs(product));
     const noKey: ModelDoc = { ...product, objects: product.objects.map((o) => (o.id === 'obj_account' ? { ...o, attributes: o.attributes.map((a) => ({ ...a, keyRole: undefined })) } : o)) };
     expect(fkMappings(noKey).has('rel_account_loans')).toBe(false);
+  });
+});
+
+describe('diagramView (D66)', () => {
+  const empty = JSON.stringify({ $schema: 'https://schemas.stc.invalid/model.schema.v1.json', formatVersion: '1.11', model: { id: 'lending', name: 'Lending' }, settings: {}, imports: [], vvls: [], objects: [], relationships: [], physical: [], diagrams: [] });
+  const obj = (name: string, tags?: string[]): object[] => [
+    { op: 'addObject', name, layers: ['logical'], ...(tags ? { fields: { tags } } : {}) },
+    { op: 'addAttribute', objectId: `obj_${name.toLowerCase()}`, name: `${name} id`, logicalType: 'uuid', fields: { keyRole: 'primary', nullable: false } },
+  ];
+  const a = applyText('model', empty, [
+    ...obj('Customer', ['core']),
+    ...obj('Loan', ['lending', 'core']),
+    ...obj('Product', ['catalog']),
+    ...obj('Note'),
+    { op: 'addRelationship', name: 'holds', from: 'obj_customer', to: 'obj_loan', cardinality: '1:N' },
+    { op: 'addRelationship', name: 'offers', from: 'obj_loan', to: 'obj_product', cardinality: 'M:N' },
+  ]);
+  if (!a.ok) throw new Error(JSON.stringify(a.errors));
+  const p = physicalizeText(a.text);
+  if (!p.ok) throw new Error(JSON.stringify(p.errors));
+  const doc = docOf(p.text);
+  const view = (tags?: string[]) => {
+    const v = diagramView(doc, tags && { tags });
+    return { objects: [...v.objects], tables: [...v.tables].sort(), relationships: [...v.relationships], stubs: v.stubs };
+  };
+
+  it('no diagram or an empty filter shows everything', () => {
+    const all = view();
+    expect(all.objects).toEqual(['obj_customer', 'obj_loan', 'obj_note', 'obj_product']);
+    expect(all.tables).toEqual(['tbl_customer', 'tbl_loan', 'tbl_note', 'tbl_offers', 'tbl_product']);
+    expect(all.relationships).toEqual(['rel_holds', 'rel_offers']);
+    expect(all.stubs).toEqual([]);
+    expect(view([])).toEqual(all);
+  });
+
+  it('shows objects with any tag; one-ended relationships are stubs; a bridge needs both ends', () => {
+    expect(view(['core'])).toEqual({
+      objects: ['obj_customer', 'obj_loan'],
+      tables: ['tbl_customer', 'tbl_loan'],
+      relationships: ['rel_holds'],
+      stubs: [{ relationship: 'rel_offers', shown: 'obj_loan', other: 'obj_product' }],
+    });
+    expect(view(['lending', 'catalog'])).toEqual({
+      objects: ['obj_loan', 'obj_product'],
+      tables: ['tbl_loan', 'tbl_offers', 'tbl_product'],
+      relationships: ['rel_offers'],
+      stubs: [{ relationship: 'rel_holds', shown: 'obj_loan', other: 'obj_customer' }],
+    });
+    expect(view(['nothing'])).toEqual({ objects: [], tables: [], relationships: [], stubs: [] });
   });
 });

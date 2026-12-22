@@ -12,7 +12,7 @@ export function importDdl(sql: string): Result<{ modelId: string; text: string; 
   const plan = planImport(ir);
   const doc: ModelDoc = {
     $schema: 'https://schemas.stc.invalid/model.schema.v1.json',
-    formatVersion: '1.10',
+    formatVersion: '1.11',
     model: { id: plan.modelId, name: plan.modelId },
     settings: {},
     imports: [],

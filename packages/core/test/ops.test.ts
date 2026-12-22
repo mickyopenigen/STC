@@ -41,8 +41,10 @@ const modelCases: Case<ModelOp>[] = [
   ['setPhysicalization', [], { op: 'setPhysicalization', target: 'obj_customer', physicalization: null }, { op: 'setPhysicalization', target: 'tbl_customer', physicalization: null }],
   ['setLayers', [], { op: 'setLayers', id: 'obj_address', layers: ['conceptual', 'logical'] }, { op: 'setLayers', id: 'tbl_address', layers: ['logical'] }],
   ['setLayout', [], { op: 'setLayout', diagramId: 'dgm_main', nodes: [{ ref: 'obj_address', x: 40, y: 60 }] }, null], // table nodes are allowed (D65)
-  ['addDiagram', [], { op: 'addDiagram', name: 'Addresses', nodes: [{ ref: 'obj_address', x: 40, y: 20 }] }, null],
-  ['updateDiagram', [], { op: 'updateDiagram', id: 'dgm_main', set: { name: 'Overview' } }, null],
+  ['addDiagram', [], { op: 'addDiagram', name: 'Addresses', nodes: [{ ref: 'obj_address', x: 40, y: 20 }], tags: ['party', 'core'] }, null],
+  ['updateDiagram', [], { op: 'updateDiagram', id: 'dgm_main', set: { name: 'Overview', tags: ['party', 'core'] } }, null],
+  ['updateDiagram (unset tags)', [{ op: 'updateDiagram', id: 'dgm_main', set: { tags: ['core'] } }], { op: 'updateDiagram', id: 'dgm_main', unset: ['tags'] }, null],
+  ['updateObject (tags)', [{ op: 'updateObject', id: 'obj_address', set: { tags: ['geo'] } }], { op: 'updateObject', id: 'obj_address', set: { tags: ['party', 'core'] } }, null],
   ['removeDiagram', [{ op: 'addDiagram', name: 'Archive' }], { op: 'removeDiagram', id: 'dgm_main' }, null],
   ['addImport', [],{ op: 'addImport', model: 'product', vvls: ['vvl_product_type'] }, { op: 'addImport', model: 'product', vvls: ['tbl_product'] }],
   ['removeImport', [{ op: 'assignVvl', attributeId: 'att_country', vvlRef: null }], { op: 'removeImport', model: 'reference' }, null],
@@ -68,7 +70,7 @@ describe.each([
   const text = (d: unknown) => serialize(d, k as DocumentKind<unknown, never>);
 
   it('covers every op in the family', () => {
-    expect(cases.map((c) => c[0]).sort()).toEqual(Object.keys(kind.ops).sort());
+    expect([...new Set(cases.map((c) => c[2].op))].sort()).toEqual(Object.keys(kind.ops).sort());
   });
 
   it.each(cases.map((c) => [c[0], c] as const))('%s: inverse(apply) restores the bytes', (_op, [, setup, op]) => {

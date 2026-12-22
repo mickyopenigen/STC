@@ -1,6 +1,6 @@
 // @stc/core/query: read-only helpers for the editor and canvas (ARCHITECTURE §1: the canvas imports core
 // only through this entry plus types). Nothing here mutates a document or pulls in the schema validators.
-import type { ModelDoc, PhysicalColumn, PhysicalObject, RegistryDoc, RelationshipPhysicalizationParams } from '@stc/schema';
+import type { Diagram, ModelDoc, PhysicalColumn, PhysicalObject, RegistryDoc, RelationshipPhysicalizationParams } from '@stc/schema';
 import { parseRef, qualifyRef } from '../ids/refs.js';
 import { physicalize } from '../physicalize/engine.js';
 import { pinMatches } from '../physicalize/patterns/bridge.js';
@@ -261,4 +261,41 @@ function keyAttr(byId: ReadonlyMap<string, PhysicalObject>, t: PhysicalObject, c
     [t, c] = [next, col];
   }
   return c.realizes;
+}
+
+// ── Diagram membership by tags (D66) ───────────────────────────────────────
+
+/** What a diagram shows, by ID. */
+export interface DiagramView {
+  /** Local objects carrying any of the diagram's tags; every object when it has no tag filter. */
+  objects: ReadonlySet<string>;
+  /** Tables realizing a shown object, and bridge (relationship or registry link) tables whose local referenced tables are all shown. */
+  tables: ReadonlySet<string>;
+  /** Relationships with both ends shown. */
+  relationships: ReadonlySet<string>;
+  /** Relationships with exactly one end shown, in document order, for the canvas to draw as a stub towards `other`. */
+  stubs: readonly { relationship: string; shown: string; other: string }[];
+}
+
+/** Which objects, tables and relationships `diagram` shows (D66). No diagram, or no or an empty tag filter, is the "all" view. */
+export function diagramView(doc: ModelDoc, diagram?: Pick<Diagram, 'tags'>): DiagramView {
+  const filter = diagram?.tags?.length ? new Set(diagram.tags) : undefined;
+  const objects = new Set(doc.objects.filter((o) => !filter || o.tags?.some((t) => filter.has(t))).map((o) => o.id));
+  const relationships = new Set<string>();
+  const stubs: { relationship: string; shown: string; other: string }[] = [];
+  for (const r of doc.relationships) {
+    const [f, t] = [objects.has(r.from), objects.has(r.to)];
+    if (f && t) relationships.add(r.id);
+    else if (f || t) stubs.push({ relationship: r.id, shown: f ? r.from : r.to, other: f ? r.to : r.from });
+  }
+  const ofObject = (t: PhysicalObject): boolean => t.realizes.some((r) => r.startsWith('obj_'));
+  const tables = new Set(doc.physical.filter((t) => ofObject(t) && t.realizes.some((r) => objects.has(r))).map((t) => t.id));
+  // Bridges: a registry link's foreign end (`<modelId>:tbl_`) belongs to another model, so only local ends decide.
+  const bridges = doc.physical.filter((t) => {
+    if (ofObject(t)) return false;
+    const ends = (t.foreignKeys ?? []).map((f) => f.references.table).filter((x) => !x.includes(':'));
+    return ends.length ? ends.every((x) => tables.has(x)) : !filter;
+  });
+  for (const t of bridges) tables.add(t.id);
+  return { objects, tables, relationships, stubs };
 }
