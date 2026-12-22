@@ -1034,13 +1034,33 @@ const steps = {
     return (shown === 'Main' ? PASS : FAIL)(`Switched to "${shown}". Controls mentioning "diagram" in the object popover: ${hide} (no way to hide an object from one diagram).`);
   },
   'dg-rename': async () => {
-    await page.getByRole('button', { name: 'Rename diagram' }).click();
+    await page.getByRole('button', { name: 'Edit diagram' }).click();
     const bar = page.locator('.stc-rename');
     const t = await bar.innerText();
-    await bar.locator('input').fill('Main overview');
-    const rej = await act(() => bar.getByRole('button', { name: 'Rename' }).click());
+    await bar.getByLabel(/^Name of diagram/).fill('Main overview');
+    const rej = await act(() => bar.getByRole('button', { name: 'Save' }).click());
     const names = (await doc()).diagrams.map((d) => d.name);
     return (names.includes('Main overview') ? PASS : FAIL)(`Bar "${t.replace(/\s+/g, ' ')}"; renamed to Main overview: ${names.join(', ')}${rej ? `; rejected ${rej}` : ''}.`);
+  },
+  'dg-tags': async () => {
+    await openProps('Repayment');
+    const tagged = await setText('Tags', 'repayments');
+    await closeProps();
+    const picker = toolbar().getByLabel('Diagram');
+    await picker.selectOption({ label: 'Repayments only' });
+    await settle();
+    await page.getByRole('button', { name: 'Edit diagram' }).click();
+    await page.getByLabel(/^Only show objects tagged/).fill('repayments');
+    const filtered = await act(() => page.locator('.stc-rename').getByRole('button', { name: 'Save' }).click());
+    const shown = await page.locator('.react-flow__node').count();
+    const stubs = await page.locator('.stc-stub').allInnerTexts();
+    if (stubs.length) await act(() => page.locator('.stc-stub').first().click());
+    const after = await picker.locator('option:checked').innerText();
+    // Back to the unfiltered diagram for the steps that follow.
+    await picker.selectOption({ label: 'Main overview' });
+    await settle();
+    const rej = [tagged, filtered].filter(Boolean).join('; ');
+    return (shown === 1 && stubs.length > 0 && !rej ? PASS : FAIL)(`Nodes on the filtered diagram: ${shown}; stubs: ${stubs.join(', ') || 'none'}; a stub click showed "${after}"${rej ? `; rejected ${rej}` : ''}.`);
   },
   'dg-delete': async () => {
     const n = await page.getByRole('button', { name: /delete diagram|remove diagram/i }).count();

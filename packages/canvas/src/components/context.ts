@@ -20,6 +20,9 @@ export const SelectContext = createContext<(s: Selection, open?: boolean) => voi
 /** Selects a node (e.g. the table an FK tag references) and centres it. Stable, like SelectContext. */
 export const RevealContext = createContext<(nodeId: string) => void>(() => {});
 
+/** Shows an object that is off this diagram (a relationship stub's far end): switches to a diagram that has it. Stable. */
+export const ShowObjectContext = createContext<(objectId: string) => void>(() => {});
+
 /** Opens the VVL panel at a vvlRef (local id or `<modelId>:<vvlId>`). Stable, like SelectContext. */
 export const ShowVvlContext = createContext<(vvlRef: string) => void>(() => {});
 
