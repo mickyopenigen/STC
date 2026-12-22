@@ -1,7 +1,7 @@
 // Properties and physicalization side panel for the selected object, attribute or relationship. It reads
 // the model from props and emits one op batch per commit; it never changes the model itself.
 import { useId, useMemo, useState, type FormEvent, type ReactNode } from 'react';
-import { fkMappings, type FkMapping } from '@stc/core/query';
+import { fkMappings, rootOf, type FkMapping } from '@stc/core/query';
 import type { Layer, LogicalType, ModelDoc, ModelObject, ModelOpBatch, ObjectPhysicalization, Relationship, RelationshipPhysicalization } from '@stc/schema';
 import { objectParams, relationshipParams, type ParamMeta } from '@stc/schema/params';
 import type { Diagnostic } from '@stc/core';
@@ -643,22 +643,38 @@ export function PropertiesPanel({ doc, selection, select, emit, diagnostics = []
     };
     const n = object.attributes.length;
     const phys = object.physicalization;
-    // Subtype patterns only for a supertype; a subtype its supertype's subtype.* pattern realizes gets only 1:1 (#147, SPEC Subtypes).
-    const sup = doc.objects.find((o) => o.id === object.supertype);
-    const via = sup?.layers.includes('logical') && sup.physicalization?.pattern.startsWith('subtype.') ? sup.physicalization.pattern : undefined;
-    const patterns = doc.objects.some((o) => o.supertype === object.id) ? ['1:1', 'subtype.rollup', 'subtype.split'] : ['1:1'];
-    // A kind with its own non-1:1 pattern (hand-edited or imported): core's error, in plain words, with a reset (#164).
-    const ownPattern = via && phys && phys.pattern !== '1:1' ? diagnostics.find((d) => d.objectId === object.id && d.path.endsWith('/physicalization/pattern')) : undefined;
     /**
-     * One gesture (#152): naming a logical X with no subtype.* pattern also stores X's kinds as a table per kind,
-     * in the same batch, keeping X's history (D68: a split supertype versions on its own).
+     * D70: the root of the kind tree decides how every level is stored. Subtype patterns are offered only on a root
+     * that has kinds; any kind, at any level, gets only 1:1 (#147, SPEC Subtypes). `via`: the root's subtype.* pattern
+     * that stores this object, if any.
+     */
+    const root = rootOf(object, doc.objects);
+    const isKind = root !== object;
+    const via = isKind && root.physicalization?.pattern.startsWith('subtype.') ? root.physicalization.pattern : undefined;
+    const offered = !isKind && doc.objects.some((o) => o.supertype === object.id) ? ['1:1', 'subtype.rollup', 'subtype.split'] : ['1:1'];
+    // A pattern set anyway (hand-edited, imported, or left over from before it became a kind) stays visible with its error.
+    const patterns = phys && !offered.includes(phys.pattern) ? [...offered, phys.pattern] : offered;
+    // A kind with its own non-1:1 pattern: core's error, in plain words, with a reset (#164, D70).
+    const ownPattern = isKind && phys && phys.pattern !== '1:1' ? diagnostics.find((d) => d.objectId === object.id && d.path.endsWith('/physicalization/pattern')) : undefined;
+    // Under split a kind's table links to its direct parent's (D70), which is not the root below the first level.
+    const parent = via === 'subtype.split' && object.supertype !== root.id ? doc.objects.find((o) => o.id === object.supertype) : undefined;
+    /**
+     * One gesture (#152, D70): naming X as supertype makes X's tree root store its kinds, in the same batch, when the
+     * root has no subtype.* pattern yet: the pattern this object used for its own kinds if it had one, else a table
+     * per kind. The object's own subtype.* pattern moves to the root (only the root may have one), keeping its history
+     * and params on a 1:1 pattern. The root keeps its history (D68: a split supertype versions on its own).
      */
     const setField = (k: string, v: unknown) => {
       if (k === 'supertype') setNotice(null);
       const x = k === 'supertype' ? doc.objects.find((o) => o.id === v) : undefined;
-      if (!x?.layers.includes('logical') || x.physicalization?.pattern.startsWith('subtype.')) return emit(edit.setField('object', object.id, k, v));
-      setNotice({ id: object.id, split: x.id, text: `${x.name} now stores its kinds as a table per kind. Change it in ${x.name}'s settings.` });
-      emit([...edit.setField('object', object.id, k, v), ...edit.setPhysicalization(x.id, { ...x.physicalization, pattern: 'subtype.split' })]);
+      if (!x?.layers.includes('logical')) return emit(edit.setField('object', object.id, k, v));
+      const top = rootOf(x, doc.objects);
+      const own = phys?.pattern.startsWith('subtype.') ? phys.pattern : undefined;
+      const demote = own ? edit.setPhysicalization(object.id, Object.keys(phys!).length > 1 ? { ...phys!, pattern: '1:1' } : null) : [];
+      if (top.physicalization?.pattern.startsWith('subtype.')) return emit([...edit.setField('object', object.id, k, v), ...demote]);
+      const pattern = own ?? 'subtype.split';
+      setNotice({ id: object.id, split: top.id, text: `${top.name} now stores its kinds as ${storedAs(pattern)}. Change it in ${top.name}'s settings.` });
+      emit([...edit.setField('object', object.id, k, v), ...demote, ...edit.setPhysicalization(top.id, { ...top.physicalization, pattern })]);
     };
     return (
       <aside className="stc-panel" aria-label={`Properties of object ${object.name}`}>
@@ -766,10 +782,11 @@ export function PropertiesPanel({ doc, selection, select, emit, diagnostics = []
           {via && (
             <p className="stc-muted">
               Stored with{' '}
-              <button type="button" className="stc-link" onClick={() => select({ kind: 'object', id: sup!.id })}>
-                {sup!.name}
+              <button type="button" className="stc-link" onClick={() => select({ kind: 'object', id: root.id })}>
+                {root.name}
               </button>{' '}
-              ({storedAs(via)}).{via === 'subtype.rollup' ? ` Only its column names can be changed here. Its history follows ${sup!.name}'s History setting.` : ''}
+              ({storedAs(via)}).{parent ? ` Its table links to ${parent.name}'s.` : ''}
+              {via === 'subtype.rollup' ? ` Only its column names can be changed here. Its history follows ${root.name}'s History setting.` : ''}
             </p>
           )}
           {ownPattern && phys && (
@@ -780,7 +797,7 @@ export function PropertiesPanel({ doc, selection, select, emit, diagnostics = []
                 // Unset, or 1:1 when params or history must stay (core's own quick fix sets 1:1).
                 onClick={() => emit(edit.setPhysicalization(object.id, Object.keys(phys).length > 1 ? { ...phys, pattern: '1:1' } : null))}
               >
-                Reset to stored with {sup!.name}
+                {via ? `Reset to stored with ${root.name}` : 'Reset to its own table'}
               </button>
             </div>
           )}

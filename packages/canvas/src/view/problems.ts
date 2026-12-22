@@ -1,5 +1,6 @@
 // Pure mapping of diagnostics onto canvas elements, for node/edge badges and the Problems drawer. Reads only.
 import type { Diagnostic } from '@stc/core';
+import { rootOf } from '@stc/core/query';
 import type { ModelDoc } from '@stc/schema';
 import type { Selection } from '../components/context.js';
 
@@ -50,16 +51,22 @@ export function plainText(doc: ModelDoc, d: Diagnostic): string | undefined {
   if (!o) return undefined;
   if (d.code === 'SUPERTYPE_INVALID') return `${o.name}: "Is a kind of" must name an existing object, and kinds cannot loop back to themselves. Pick another object, or Nothing (standalone).`;
   const supOf = doc.objects.find((x) => x.id === o.supertype);
-  // A kind with its own pattern while its supertype's subtype.* pattern stores it (#164).
-  if (d.code === 'PHYS_PARAM_INVALID' && d.path.endsWith('/physicalization/pattern') && supOf?.physicalization?.pattern.startsWith('subtype.') && o.physicalization?.pattern !== '1:1')
-    return `${o.name} is a kind of ${supOf.name}, so ${supOf.name}'s settings decide how it is stored; it cannot have its own pattern. Reset it to stored with ${supOf.name}.`;
+  // D70: the root of the kind tree decides how every level is stored.
+  const root = rootOf(o, doc.objects);
+  // A kind, at any level, with its own pattern: only the root may choose how kinds are stored (#164, D70).
+  if (d.code === 'PHYS_PARAM_INVALID' && d.path.endsWith('/physicalization/pattern') && root !== o && supOf && o.physicalization?.pattern !== '1:1') {
+    const decides = root === supOf ? `${root.name}'s settings decide how it is stored` : `${root.name} decides how every kind below it is stored`;
+    return root.physicalization?.pattern.startsWith('subtype.')
+      ? `${o.name} is a kind of ${supOf.name}, so ${decides}; it cannot have its own pattern. Reset it to stored with ${root.name}.`
+      : `${o.name} is a kind of ${supOf.name}, so ${decides}; it cannot have its own pattern. Reset it, and choose how kinds are stored on ${root.name}.`;
+  }
   // The one PHYS_PARAM_INVALID at the object itself while it keeps history under split: no business key to link kinds by (D68).
   if (d.code === 'PHYS_PARAM_INVALID' && d.path === `/objects/${doc.objects.indexOf(o)}` && o.physicalization?.pattern === 'subtype.split' && o.physicalization.history === 'scd2')
     return `${o.name} keeps history, so each of its kinds links to it by its key, and it has none. Set Key to Primary on an attribute, or set History to None.`;
   if (d.code !== 'PHYS_PARAM_IGNORED') return undefined;
   if (d.path.endsWith('/params/discriminatorColumn')) return `${o.name}: Kind column name only applies when kinds are stored as one table for all kinds, so it is ignored. Clear it.`;
-  const sup = supOf?.name;
-  if (!sup) return undefined;
+  if (root === o) return undefined;
+  const sup = root.name;
   const rolled = `${o.name} is stored in ${sup}'s table (one table for all kinds)`;
   if (d.path.endsWith('/physicalization/history')) return `${rolled}, so ${sup}'s history setting decides for it. Turn history off on ${o.name}.`;
   if (d.path.endsWith('/physicalization/params')) return `${rolled}, so only its column names can be changed. Clear its other settings.`;

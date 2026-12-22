@@ -1165,6 +1165,35 @@ const steps = {
     const ok = offered.every((o) => o === 'None / Keep every version (SCD2)') && versioned('account') && versioned('loan_account') && cols('loan_account').includes('loan_account_sk') && shown.some((r) => /loan_account_sk/.test(r)) && !rej;
     return (ok ? PASS : FAIL)(`History options: ${offered.join(' | ')}; account: ${cols('account').join(', ')}; loan_account: ${cols('loan_account').join(', ')}${rej ? `; rejected ${rej}` : ''}.`);
   },
+  // #181 (D70): kinds of kinds. Term Loan is a kind of Loan Account, which is a kind of Account; Account decides.
+  'sub-tree': async () => {
+    await closeProps();
+    await page.getByRole('button', { name: 'Add object' }).click();
+    let rej = await act(async () => {
+      await page.keyboard.type('Term Loan');
+      await page.keyboard.press('Enter');
+    });
+    await openProps('Term Loan');
+    rej += await addAttr('Term Months', 'integer');
+    rej += await choose('Is a kind of', { label: 'Loan Account' });
+    const said = await pop().getByText(/Stored with/).innerText().catch(() => '(no note)');
+    const history = await field('History').count();
+    await openProps('Account');
+    const options = await field('Is a kind of').locator('option').allInnerTexts();
+    await closeProps();
+    const d = await doc();
+    const account = d.objects.find((o) => o.name === 'Account')?.physicalization?.pattern;
+    const t = d.physical.find((x) => x.name === 'term_loan');
+    const link = t?.foreignKeys?.find((f) => f.realizes.startsWith('obj_'));
+    const linked = d.physical.find((x) => x.id === link?.references.table)?.name;
+    await layer('Physical');
+    const shown = await table('term_loan').count();
+    await layer('Logical');
+    const ok =
+      said.includes("Stored with Account (a table per kind). Its table links to Loan Account's.") && history === 1 && account === 'subtype.split' &&
+      !options.includes('Loan Account') && !options.includes('Term Loan') && linked === 'loan_account' && shown === 1 && !rej;
+    return (ok ? PASS : FAIL)(`Term Loan note "${said}", History control ${history}; Account pattern ${account}; Account options: ${options.join(', ')}; term_loan links to ${linked ?? '(nothing)'}, shown on Physical: ${shown}${rej ? `; rejected ${rej}` : ''}.`);
+  },
   // 17
   'vvl-imp-tooltip': async () => {
     starter = page;
