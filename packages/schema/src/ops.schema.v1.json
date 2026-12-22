@@ -37,6 +37,42 @@
               "$ref": "model.schema.v1.json#/$defs/objectFields"
             }
           ]
+        },
+        "attributes": {
+          "description": "Inline attributes (D72); omitted ids are assigned in array order.",
+          "type": "array",
+          "items": {
+            "title": "InlineAttribute",
+            "type": "object",
+            "properties": {
+              "id": {
+                "$ref": "model.schema.v1.json#/$defs/attributeId"
+              },
+              "name": {
+                "$ref": "model.schema.v1.json#/$defs/name"
+              },
+              "logicalType": {
+                "$ref": "model.schema.v1.json#/$defs/logicalType"
+              },
+              "fields": {
+                "type": "object",
+                "unevaluatedProperties": false,
+                "allOf": [
+                  {
+                    "$ref": "model.schema.v1.json#/$defs/attributeFields"
+                  }
+                ]
+              }
+            },
+            "required": [
+              "name",
+              "logicalType"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "physicalization": {
+          "$ref": "model.schema.v1.json#/$defs/objectPhysicalization"
         }
       },
       "required": [

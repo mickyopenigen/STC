@@ -20,6 +20,7 @@ const mtext = (d: ModelDoc) => serialize(d, modelKind);
 type Case<O> = [string, O[], O, O | null];
 const modelCases: Case<ModelOp>[] = [
   ['addObject', [], { op: 'addObject', name: 'Loan', layers: ['logical'], fields: { grain: 'One row per loan.' } }, { op: 'addObject', id: 'tbl_loan', name: 'Loan', layers: ['logical'] }],
+  ['addObject (inline, D72)', [], { op: 'addObject', name: 'Loan', layers: ['logical'], attributes: [{ name: 'Status', logicalType: 'string' }, { id: 'att_amount', name: 'Amount', logicalType: 'decimal', fields: { precision: 18, scale: 2 } }], physicalization: { pattern: '1:1' } }, null],
   ['updateObject', [], { op: 'updateObject', id: 'obj_customer', set: { name: 'Client', description: 'A person.' }, unset: ['grain'] }, { op: 'updateObject', id: 'tbl_customer', set: { name: 'x' } }],
   ['removeObject', [{ op: 'removeRelationship', id: 'rel_customer_address' }, { op: 'setPhysicalization', target: 'obj_address', physicalization: { pattern: '1:1' } }], { op: 'removeObject', id: 'obj_address' }, { op: 'removeObject', id: 'tbl_address' }],
   ['addAttribute', [], { op: 'addAttribute', objectId: 'obj_customer', index: 1, name: 'Email', logicalType: 'string', fields: { length: 200 } }, { op: 'addAttribute', objectId: 'tbl_customer', name: 'Email', logicalType: 'string' }],
@@ -136,6 +137,39 @@ describe('applyOps on the model', () => {
       modelKind,
     );
     expect(r.ok && r.applied.map((o) => ('id' in o ? o.id : undefined))).toEqual(['obj_customer_2', 'att_status_2']);
+  });
+
+  it('addObject with inline attributes (D72): ids in array order, one removeObject inverse, taken ids rejected', () => {
+    const op: ModelOp = {
+      op: 'addObject',
+      name: 'Loan',
+      layers: ['logical'],
+      attributes: [{ name: 'Status', logicalType: 'string' }, { id: 'att_status_3', name: 'Code', logicalType: 'string' }, { name: 'Status', logicalType: 'string' }],
+      physicalization: { pattern: '1:1' },
+    };
+    const r = applyOps(model.doc, [op], modelKind);
+    if (!r.ok) throw new Error(JSON.stringify(r.errors));
+    // att_status is in the model, att_status_3 is explicit later in the array.
+    expect(r.applied[0]!.op === 'addObject' && r.applied[0]!.attributes!.map((a) => a.id)).toEqual(['att_status_2', 'att_status_3', 'att_status_4']);
+    expect(r.doc.objects.at(-1)!.physicalization).toEqual({ pattern: '1:1' });
+    expect(r.inverse).toEqual([{ op: 'removeObject', id: 'obj_loan' }]);
+    const bad = (attributes: { id?: string; name: string; logicalType: 'string' }[]) => {
+      const x = applyOps(model.doc, [{ op: 'addObject', name: 'Loan', layers: ['logical'], attributes } as ModelOp], modelKind);
+      return !x.ok && x.errors.map((e) => [e.code, e.path, e.objectId]);
+    };
+    expect(bad([{ id: 'att_status', name: 'S', logicalType: 'string' }])).toEqual([['OP_ID_TAKEN', expect.stringMatching(/^\/objects\/\d+\/attributes\/\d+$/), 'att_status']]);
+    expect(bad([{ id: 'att_x', name: 'X', logicalType: 'string' }, { id: 'att_x', name: 'Y', logicalType: 'string' }])).toEqual([['OP_ID_TAKEN', `/objects/${model.doc.objects.length}/attributes/1`, 'att_x']]);
+  });
+
+  it('addObject physicalization fails the same shape check as setPhysicalization (D72)', () => {
+    const codes = (ops: ModelOp[]) => {
+      const x = applyText('model', model.text, ops);
+      return !x.ok && [...new Set(x.errors.map((e) => e.code))];
+    };
+    const bridge = { pattern: 'bridge' } as never;
+    const inline = codes([{ op: 'addObject', name: 'Loan', layers: ['logical'], physicalization: bridge }]);
+    expect(inline).toBeTruthy();
+    expect(inline).toEqual(codes([{ op: 'addObject', name: 'Loan', layers: ['logical'] }, { op: 'setPhysicalization', target: 'obj_loan', physicalization: bridge }]));
   });
 
   it('adds a diagram with a slug id, suffixed on collision, and rejects a taken id or an unknown node', () => {
