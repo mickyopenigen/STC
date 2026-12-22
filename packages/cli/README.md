@@ -920,8 +920,10 @@ physicalize → validate), so nothing is written unless the result is valid and 
   descriptions, the primary key as `keyRole: primary`). Names and types that the defaults would not regenerate are
   pinned as `1:1` physicalization params (a renamed table as `tableName`, D71), together with `PARTITIONED BY`, `CLUSTER BY` and `TBLPROPERTIES`.
 - An FK to another imported table's primary key becomes a 1:N relationship, whose FK columns are then generated
-  (pinned when renamed). FK columns in the primary key, `CLUSTER BY` or `PARTITIONED BY` stay attributes that
-  declare `fkOf`, so they keep the key role and clustering (D43). A table made only of two FKs that form its primary key becomes an M:N bridge.
+  (pinned when renamed, so importing never renames a column). FK columns in the primary key, `CLUSTER BY` or
+  `PARTITIONED BY` stay attributes that declare `fkOf`, so they keep the key role and clustering (D43). So do a column that
+  several FKs share and a `NOT NULL` column next to a nullable one in the same FK; the other FKs that share the column pin
+  its name, so it stays one column (D75). A table made only of two FKs that form its primary key becomes an M:N bridge, unless another table references it.
 - `CHECK (col IN (...))` becomes a proposed VVL; `col >= x` / `col <= x` become `min` / `max`. A leading
   `col IS NULL OR` is understood. A nullable column whose CHECK lacks it is reported as `changed`, because the
   generated CHECK allows NULL.
@@ -936,19 +938,18 @@ differences in names or order only are counted:
 ```console
 $ stc import ddl legacy.sql --out lending/lending.model.json --id lending
 Imported into lending/lending.model.json (model lending, 31 op(s)).
-2 lost, 1 changed, 1 proposed, 10 harmless difference(s).
+1 lost, 1 changed, 1 proposed, 13 harmless difference(s).
 Lost:
   OPEN_REMINDER: CREATE VIEW: Views are not imported.
-  PAYMENT: FOREIGN KEY (ACCT_NO, LINE_NO): The primary key of LOAN_SCHED contains a foreign key column, which a relationship cannot reference yet; kept as plain columns.
 Changed:
   REMINDER: CHECK (STAT_CD IN ('OPEN', 'SENT')) now accepts NULL.
 Proposed, please review:
   REMINDER: CHECK (STAT_CD IN ('OPEN', 'SENT')): Proposed the value list STAT_CD; review its labels.
-Harmless (only names or order differ): 9 renamed constraint(s), 1 table(s) with reordered columns.
+Harmless (only names or order differ): 12 renamed constraint(s), 1 table(s) with reordered columns.
 ```
 
 With `--json`, `unmapped` lists what could not be carried as written: views, cross-model FKs (they need `stc registry link`), an FK whose key or clustering column has
-a different type from the key it references, an FK to a table whose own primary key contains an FK column (its columns stay plain attributes), other CHECKs, `LOCATION` and other clauses, and approximate types. `residuals` compares the source with
+a different type from the key it references, an FK that shares a column with another FK leading to a different key (its columns are kept), an FK the source repeats (kept once), other CHECKs, `LOCATION` and other clauses, and approximate types. `residuals` compares the source with
 the DDL the imported model compiles to; an empty list means `stc compile ddl-databricks` reproduces it exactly.
 
 Every item in both lists has a `category`:
@@ -960,9 +961,9 @@ Every item in both lists has a `category`:
 ```json
 {
   "category": "lost",
-  "item": "FOREIGN KEY (ACCT_NO, LINE_NO)",
-  "message": "The primary key of LOAN_SCHED contains a foreign key column, which a relationship cannot reference yet; kept as plain columns.",
-  "table": "PAYMENT"
+  "item": "CREATE VIEW",
+  "message": "Views are not imported.",
+  "table": "OPEN_REMINDER"
 }
 ```
 

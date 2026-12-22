@@ -59,8 +59,8 @@ interface Target {
   attrOf: Map<string, string | undefined>;
   /** Column name -> its physical type. */
   typeOf: Map<string, string>;
-  /** Its primary key holds a relationship's FK column, which physicalize cannot reference (#217). */
-  fkInKey: () => boolean;
+  /** Column name -> what identifies its value: the column itself, or for a table already in the model the key it comes from. */
+  node: (column: string) => string;
 }
 
 /** The referenced table and the FK column for each of its key columns. */
@@ -69,12 +69,19 @@ interface FkMap {
   colFor: Map<string, string>;
 }
 
+/** One source FK with its map, or why it is not a relationship. */
+interface FkLink {
+  fk: IrForeignKey;
+  m: FkMap | string;
+}
+
 /**
  * Pure: ImportIR -> model ops (D29, ARCHITECTURE Decision 16). Tables become logical objects with `1:1`
  * physicalization params (column name/type overrides, partitioning, clustering, properties) chosen so that
  * physicalize regenerates the source; FKs to a table's primary key become 1:N relationships (FK columns are then
- * generated, not attributes), except FK columns in the primary key, CLUSTER BY or PARTITIONED BY, which become
- * attributes declaring `fkOf` so they can carry the key role and clustering (D43); all-FK tables become M:N bridges; CHECK `IN` lists become proposed VVLs and
+ * generated, not attributes), except FK columns in the primary key, CLUSTER BY or PARTITIONED BY, in several FKs, or
+ * NOT NULL next to a nullable one, which become attributes declaring `fkOf` (D43, D75; the other FKs sharing the column
+ * pin its name); all-FK tables become M:N bridges; CHECK `IN` lists become proposed VVLs and
  * `>=`/`<=` become min/max. Nothing physical is written (D23). With `existing`, tables already in its physical
  * layer are left alone and only referenced.
  */
@@ -100,8 +107,7 @@ export function planImport(ir: ImportIR, existing?: ModelDoc, options: PlanImpor
     const objectId = t.realizes[0];
     if (!objectId?.startsWith('obj_')) return [];
     const col = (id: string) => t.columns.find((c) => c.id === id)!;
-    const fkInKey = (t.foreignKeys ?? []).some((f) => f.realizes.startsWith('rel_') && f.columns.some((id) => t.primaryKey?.includes(id)));
-    return [{ name: t.name, objectId, fkInKey: () => fkInKey, keys: (t.primaryKey ?? []).map((id) => col(id).name), attrOf: new Map(t.columns.map((c) => [c.name, c.realizes])), typeOf: new Map(t.columns.map((c) => [c.name, c.physicalType])) }];
+    return [{ name: t.name, objectId, node: (c) => existingOrigin(existing!, t, t.columns.find((x) => x.name === c)!), keys: (t.primaryKey ?? []).map((id) => col(id).name), attrOf: new Map(t.columns.map((c) => [c.name, c.realizes])), typeOf: new Map(t.columns.map((c) => [c.name, c.physicalType])) }];
   });
   const fresh = ir.tables.filter((t) => {
     const known = targets.find((x) => x.name === t.name);
@@ -109,16 +115,14 @@ export function planImport(ir: ImportIR, existing?: ModelDoc, options: PlanImpor
     return !known;
   });
   const pkCols = (t: IrTable): Set<string> => new Set(t.primaryKey?.columns ?? []);
-  const overlapsKey = (t: IrTable, fk: IrForeignKey): boolean => fk.columns.some((c) => pkCols(t).has(c));
-  const mayHaveFkInKey = (ref: IrName): boolean =>
-    fresh.some((x) => sameTable(x, ref) && x.foreignKeys.some((f) => overlapsKey(x, f))) || targets.some((x) => x.name === ref.name && x.fkInKey());
-  // All columns are FK columns (each in exactly one of two FKs), all NOT NULL, and they are the primary key.
+  // All columns are FK columns (each in exactly one of two FKs), all NOT NULL, and they are the primary key. A table that
+  // FKs reference becomes an object, since a relationship cannot start at another relationship's link table.
   const isBridge = (t: IrTable): boolean =>
     t.foreignKeys.length === 2 &&
     !t.partitionBy && !t.clusterBy && !t.tableProperties &&
     t.columns.every((c) => c.notNull && pkCols(t).has(c.name) && t.foreignKeys.filter((f) => f.columns.includes(c.name)).length === 1) &&
     pkCols(t).size === t.columns.length &&
-    !t.foreignKeys.some((f) => mayHaveFkInKey(f.references)); // imported as an object instead, so its columns survive
+    !ir.tables.some((x) => x.foreignKeys.some((f) => sameTable(t, f.references)));
   const bridges = fresh.filter(isBridge);
   const tables = fresh.filter((t) => !isBridge(t));
 
@@ -128,12 +132,18 @@ export function planImport(ir: ImportIR, existing?: ModelDoc, options: PlanImpor
   const objectOf = new Map<IrTable, Target>();
   for (const t of tables) {
     const keys = t.columns.filter((c) => pkCols(t).has(c.name)).map((c) => c.name);
-    objectOf.set(t, { name: t.name, objectId: newId('obj', humanize(t.name)), fkInKey: () => fkInKey(t), keys, attrOf: new Map(), typeOf: new Map(t.columns.map((c) => [c.name, typed(c.type, settings).physical])) });
+    const objectId = newId('obj', humanize(t.name));
+    objectOf.set(t, { name: t.name, objectId, node: (c) => `${objectId}.${c}`, keys, attrOf: new Map(), typeOf: new Map(t.columns.map((c) => [c.name, typed(c.type, settings).physical])) });
   }
   const resolve = (ref: IrName): Target | undefined =>
     [...objectOf].find(([t]) => sameTable(t, ref))?.[1] ?? (ref.schema === undefined || ref.schema === modelId ? targets.find((x) => x.name === ref.name) : undefined);
-  /** FK columns kept as attributes declaring fkOf (D43): those the primary key, CLUSTER BY or PARTITIONED BY name. */
-  const declares = (t: IrTable): Set<string> => new Set([...pkCols(t), ...(t.clusterBy ?? []), ...(t.partitionBy ?? [])]);
+  /** FK columns kept as attributes declaring fkOf: those a generated FK column cannot stand for (see above). */
+  const declares = (t: IrTable): Set<string> => {
+    const nullable = new Set(t.columns.filter((c) => !c.notNull).map((c) => c.name));
+    const fkCols = t.foreignKeys.flatMap((f) => (f.columns.some((c) => nullable.has(c)) ? f.columns.filter((c) => !nullable.has(c)) : []));
+    const shared = t.foreignKeys.flatMap((f, i) => f.columns.filter((c) => t.foreignKeys.some((g, j) => j !== i && g.columns.includes(c))));
+    return new Set([...pkCols(t), ...(t.clusterBy ?? []), ...(t.partitionBy ?? []), ...fkCols, ...shared]);
+  };
   /** FK column for each referenced key column, or why the FK cannot be a relationship. */
   const fkMap = (t: IrTable, fk: IrForeignKey): FkMap | string => {
     const to = resolve(fk.references);
@@ -141,36 +151,24 @@ export function planImport(ir: ImportIR, existing?: ModelDoc, options: PlanImpor
     const refs = fk.references.columns.length ? fk.references.columns : to.keys;
     if (!to.keys.length || refs.length !== fk.columns.length || refs.length !== to.keys.length || !to.keys.every((k) => refs.includes(k)))
       return `References columns of ${to.name} other than its primary key; kept as plain columns.`;
-    if (to.fkInKey()) return `The primary key of ${to.name} contains a foreign key column, which a relationship cannot reference yet; kept as plain columns.`;
     if (!isBridge(t) && refs.some((r, k) => declares(t).has(fk.columns[k]!) && !sameType(t.columns.find((c) => c.name === fk.columns[k])?.type ?? '', to.typeOf.get(r) ?? '')))
-      return `A column in the primary key, CLUSTER BY or PARTITIONED BY has a different type from the ${to.name} key it references; kept as plain columns.`;
+      return `A column has a different type from the ${to.name} key it references; kept as plain columns.`;
     return { to, colFor: new Map(refs.map((r, k) => [r, fk.columns[k]!])) };
   };
-  /** Each FK of `t` with its map or why it is not a relationship; memoized, as fkInKey of one table depends on the FKs of others. */
-  const links = new Map<IrTable, { fk: IrForeignKey; m: FkMap | string }[]>();
-  const resolving = new Set<IrTable>();
-  const linksOf = (t: IrTable): { fk: IrForeignKey; m: FkMap | string }[] => {
-    const known = links.get(t);
-    if (known) return known;
-    resolving.add(t);
-    const claimed = new Set<string>();
-    const out = t.foreignKeys.map((fk) => {
-      let m = fkMap(t, fk);
-      if (typeof m !== 'string' && fk.columns.some((c) => claimed.has(c))) m = 'Shares columns with another FK; kept as plain columns.';
-      if (typeof m !== 'string') fk.columns.forEach((c) => claimed.add(c));
-      return { fk, m };
-    });
-    resolving.delete(t);
-    links.set(t, out);
-    return out;
-  };
-  // In a cycle of FKs (including a self-reference) any FK in the key counts, so the outcome never depends on itself.
-  const fkInKey = (t: IrTable): boolean => (resolving.has(t) ? t.foreignKeys.some((f) => overlapsKey(t, f)) : linksOf(t).some(({ fk, m }) => typeof m !== 'string' && overlapsKey(t, fk)));
-  const pins = (end: 'from' | 'to', m: FkMap, skip = new Set<string>()): FkColumnPin[] =>
+  /** Each FK with its map, or why it is not a relationship. */
+  const linksOf = new Map(tables.map((t) => [t, t.foreignKeys.map((fk): FkLink => ({ fk, m: fkMap(t, fk) }))]));
+  const roots = keyRoots([...linksOf].map(([t, links]) => ({ node: objectOf.get(t)!.node, links })));
+  const same = (a: FkLink, b: FkLink): boolean => typeof a.m !== 'string' && typeof b.m !== 'string' && a.m.to === b.m.to && json([...a.m.colFor].sort()) === json([...b.m.colFor].sort());
+  const types = new Map([...objectOf.values(), ...targets].flatMap((x) => x.keys.map((k) => [x.node(k), x.typeOf.get(k)!] as const)));
+  /** The type the key column gets: a key that is itself an FK column takes the type of the key it comes from. */
+  const keyType = (to: Target, k: string): string => types.get(roots(to.node(k)).root) ?? to.typeOf.get(k)!;
+  /** `declaredBy`: column -> the relationship its attribute declares; the others name the column too, which makes them share it (D75). */
+  const pins = (end: 'from' | 'to', m: FkMap, id: string, declaredBy = new Map<string, string>()): FkColumnPin[] =>
     m.to.keys.flatMap((k) => {
       const name = m.colFor.get(k)!;
       const attr = m.to.attrOf.get(k);
-      return name === k || skip.has(name) ? [] : [{ end, ...(attr !== undefined && { attr }), name }];
+      const by = declaredBy.get(name);
+      return by === id || (by === undefined && name === k) ? [] : [{ end, ...(attr !== undefined && { attr }), name }];
     });
   const vvls = new Map<string, string>();
 
@@ -179,7 +177,12 @@ export function planImport(ir: ImportIR, existing?: ModelDoc, options: PlanImpor
     const self = objectOf.get(t)!;
     const fks: { fk: IrForeignKey; m: FkMap; id: string; relName: string }[] = [];
     const claimed = new Set<string>();
-    for (const { fk, m } of linksOf(t)) {
+    for (const [i, link] of linksOf.get(t)!.entries()) {
+      const { fk, m } = link;
+      if (typeof m !== 'string' && linksOf.get(t)!.slice(0, i).some((x) => same(x, link))) {
+        note('changed', t.name, `FOREIGN KEY (${fk.columns.join(', ')})`, `The source has this foreign key to ${m.to.name} more than once; kept once.`);
+        continue;
+      }
       if (typeof m === 'string') {
         note('lost', t.name, `FOREIGN KEY (${fk.columns.join(', ')})`, m);
         continue;
@@ -195,14 +198,18 @@ export function planImport(ir: ImportIR, existing?: ModelDoc, options: PlanImpor
 
   for (const { t, self, fks, generated } of planned) {
     /** Column -> the fkOf it declares and the key column's physical type. */
-    const fkOf = new Map(
-      fks.flatMap(({ m, id }) =>
-        [...m.colFor].filter(([, c]) => !generated.has(c)).map(([k, c]) => {
-          const attr = m.to.attrOf.get(k);
-          return [c, { fkOf: { relationship: id, ...(attr !== undefined && { attr }) }, keyType: m.to.typeOf.get(k)! }] as const;
-        }),
-      ),
-    );
+    const fkOf = new Map<string, { fkOf: { relationship: string; attr?: string }; keyType: string }>();
+    for (const c of t.columns) {
+      if (generated.has(c.name)) continue;
+      // Of several FKs, the one that leads to the key's first holder, so that all of them trace back to it.
+      const { via } = roots(self.node(c.name));
+      const link = fks.find((x) => [...x.m.colFor].some(([k, col]) => col === c.name && x.m.to.node(k) === via));
+      if (!link) continue;
+      const key = [...link.m.colFor].find(([k, col]) => col === c.name && link.m.to.node(k) === via)![0];
+      const attr = link.m.to.attrOf.get(key);
+      fkOf.set(c.name, { fkOf: { relationship: link.id, ...(attr !== undefined && { attr }) }, keyType: keyType(link.m.to, key) });
+    }
+    const declaredBy = new Map([...fkOf].map(([c, x]) => [c, x.fkOf.relationship]));
     objectOps.push({ op: 'addObject', id: self.objectId, name: humanize(t.name), layers: ['logical'], ...(t.comment !== undefined && { fields: { description: t.comment } }) });
 
     const columns: { attr: string; physicalName?: string; physicalType?: string }[] = [];
@@ -271,13 +278,15 @@ export function planImport(ir: ImportIR, existing?: ModelDoc, options: PlanImpor
     for (const { fk, m, id, relName } of fks) {
       const notNull = fk.columns.every((c) => t.columns.find((x) => x.name === c)?.notNull);
       relOps.push({ op: 'addRelationship', id, name: relName, from: m.to.objectId, to: self.objectId, cardinality: '1:N', ...(notNull && { toOptional: false }) });
-      const fkColumns = pins('from', m, new Set(fkOf.keys()));
+      const fkColumns = pins('from', m, id, declaredBy);
       if (fkColumns.length) relOps.push({ op: 'setPhysicalization', target: id, physicalization: { params: { fkColumns } } } as ModelOp);
     }
   }
 
   for (const t of bridges) {
-    const [a, b] = t.foreignKeys.map((fk) => fkMap(t, fk));
+    // The link table's key is its from columns, then its to columns.
+    const at = (fk: IrForeignKey): number => Math.min(...fk.columns.map((c) => t.primaryKey!.columns.indexOf(c)));
+    const [a, b] = [...t.foreignKeys].sort((x, y) => at(x) - at(y)).map((fk) => fkMap(t, fk));
     if (typeof a === 'string' || typeof b === 'string') {
       note('lost', t.name, 'bridge table', `Not imported: ${typeof a === 'string' ? a : b}`);
       continue;
@@ -285,7 +294,7 @@ export function planImport(ir: ImportIR, existing?: ModelDoc, options: PlanImpor
     const name = humanize(t.name);
     const id = newId('rel', name);
     relOps.push({ op: 'addRelationship', id, name, from: a!.to.objectId, to: b!.to.objectId, cardinality: 'M:N', ...(t.comment !== undefined && { description: t.comment }) });
-    const fkColumns = [...pins('from', a!), ...pins('to', b!)];
+    const fkColumns = [...pins('from', a!, id), ...pins('to', b!, id)];
     const params = { ...(tableName(name, ns) !== t.name && { tableName: t.name }), ...(fkColumns.length && { fkColumns }) };
     relOps.push({ op: 'setPhysicalization', target: id, physicalization: { pattern: 'bridge', ...(Object.keys(params).length && { params }) } } as ModelOp);
   }
@@ -295,6 +304,72 @@ export function planImport(ir: ImportIR, existing?: ModelDoc, options: PlanImpor
   const ddl = { ...(named(catalog, 'main') && { catalog }), ...(named(schema, modelId) && { schema }) };
   const settingsOps: ModelOp[] = !existing && Object.keys(ddl).length ? [{ op: 'updateSettings', set: { ddl } }] : [];
   return { modelId, ops: [...settingsOps, ...vvlOps, ...objectOps, ...relOps], unmapped };
+}
+
+/** The key column a column's value first comes from, and the referenced column on the way there (none for the holder itself). */
+type KeyRoots = (node: string) => { root: string; via?: string };
+
+/**
+ * A column in several FKs can only be one column when all of them lead back to the same key, as physicalize requires
+ * (D75). Marks the FKs that break this as lost, and returns where each column's value comes from. In a loop of keys
+ * nothing holds the value first, so its smallest column stands for it.
+ */
+function keyRoots(tables: readonly { node: (column: string) => string; links: FkLink[] }[]): KeyRoots {
+  for (;;) {
+    const refs = new Map<string, { to: string; link: FkLink }[]>();
+    for (const { node, links } of tables) {
+      for (const link of links) {
+        if (typeof link.m === 'string') continue;
+        for (const [k, c] of link.m.colFor) refs.set(node(c), [...(refs.get(node(c)) ?? []), { to: link.m.to.node(k), link }]);
+      }
+    }
+    /** Every column `from` leads to, itself included, nearest first. */
+    const reach = (from: string): Set<string> => {
+      const seen = new Set([from]);
+      for (const n of seen) for (const { to } of refs.get(n) ?? []) seen.add(to);
+      return seen;
+    };
+    const rootOf = (n: string): string | undefined => {
+      const all = [...reach(n)].sort();
+      return all.find((x) => all.every((y) => reach(y).has(x)));
+    };
+    const clashes = [...refs].filter(([n, to]) => to.length > 1 && rootOf(n) === undefined);
+    // Where the FKs really meet: the columns they reference are fine by themselves.
+    const [, meet] = clashes.find(([, to]) => to.every((x) => rootOf(x.to) !== undefined)) ?? clashes[0] ?? [];
+    if (meet) {
+      const { link } = meet.find((x) => rootOf(x.to) !== rootOf(meet[0]!.to)) ?? meet.at(-1)!;
+      link.m = 'It shares a column with another foreign key that leads to a different key; the columns are kept, without this foreign key.';
+      continue;
+    }
+    return (n) => {
+      const root = rootOf(n)!;
+      const steps = (from: string): number => {
+        let [depth, level] = [0, new Set([from])];
+        for (; !level.has(root); depth++) level = new Set([...level].flatMap((x) => (refs.get(x) ?? []).map((y) => y.to)));
+        return depth;
+      };
+      const via = (refs.get(n) ?? []).map((x) => ({ to: x.to, steps: steps(x.to) })).sort((a, b) => a.steps - b.steps)[0]?.to;
+      return { root, ...(via !== undefined && { via }) };
+    };
+  }
+}
+
+/** Follows the `fkOf` declarations of a table already in the model to the column that first holds the value. */
+function existingOrigin(model: ModelDoc, table: ModelDoc['physical'][number], column: ModelDoc['physical'][number]['columns'][number]): string {
+  const seen: string[] = [];
+  for (let [t, c] = [table, column]; ; ) {
+    const key = `${t.id}.${c.id}`;
+    if (seen.includes(key)) return seen.slice(seen.indexOf(key)).sort()[0]!;
+    seen.push(key);
+    const rel = model.objects.flatMap((o) => o.attributes).find((a) => a.id === c.realizes)?.fkOf?.relationship;
+    const fk = rel === undefined ? undefined : t.foreignKeys?.find((f) => f.realizes === rel && f.columns.includes(c.id));
+    if (!fk) return key;
+    const id = fk.references.columns[fk.columns.indexOf(c.id)]!;
+    const to = model.physical.find((x) => x.id === fk.references.table);
+    const next = to?.columns.find((x) => x.id === id);
+    if (!to || !next) return `${fk.references.table}.${id}`; // in another model
+    [t, c] = [to, next];
+  }
 }
 
 /** One plain sentence about a table that differs from its source. */
@@ -421,14 +496,16 @@ function listFindings(what: string, a: string[] | undefined, b: string[] | undef
 
 function fkFindings(src: readonly IrForeignKey[], gen: readonly IrForeignKey[]): Finding[] {
   const same = (a: IrForeignKey) => (b: IrForeignKey): boolean => a.references.name === b.references.name && json(sorted(a.columns)) === json(sorted(b.columns));
+  const pairs = (x: IrForeignKey, refs: readonly string[]): string => json(sorted(x.columns.map((c, k) => [c, refs[k]])));
+  const exact = (a: IrForeignKey) => (b: IrForeignKey): boolean => same(a)(b) && pairs(a, (a.references.columns.length ? a : b).references.columns) === pairs(b, b.references.columns);
   const label = (f: IrForeignKey): string => `FOREIGN KEY (${f.columns.join(', ')})`;
   const target = (f: IrForeignKey): string => `${f.references.name}${f.references.columns.length ? ` (${f.references.columns.join(', ')})` : ''}`;
   return [
     ...src.flatMap((f): Finding[] => {
-      const g = gen.find(same(f));
+      // Two links may use the same columns in another order: exact matches first, and one that belongs to another FK is not this one.
+      const g = gen.find(exact(f)) ?? gen.filter(same(f)).find((x) => !src.some((o) => exact(o)(x)));
       if (!g) return [{ category: 'lost', text: `${label(f)} to ${target(f)} is missing.`, source: label(f) }];
-      const pairs = (x: IrForeignKey): string => json(sorted(x.columns.map((c, k) => [c, (x.references.columns.length ? x : g).references.columns[k]])));
-      if (pairs(f) !== pairs(g)) return [{ category: 'changed', text: `${label(f)} to ${target(f)} becomes ${label(g)} to ${target(g)}.` }];
+      if (!exact(f)(g)) return [{ category: 'changed', text: `${label(f)} to ${target(f)} becomes ${label(g)} to ${target(g)}.` }];
       if (json(f.columns) !== json(g.columns)) return [{ category: 'changed', text: '', harmless: 'foreign key(s) with reordered columns' }];
       if (f.name !== g.name) return [RENAMED];
       return f.references.columns.length ? [] : [{ category: 'changed', text: '', harmless: 'foreign key(s) that now name the referenced columns' }];
