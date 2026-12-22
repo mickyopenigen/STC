@@ -58,6 +58,20 @@ describe('canvas protocol (host side)', () => {
     expect(posted.map((m) => m.type)).toEqual(['state', 'rejected', 'state']);
   });
 
+  it("refuses a 'required' batch whose generated name is already used, leaving the text untouched (#212)", async () => {
+    const model = JSON.parse(exampleText('product/product.model.json')) as ModelDoc;
+    model.objects.find((o) => o.id === 'obj_loan')!.physicalization = { pattern: '1:1', params: { tableName: 'LN_MST' } };
+    const text = serialize(model, modelKind);
+    const ops = [
+      { op: 'updateObject', id: 'obj_loan', set: { name: 'Account' } },
+      { op: 'setPhysicalization', target: 'obj_loan', physicalization: { pattern: '1:1' } },
+    ];
+    const { doc, posted, s } = session(text);
+    await s.receive({ type: 'ops', baseVersion: 1, ops: ops as never, physicalize: 'required' });
+    expect([doc.text, doc.edits]).toEqual([text, 0]);
+    expect((posted[0] as RejectedMessage).diagnostics.map((d) => d.code)).toEqual(['NAMING_VIOLATION']);
+  });
+
   it('rejects a batch core refuses, leaving the text untouched', async () => {
     const text = exampleText(REFERENCE);
     const { doc, posted, s } = session(text);

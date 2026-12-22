@@ -11,6 +11,7 @@ import { autoLayoutNodes, movedNodes, onView, shownNodes } from '../view/layout.
 import { AddAttributeContext, CanvasEnvContext, RevealContext, ShowObjectContext, SelectContext, ShowVvlContext, type CanvasEnv, type Selection } from './context.js';
 import { FIELD_LABELS, PropertiesPanel } from './PropertiesPanel.js';
 import { ProblemsDrawer } from './Problems.js';
+import { pinnedRename, RenamePrompt, type RenameOp } from './RenamePrompt.js';
 import { CrowsFootEdge, CrowsFootMarkers, GeneralisationEdge } from './CrowsFootEdge.js';
 import { GhostNode } from './GhostNode.js';
 import { Landscape } from './Landscape.js';
@@ -259,6 +260,9 @@ export function Canvas({ state, layer, onLayerChange, host, rejected, landscapeR
   const sizes = useRef(new Map<string, { width: number; height: number }>());
   // An object or diagram id being renamed.
   const [renaming, setRenaming] = useState<string | null>(null);
+  // A rename waiting for the user to say whether the pinned table or column name follows; `cancels` resets the panel's Name field.
+  const [asking, setAsking] = useState<RenameOp | null>(null);
+  const [cancels, setCancels] = useState(0);
   // Positions for a diagram the user is naming: from "New diagram", or a drag or auto-layout on a model without one.
   const [seed, setSeed] = useState<DiagramNode[] | null>(null);
   // Diagram ids before an addDiagram was posted, to switch to the one core adds (it assigns the id).
@@ -445,7 +449,16 @@ export function Canvas({ state, layer, onLayerChange, host, rejected, landscapeR
 
   if (!state) return <div className="stc-canvas stc-empty">Waiting for the model…</div>;
   const errors = state.diagnostics.filter((d) => d.severity === 'error');
-  const emit = (ops: ModelOp[]) => host.post({ type: 'ops', baseVersion: state.version, ops });
+  const post = (ops: ModelOp[], physicalize?: 'required') => host.post({ type: 'ops', baseVersion: state.version, ops, ...(physicalize ? { physicalize } : {}) });
+  /** Posts a batch, asking first when it renames something whose table or column name is pinned (F2 and the panel alike). */
+  const emit = (ops: ModelOp[]) => {
+    const rename = pinnedRename(doc, ops);
+    if (!rename) return post(ops);
+    // A question left open for another element is answered by moving on: that rename goes through, its pin stays.
+    if (pending && pending.op.id !== rename.op.id) post([pending.op]);
+    setAsking(rename.op);
+  };
+  const pending = asking && editable ? pinnedRename(doc, [asking]) : undefined;
   // Ghost (qualified) and physical ids never match: only this model's objects can be edited.
   const localObject = (id: string | null | undefined) => (editable && id ? doc!.objects.find((o) => o.id === id) : undefined);
   const renamingObject = localObject(renaming);
@@ -639,6 +652,21 @@ export function Canvas({ state, layer, onLayerChange, host, rejected, landscapeR
           }}
         />
       )}
+      {pending && (
+        <RenamePrompt
+          key={`${pending.op.id} ${pending.op.set.name}`}
+          rename={pending}
+          onAnswer={(follow) => {
+            setAsking(null);
+            if (follow) post([pending.op, ...pending.unpin], 'required');
+            else post([pending.op]);
+          }}
+          onCancel={() => {
+            setAsking(null);
+            setCancels(cancels + 1);
+          }}
+        />
+      )}
       {seed && layoutable && (
         <NameForm
           label="New diagram name"
@@ -677,7 +705,7 @@ export function Canvas({ state, layer, onLayerChange, host, rejected, landscapeR
               open={drawerOpen ?? errors.length > 0}
               onToggle={setDrawerOpen}
               reveal={reveal}
-              applyFix={(f) => host.post({ type: 'ops', baseVersion: state.version, ops: f.ops as ModelOp[], ...(f.physicalize ? { physicalize: true } : {}) })}
+              applyFix={(f) => host.post({ type: 'ops', baseVersion: state.version, ops: f.ops as ModelOp[], ...(f.physicalize ? { physicalize: f.physicalize } : {}) })}
             />
           )}
           {rejected && rejected.length > 0 && <DiagnosticsBanner title="The last change was rejected." diagnostics={rejected} doc={doc ?? undefined} />}
@@ -772,7 +800,7 @@ export function Canvas({ state, layer, onLayerChange, host, rejected, landscapeR
                   Close
                 </button>
                 {/* A link inside the panel replaces its content, so focus goes back to the panel rather than being lost. */}
-                <PropertiesPanel doc={doc!} selection={selection} select={(s) => choose(s, s ? 'focus' : undefined)} emit={emit} diagnostics={state.diagnostics} />
+                <PropertiesPanel key={cancels} doc={doc!} selection={selection} select={(s) => choose(s, s ? 'focus' : undefined)} emit={emit} diagnostics={state.diagnostics} />
               </div>
             )}
             </AddAttributeContext.Provider>

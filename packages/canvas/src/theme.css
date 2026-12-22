@@ -167,6 +167,8 @@ body { background: var(--stc-bg); color: var(--stc-fg); font-family: var(--stc-f
 .stc-notice, .stc-muted { color: var(--stc-muted); }
 .stc-inline-form { display: flex; gap: 6px; align-items: center; margin: 6px 0; }
 .stc-rename { padding: 0 10px; }
+.stc-rename-prompt { flex-wrap: wrap; }
+.stc-rename-prompt p { flex-basis: 100%; margin: 0; }
 
 .stc-node-ghost { border-style: dotted; opacity: 0.85; }
 .stc-ghost-open { padding: 2px 8px 6px; }

@@ -191,7 +191,20 @@ export function Field({ def, value, onCommit }: { def: FieldDef; value: unknown;
       />
     );
   } else {
-    input = <input id={id} key={shown} defaultValue={shown} onBlur={(e) => commit(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()} />;
+    input = (
+      <input
+        id={id}
+        key={shown}
+        defaultValue={shown}
+        onBlur={(e) => commit(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key !== 'Enter') return;
+          // Committing may open the rename question and focus its button; this Enter must not press it.
+          e.preventDefault();
+          e.currentTarget.blur();
+        }}
+      />
+    );
   }
   return (
     <div className="stc-field">

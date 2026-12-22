@@ -71,8 +71,8 @@ export interface OpsMessage {
   type: 'ops';
   baseVersion: number;
   ops: ModelOpBatch;
-  /** Regenerate the physical layer even when the ops are empty or layout-only (a diagnostic Fix's `physicalize`). */
-  physicalize?: true;
+  /** Regenerate the physical layer even when the ops are empty or layout-only (a diagnostic Fix's `physicalize`); 'required' refuses the batch when that fails. */
+  physicalize?: true | 'required';
 }
 
 /** "Go to source": reveal a model or registry location (from @stc/core/query drivenBy). */
