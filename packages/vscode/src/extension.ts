@@ -20,7 +20,7 @@ import {
 import type { SourceLocation } from '@stc/core/query';
 import type { CanvasToHost, HostToCanvas } from '@stc/canvas';
 import type { ModelDoc } from '@stc/schema';
-import { compileDdl, importDdl } from './ddl.js';
+import { compileDdl, ddlSettingOp, importDdl, readDdlSettings } from './ddl.js';
 import { workspaceRegistry, type ReadText } from './registry.js';
 import { batchEdit, minimalEdit, Session, withHints } from './session.js';
 
@@ -260,7 +260,7 @@ async function newModel(target?: unknown, name?: unknown): Promise<void> {
   if (exists) return void vscode.window.showErrorMessage(`${id}.model.json already exists.`);
   const doc: ModelDoc = {
     $schema: 'https://schemas.stc.invalid/model.schema.v1.json',
-    formatVersion: '1.11',
+    formatVersion: '1.12',
     model: { id, name },
     settings: {},
     imports: [],
@@ -325,11 +325,51 @@ async function openSample(sample: vscode.Uri, parent?: unknown): Promise<void> {
   await vscode.commands.executeCommand('vscode.openWith', vscode.Uri.joinPath(target, 'product/product.model.json'), VIEW_TYPE);
 }
 
+/** Shows the catalog, schema and CHECK settings; changing one saves it in the model. True when the user goes on to compile. */
+async function chooseDdlSettings(doc: vscode.TextDocument): Promise<boolean> {
+  for (;;) {
+    const now = readDdlSettings(doc.getText());
+    if (!now) return true; // compiling reports why the model does not load
+    const items = [
+      { label: '$(play) Compile to a folder…' },
+      { key: 'catalog', label: `Catalog: ${now.catalog}`, description: 'Change' },
+      { key: 'schema', label: `Schema: ${now.schema}`, description: 'Change' },
+      { key: 'checks', label: `CHECK constraints: ${now.checks ? 'on' : 'off'}`, description: `Turn ${now.checks ? 'off' : 'on'}`, detail: 'Databricks rejects rows outside a value list, minimum or maximum' },
+    ];
+    const pick = await vscode.window.showQuickPick(items, { title: 'Compile Databricks DDL', placeHolder: 'Compile, or change a setting. Settings are saved in the model.' });
+    if (!pick) return false;
+    if (!pick.key) return true;
+    let op;
+    if (pick.key === 'checks') op = ddlSettingOp(doc.getText(), { checks: !now.checks });
+    else {
+      const key = pick.key as 'catalog' | 'schema';
+      const name = await vscode.window.showInputBox({
+        title: key === 'catalog' ? 'Catalog for the tables' : 'Schema for the tables',
+        prompt: `Leave empty for the default (${key === 'catalog' ? 'main' : "the model's ID"}).`,
+        value: now[key],
+        validateInput: (v) => (/[\s./]/.test(v.trim()) ? 'Use a name without spaces, periods or slashes.' : undefined),
+      });
+      if (name === undefined || name.trim() === now[key]) continue;
+      op = ddlSettingOp(doc.getText(), { [key]: name.trim() || undefined });
+    }
+    const r = batchEdit(doc.getText(), [op], (await registryFor(doc.uri))?.view);
+    if (!r.ok) {
+      setProblems(doc.uri, doc.getText(), withHints(r.errors));
+      void vscode.window.showErrorMessage(`Could not save the setting: ${r.errors[0]!.message}`);
+      return false;
+    }
+    if (r.edit) await replace(doc, r.edit.start, r.edit.end, r.edit.text);
+    await refreshProblems(doc);
+  }
+}
+
 /** Writes the model's Databricks DDL (deploy.sql and tables/*.sql) into a chosen folder and opens deploy.sql. */
 async function compileDdlCommand(modelUri?: vscode.Uri): Promise<void> {
   modelUri ??= activeModelUri();
   if (!modelUri) return void vscode.window.showWarningMessage('Open a *.model.json file first.');
-  const text = (await vscode.workspace.openTextDocument(modelUri)).getText();
+  const doc = await vscode.workspace.openTextDocument(modelUri);
+  if (!(await chooseDdlSettings(doc))) return;
+  const text = doc.getText();
   const r = compileDdl(text, (await registryFor(modelUri))?.view);
   if (!r.ok) {
     setProblems(modelUri, text, withHints(r.errors));

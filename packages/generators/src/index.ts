@@ -2,7 +2,7 @@ import type { Diagnostic, RegistryView } from '@stc/core';
 import type { ModelDoc } from '@stc/schema';
 import { ddlDatabricks } from './ddl-databricks.js';
 
-export { ddlDatabricks, type DdlDatabricksOptions } from './ddl-databricks.js';
+export { ddlDatabricks, ddlSettings, type DdlDatabricksOptions } from './ddl-databricks.js';
 
 /** One output file of a compile target. */
 export interface Artifact {

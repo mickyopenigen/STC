@@ -9,6 +9,8 @@ CREATE TABLE `main`.`product`.`account` (
 USING DELTA
 COMMENT 'A customer account.';
 
+ALTER TABLE `main`.`product`.`account` ADD CONSTRAINT `account_currency_ck` CHECK (`currency` IN ('EUR', 'GBP', 'USD'));
+
 CREATE TABLE `main`.`product`.`loan` (
   `loan_id` STRING NOT NULL,
   `account_number` STRING,
@@ -20,6 +22,8 @@ CREATE TABLE `main`.`product`.`loan` (
 )
 USING DELTA
 COMMENT 'A loan drawn against an account.';
+
+ALTER TABLE `main`.`product`.`loan` ADD CONSTRAINT `loan_product_type_ck` CHECK (`product_type` IN ('PERSONAL_LOAN', 'MORTGAGE', 'CAR_LOAN', 'OVERDRAFT'));
 
 CREATE TABLE `main`.`product`.`mortgage` (
   `loan_id` STRING NOT NULL,

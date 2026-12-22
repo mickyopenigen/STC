@@ -49,6 +49,8 @@ const modelCases: Case<ModelOp>[] = [
   ['removeDiagram', [{ op: 'addDiagram', name: 'Archive' }], { op: 'removeDiagram', id: 'dgm_main' }, null],
   ['addImport', [],{ op: 'addImport', model: 'product', vvls: ['vvl_product_type'] }, { op: 'addImport', model: 'product', vvls: ['tbl_product'] }],
   ['removeImport', [{ op: 'assignVvl', attributeId: 'att_country', vvlRef: null }], { op: 'removeImport', model: 'reference' }, null],
+  ['updateSettings', [], { op: 'updateSettings', set: { ddl: { catalog: 'lending', checks: false } } }, null],
+  ['updateSettings (unset)', [{ op: 'updateSettings', set: { ddl: { schema: 'loans' } } }], { op: 'updateSettings', unset: ['ddl'] }, null],
 ];
 const registryCases: Case<RegistryOp>[] = [
   ['addModel', [], { op: 'addModel', id: 'loan', path: 'loan/loan.model.json', dq: 'loan/loan.dq.json' }, null],
