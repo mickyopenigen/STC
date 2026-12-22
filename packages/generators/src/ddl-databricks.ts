@@ -39,12 +39,12 @@ export const ddlDatabricks: CompileTarget<DdlDatabricksOptions> = {
   optionsSchema: {
     type: 'object',
     properties: {
-      mode: { enum: ['create', 'alter'], default: 'create' },
-      from: { type: 'string', minLength: 1, description: 'alter: git ref or model file of the deployed version.' },
-      allowDestructive: { type: 'boolean', default: false },
+      mode: { enum: ['create', 'alter'], default: 'create', description: 'create: DDL for every table. alter: only the changes since the --from version.' },
+      from: { type: 'string', minLength: 1, description: 'The deployed version, as a model file or Git ref. Required with --mode alter.' },
+      allowDestructive: { type: 'boolean', default: false, description: 'With --mode alter: write changes that can lose data instead of refusing them.' },
       // No schema defaults for these: a filled-in default would hide the model's settings.ddl (D74).
-      catalog: { type: 'string', minLength: 1, description: "Default: the model's settings.ddl.catalog, else main." },
-      schema: { type: 'string', minLength: 1, description: "Default: the model's settings.ddl.schema, else the model ID." },
+      catalog: { type: 'string', minLength: 1, description: "Catalog of the tables. Default: the model's settings.ddl.catalog, else main." },
+      schema: { type: 'string', minLength: 1, description: "Schema of the tables. Default: the model's settings.ddl.schema, else the model ID." },
       checks: { type: 'boolean', description: "CHECK constraints from value lists and min/max. Default: the model's settings.ddl.checks, else true." },
     },
     additionalProperties: false,

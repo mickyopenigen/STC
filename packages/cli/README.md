@@ -562,7 +562,30 @@ atomically under `--out` (default: the current directory).
 Target options are flags: `--allow-destructive` becomes `{ "allowDestructive": true }`. A flag whose schema
 property is a boolean takes no value; any other takes the next argument or `--flag=value`, and values are coerced
 to the schema's types. Put `--registry` after the file, or use `--registry=<path>`, so it does not take the file as
-its path. With `--json` the envelope lists the artifacts (without their content):
+its path.
+
+`stc compile --help` lists every target with its options, read from each target's `optionsSchema`;
+`stc compile <target> --help` lists only that target's. `--[no-]checks` means both `--checks` and `--no-checks` work:
+
+```console
+$ stc compile ddl-databricks --help
+…
+Options of target ddl-databricks:
+  --mode <create|alter>     create: DDL for every table. alter: only the changes
+                            since the --from version. (default: create)
+  --from <value>            The deployed version, as a model file or Git ref.
+                            Required with --mode alter.
+  --[no-]allow-destructive  With --mode alter: write changes that can lose data
+                            instead of refusing them. (default: false)
+  --catalog <value>         Catalog of the tables. Default: the model's
+                            settings.ddl.catalog, else main.
+  --schema <value>          Schema of the tables. Default: the model's
+                            settings.ddl.schema, else the model ID.
+  --[no-]checks             CHECK constraints from value lists and min/max.
+                            Default: the model's settings.ddl.checks, else true.
+```
+
+With `--json` the envelope lists the artifacts (without their content):
 
 ```json
 $ stc compile ddl-databricks customer/customer.model.json --out build --json
