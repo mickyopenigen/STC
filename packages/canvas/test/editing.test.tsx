@@ -1,9 +1,10 @@
 // Each UI action emits exactly the expected op batch; read-only elements emit none.
 import { afterEach, describe, expect, it } from 'vitest';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { applyText, modelKind, serialize } from '@stc/core';
 import type { ModelDoc, ModelOp } from '@stc/schema';
 import { Canvas } from '../src/components/Canvas.js';
+import { addVvlValues } from '../src/edit/ops.js';
 import type { CanvasToHost, StateMessage } from '../src/protocol.js';
 import type { ViewLayer } from '../src/view/graph.js';
 import { exampleModel, exampleRegistry } from './examples.js';
@@ -298,6 +299,85 @@ describe('VVL manager', () => {
     fireEvent.blur(screen.getByLabelText('Label of RETAIL'));
     fireEvent.blur(screen.getByLabelText('Name of VVL vvl_segment'));
     expect(ops()).toEqual([]);
+  });
+
+  const paste = (text: string) => {
+    fireEvent.change(screen.getByLabelText('Several values for Segment, one per line'), { target: { value: text } });
+    fireEvent.click(screen.getByText('Add values'));
+  };
+
+  it('pasted lines become one batch; skipped lines are named (#219)', () => {
+    const { ops } = open();
+    paste('NEW - New customer\nSME\tSmall business\n\n  IN-PROGRESS  \nVIP – Private - bank\nCORP -\nRETAIL - Again\nNEW\n - Orphan\n');
+    expect(ops().map((m) => m.ops)).toEqual([
+      [
+        { op: 'addVvlValue', vvlId: 'vvl_segment', code: 'NEW', fields: { label: 'New customer' } },
+        { op: 'addVvlValue', vvlId: 'vvl_segment', code: 'SME', fields: { label: 'Small business' } },
+        { op: 'addVvlValue', vvlId: 'vvl_segment', code: 'IN-PROGRESS' },
+        { op: 'addVvlValue', vvlId: 'vvl_segment', code: 'VIP', fields: { label: 'Private - bank' } },
+        { op: 'addVvlValue', vvlId: 'vvl_segment', code: 'CORP' },
+      ],
+    ]);
+    expect(screen.getByText('Skipped: RETAIL (already in the list), NEW (repeated), "- Orphan" (no code).')).toBeTruthy();
+    expectApplies(doc, ops().map((m) => m.ops));
+  });
+
+  it('CRLF and tabs never reach a code, and a paste with nothing new keeps its text and emits nothing', () => {
+    // On the helper: a textarea normalizes CRLF itself.
+    expect(addVvlValues({ id: 'vvl_x', values: [] }, 'A\tOne\ttwo\r\nB - Two\r\n\tThree')).toEqual({
+      ops: [
+        { op: 'addVvlValue', vvlId: 'vvl_x', code: 'A', fields: { label: 'One two' } },
+        { op: 'addVvlValue', vvlId: 'vvl_x', code: 'B', fields: { label: 'Two' } },
+      ],
+      skipped: ['"Three" (no code)'],
+    });
+    const { ops } = open();
+    paste('RETAIL - Retail');
+    expect(ops()).toEqual([]);
+    expect((screen.getByLabelText('Several values for Segment, one per line') as HTMLTextAreaElement).value).toBe('RETAIL - Retail');
+    fireEvent.change(screen.getByLabelText('New code for Segment'), { target: { value: 'RECEIVED\tReceived' } });
+    fireEvent.click(screen.getByText('Add value'));
+    expect(ops().map((m) => m.ops)).toEqual([[{ op: 'addVvlValue', vvlId: 'vvl_segment', code: 'RECEIVED', fields: { label: 'Received' } }]]);
+  });
+
+  it('deletes an unused list, and names the attributes that keep a used one', () => {
+    const { ops } = open();
+    fireEvent.click(screen.getByLabelText('Delete list Segment'));
+    expect(ops()).toEqual([]);
+    expect(screen.getByText(/^Not deleted: Segment is used by Customer › Full name\./)).toBeTruthy();
+    cleanup();
+    doc = structuredClone(doc);
+    delete doc.objects[1]!.attributes[1]!.vvlRef;
+    const unused = setup(doc);
+    fireEvent.click(screen.getByText('Valid value lists'));
+    fireEvent.click(screen.getByLabelText('Delete list Segment'));
+    expect(unused.ops().map((m) => m.ops)).toEqual([[{ op: 'removeVvl', id: 'vvl_segment' }]]);
+    expect(document.activeElement).toBe(screen.getByRole('complementary', { name: 'Valid value lists' }));
+    expectApplies(doc, unused.ops().map((m) => m.ops));
+  });
+
+  it('attaches a list to an attribute, and says so before replacing another list', () => {
+    const { ops } = open();
+    const pick = (object: string, attribute: string) => {
+      fireEvent.change(screen.getByLabelText('Object to attach Segment to'), { target: { value: object } });
+      fireEvent.change(screen.getByLabelText('Attribute to attach Segment to'), { target: { value: attribute } });
+    };
+    const group = within(screen.getByRole('group', { name: 'Attach Segment to an attribute' }));
+    const customer = doc.objects[1]!;
+    pick(customer.id, customer.attributes[2]!.id);
+    expect(group.queryByRole('option', { name: 'Full name' })).toBeNull(); // already uses it
+    fireEvent.click(group.getByText('Attach'));
+    const address = doc.objects.find((o) => o.name === 'Address')!;
+    const country = address.attributes.find((a) => a.vvlRef)!;
+    pick(address.id, country.id);
+    expect(screen.getByText('Country already uses the list reference:vvl_country. Replace list switches it to Segment.')).toBeTruthy();
+    expect(ops()).toHaveLength(1);
+    fireEvent.click(group.getByText('Replace list'));
+    expect(ops().map((m) => m.ops)).toEqual([
+      [{ op: 'assignVvl', attributeId: customer.attributes[2]!.id, vvlRef: 'vvl_segment' }],
+      [{ op: 'assignVvl', attributeId: country.id, vvlRef: 'vvl_segment' }],
+    ]);
+    expectApplies(doc, ops().map((m) => m.ops));
   });
 });
 

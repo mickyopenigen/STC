@@ -728,7 +728,7 @@
       {
         "id": "vvl-imp-pill",
         "t": "Tab to the pill and press Enter (or click it).",
-        "e": "The Valid value lists panel opens at Country under Imported from other models, highlighted: its description, a Code / Label / Status table, no edit controls, and “Defined in Reference”."
+        "e": "The Valid value lists panel opens at Country under Imported from other models, highlighted: its description, a read-only Code / Label / Status table, and “Defined in Reference”."
       },
       {
         "id": "vvl-imp-source",

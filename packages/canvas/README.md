@@ -53,7 +53,7 @@ Every action posts one `ops` batch at the state's `version`; the host applies it
 | Panel attribute list: **Up** / **Down** / **Delete** / **Add attribute** | `moveAttribute` / `removeAttribute` / `addAttribute` |
 | Panel physicalization pattern and params (JSON) | `setPhysicalization` (`null` when cleared) |
 | `/` or `Ctrl+F` | Focuses **Search objects**; `Enter` selects and centres the first match |
-| **Valid value lists** panel | `addVvl`, `updateVvl` (name), `addVvlValue`, `updateVvlValue` (label), `deprecateVvlValue`; each VVL lists the attributes using it, with "Go to source" |
+| **Valid value lists** panel | `addVvl`, `updateVvl` (name), `addVvlValue`, `updateVvlValue` (label), `deprecateVvlValue`; each VVL lists the attributes using it, with "Go to source". **Add values** takes pasted `CODE - Label` or `CODE<tab>Label` lines as one batch of `addVvlValue`, naming the lines it skips; **Attach** / **Replace list** emits `assignVvl`; **Delete list** emits `removeVvl`, or names the attributes still using the list and emits nothing |
 
 Panel text fields commit on blur or Enter and only when the value changed; invalid numbers or JSON show an inline error and post nothing. Expressions, rules and distribution hints are edited as JSON. Op builders live in `src/edit/ops.ts` (layout ops in `src/view/layout.ts`).
 
