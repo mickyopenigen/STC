@@ -203,7 +203,7 @@ export async function runCli(
       const named = targets.list().filter((t) => argv.includes(t.id));
       return targetHelp(named.length ? named : targets.list());
     });
-  const imp = program.command('import').description('import an existing schema as logical objects (D29)');
+  const imp = program.command('import').description('import an existing schema as logical objects');
   leaf(imp, 'ddl <file>', 'import Databricks DDL (CREATE TABLE/VIEW, ALTER TABLE ADD CONSTRAINT) into a new or existing model', c.importDdl, (file: string, o: object) => ({ file, ...o }))
     .option('--into <model>', 'add to this existing model file')
     .option('--out <file>', 'new model file (default <id>.model.json)')

@@ -37,7 +37,7 @@
           "title": "Run stc physicalize"
         }
       ],
-      "hint": "Run stc physicalize; physical is generated (D23), so hand edits are overwritten.",
+      "hint": "Run stc physicalize; physical is generated, so hand edits are overwritten.",
       "message": "col_customer__preferred_currency is changed (/name).",
       "objectId": "col_customer__preferred_currency",
       "path": "/physical/0/columns/1/name",

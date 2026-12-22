@@ -85,7 +85,7 @@ Without `--json`, the same run prints each file once, with a `fix:` line under e
 $ stc validate customer/customer.model.json --registry      # a physical column was renamed by hand
 customer/customer.model.json
   error PHYSICAL_DRIFT /physical/0/columns/1/name: col_customer__preferred_currency is changed (/name).
-    fix: Run stc physicalize; physical is generated (D23), so hand edits are overwritten.
+    fix: Run stc physicalize; physical is generated, so hand edits are overwritten.
 ```
 
 ### `stc show <file> [--logical] [--object <id>]`
@@ -636,7 +636,7 @@ $ stc physicalize customer/customer.model.json --check --json      # a physical 
           "title": "Run stc physicalize"
         }
       ],
-      "hint": "Run stc physicalize; physical is generated (D23), so hand edits are overwritten.",
+      "hint": "Run stc physicalize; physical is generated, so hand edits are overwritten.",
       "message": "col_customer__preferred_currency is changed (/name).",
       "objectId": "col_customer__preferred_currency",
       "path": "/physical/0/columns/1/name",
@@ -1156,8 +1156,8 @@ $ stc explain PHYSICAL_DRIFT --json
   "exitCode": 0,
   "data": {
     "code": "PHYSICAL_DRIFT",
-    "description": "The stored physical section differs from a fresh physicalize run (hand edit or stale; D23, D25).",
-    "explain": "The physical section is generated from the logical model (D23) and must equal what a fresh physicalize run produces (D25). …",
+    "description": "The stored physical section differs from a fresh physicalize run (hand edit or stale).",
+    "explain": "The physical section is generated from the logical model and must equal what a fresh physicalize run produces. …",
     "fix": "Run `stc physicalize <file>`.",
     "gates": [
       "validate",
