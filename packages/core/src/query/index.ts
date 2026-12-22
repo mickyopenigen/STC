@@ -135,9 +135,9 @@ export function drivenBy(doc: ModelDoc, physicalId: string, registry?: Pick<Regi
     const base = { element, pattern: t.generatedBy.pattern, ...(c.role ? { role: c.role } : {}) };
     if (c.realizes !== undefined) return { ...base, sources: locate(doc, c.realizes, registry?.doc), params: columnParams(doc, t, c) };
     if (c.role === 'foreignKey') {
-      const fk = t.foreignKeys?.find((f) => f.columns.includes(c.id));
-      if (fk) {
-        return { ...base, sources: locate(doc, fk.realizes, registry?.doc), params: fkParams(doc, fk.realizes, c.name, registry?.doc) };
+      const fks = t.foreignKeys?.filter((f) => f.columns.includes(c.id)) ?? []; // several when links share the column (D75)
+      if (fks.length) {
+        return { ...base, sources: fks.flatMap((f) => locate(doc, f.realizes, registry?.doc)), params: fks.flatMap((f) => fkParams(doc, f.realizes, c.name, registry?.doc)) };
       }
     }
     // Surrogate key, SCD2 and audit columns come from the table's pattern.
@@ -224,8 +224,12 @@ export interface FkPair {
   references: { column: string; type: string };
   /** What is referenced: one of the end object's primary-key attributes (its business key, D67), or its surrogate key. */
   key: { kind: 'businessKey'; attr: string } | { kind: 'surrogateKey' };
-  /** Where the FK column's name comes from: the referenced column, a pin in the relationship's physicalization, or an attribute declaring fkOf (D43). */
-  name: { kind: 'derived' } | { kind: 'pinned' } | { kind: 'fkOf'; attr: string };
+  /**
+   * Where the FK column's name comes from: the referenced column, a pin in the relationship's physicalization, an
+   * attribute declaring fkOf (D43), or the relationship itself when the plain name would clash (role, D75). `shared`:
+   * the FKs of `with` (relationship IDs, or a kind's object ID) use the same column.
+   */
+  name: { kind: 'derived' } | { kind: 'pinned' } | { kind: 'fkOf'; attr: string } | { kind: 'shared'; with: string[] } | { kind: 'role' };
 }
 
 /** The FK to one end of a relationship. */
@@ -275,13 +279,20 @@ export function fkMappings(doc: ModelDoc): ReadonlyMap<string, FkMapping> {
           // Matched as the engine does: fkOf.attr names the key, or is omitted for a single-column key.
           const fkOf = end === 'from' ? declared.find((a) => (a.fkOf!.attr !== undefined ? a.fkOf!.attr === attr : f.columns.length === 1)) : undefined;
           const pinned = pins.some((p) => pinMatches(p, { end, modelId: doc.model.id }, attr));
+          const shared = t.foreignKeys!.filter((x) => x !== f && x.columns.includes(id)).map((x) => x.realizes);
           return {
             column: col.name,
             type: col.physicalType,
             nullable: col.nullable,
             references: { column: refCol.name, type: refCol.physicalType },
             key: attr !== undefined ? { kind: 'businessKey', attr } : { kind: 'surrogateKey' },
-            name: fkOf ? { kind: 'fkOf', attr: fkOf.id } : pinned ? { kind: 'pinned' } : { kind: 'derived' },
+            name: fkOf
+              ? { kind: 'fkOf', attr: fkOf.id }
+              : shared.length
+                ? { kind: 'shared', with: shared }
+                : pinned
+                  ? { kind: 'pinned' }
+                  : { kind: col.name === refCol.name ? 'derived' : 'role' },
           };
         });
         return [{ end, object: end === 'from' ? r.from : r.to, table: ref.name, pairs }];

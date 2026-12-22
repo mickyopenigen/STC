@@ -179,11 +179,19 @@ function render(model: ModelDoc, registry: RegistryView | undefined, options: Dd
     for (const id of t.realizes) for (const r of model.objects.find((o) => o.id === id)?.rules ?? []) unenforced.push(`${t.name}: rule "${r.name}"`);
     const fks: Con[] = [];
     const omitted: string[] = [];
+    /** The named column; a reference that dangles is a bug in physicalize, not something the author can fix. */
+    const named = (x: PhysicalObject, id: string): string => {
+      const c = x.columns.find((y) => y.id === id);
+      if (!c) throw new Error(`ddl-databricks: a foreign key of ${t.id} uses ${id}, which ${x.id} does not have`);
+      return c.name;
+    };
     for (const fk of t.foreignKeys ?? []) {
       const target = resolve(fk.references.table) as PhysicalObject;
       const refIds = fk.references.columns.map((r) => parseRef(r).id);
-      const refCols = refIds.map((id) => q(target.columns.find((c) => c.id === id)!.name)).join(', ');
-      const name = `${t.name}_${fk.columns.map((id) => t.columns.find((c) => c.id === id)!.name).join('_')}_fk`;
+      const refCols = refIds.map((id) => q(named(target, id))).join(', ');
+      // FKs over the same shared columns are told apart by the table they reference (D75).
+      const twin = t.foreignKeys!.some((x) => x !== fk && String(x.columns) === String(fk.columns));
+      const name = `${t.name}_${fk.columns.map((id) => named(t, id)).join('_')}${twin ? `_${target.name}` : ''}_fk`;
       const pk = target.primaryKey ?? [];
       // e.g. fkReferences: businessKey onto a surrogate-keyed table, or an scd2 table keyed by its key attributes + valid-from.
       if (refIds.length !== pk.length || !refIds.every((id) => pk.includes(id)))
@@ -252,6 +260,42 @@ function tempName(name: string, taken: Set<string>, ns: NamingStandard = {}): st
 }
 
 /**
+ * `from` with the current IDs of FK columns that are still the same column: same table, same name, an FK of the same
+ * relationship. An FK column's ID depends on the table's other links, so adding or removing one can re-number a column
+ * that is otherwise unchanged; compared by ID it would be dropped, or worse, renamed into another link's column.
+ */
+function keepColumnIds(from: ModelDoc, model: ModelDoc): ModelDoc {
+  const links = (t: PhysicalObject, id: string): string[] => (t.foreignKeys ?? []).filter((f) => f.columns.includes(id)).map((f) => f.realizes);
+  const byTable = new Map<string, (id: string) => string>();
+  for (const t of from.physical) {
+    const now = model.physical.find((x) => x.id === t.id);
+    if (!now) continue;
+    const ids = new Map<string, string>();
+    for (const c of t.columns) {
+      const same = now.columns.find((x) => x.name === c.name);
+      if (same && same.id !== c.id && links(t, c.id).some((r) => links(now, same.id).includes(r))) ids.set(c.id, same.id);
+    }
+    if (!ids.size) continue;
+    const claimed = new Set(ids.values());
+    // A column whose ID another one takes over is gone, or renamed: either way no longer the column with that ID.
+    byTable.set(t.id, (id) => ids.get(id) ?? (claimed.has(id) ? `${id}__before` : id));
+  }
+  if (!byTable.size) return from;
+  const all = (table: string, ids: readonly string[]): [string, ...string[]] => ids.map(byTable.get(table) ?? ((id) => id)) as [string, ...string[]];
+  return {
+    ...from,
+    physical: from.physical.map((t) => ({
+      ...t,
+      columns: t.columns.map((c) => ({ ...c, id: all(t.id, [c.id])[0] })),
+      ...(t.primaryKey && { primaryKey: all(t.id, t.primaryKey) }),
+      ...(t.partitionBy && { partitionBy: all(t.id, t.partitionBy) }),
+      ...(t.clusterBy && { clusterBy: all(t.id, t.clusterBy) }),
+      ...(t.foreignKeys && { foreignKeys: t.foreignKeys.map((f) => ({ ...f, columns: all(t.id, f.columns), references: { ...f.references, columns: all(f.references.table, f.references.columns) } })) }),
+    })),
+  };
+}
+
+/**
  * ALTER statements taking the deployed `from` version to `model`, driven by core's semantic diff of the physical
  * section, split expand/contract (D69). Comments and constraints derive from the logical layer too, so they are
  * compared as rendered. expand must run on a populated table, so it never tightens or drops a column: renames, dropped
@@ -268,6 +312,7 @@ function alter(
   registry: RegistryView | undefined,
   options: DdlDatabricksOptions,
 ): { expand: string[]; contract: string[]; refusals: Diagnostic[]; backfill: Diagnostic[] } {
+  from = keepColumnIds(from, model);
   const before = new Map(render(from, registry, options).map((x) => [x.t.id, x]));
   const tables = render(model, registry, options);
   const after = new Map(tables.map((x) => [x.t.id, x]));

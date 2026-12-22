@@ -367,6 +367,82 @@ describe('ddl-databricks with composite, inherited keys (D75)', () => {
   });
 });
 
+describe('ddl-databricks with shared and link-named FK columns (D75)', () => {
+  // Payment belongs to a Loan and settles an Instalment, whose key holds the loan: both links use payment.loan_id.
+  const r = load(readFileSync(new URL('../../core/test/fixtures/physicalize/payments.model.json', import.meta.url), 'utf8'), modelKind);
+  if (!r.ok) throw new Error(JSON.stringify(r.errors));
+  type Rel = ModelDoc['relationships'][number];
+  const build = (change: (rels: Rel[]) => Rel[]): ModelDoc => {
+    const m = { ...r.doc, relationships: change(r.doc.relationships) };
+    const { physical, diagnostics } = physicalize(m);
+    expect(diagnostics).toEqual([]);
+    return { ...m, physical };
+  };
+  const without = (id: string) => (rels: Rel[]) => rels.filter((x) => x.id !== id);
+  const pinned = (x: Rel, name: string): Rel => ({ ...x, physicalization: { params: { fkColumns: [{ end: 'from', attr: 'att_loan_id', name }] } } });
+  const refinanced = (id: string): Rel => ({ id, name: 'refinances', from: 'obj_loan', to: 'obj_payment', cardinality: '1:N' });
+  const both = build((x) => x);
+  const loanOnly = build(without('rel_instalment_payment'));
+  const alter = (from: ModelDoc, to: ModelDoc, allowDestructive = false) => {
+    const options = { mode: 'alter' as const, from, allowDestructive };
+    return { refused: ddlDatabricks.check!(to, undefined, options).filter((d) => d.code === 'DDL_DESTRUCTIVE_CHANGE').map((d) => d.message), artifacts: ddlDatabricks.compile(to, undefined, options) };
+  };
+  const sql = (x: ReturnType<typeof alter>): string => x.artifacts.map((a) => a.content).join('\n');
+
+  it('creates the shared column once, with an FK to each parent', () => {
+    const artifacts = ddlDatabricks.compile(both, undefined, {});
+    golden('shared', artifacts);
+    expect(artifacts.find((a) => a.path.endsWith('tables/payment.sql'))!.content.match(/`loan_id` STRING/g)).toHaveLength(1);
+  });
+
+  it('names FKs over the same column after the tables they reference', () => {
+    const m = structuredClone(both);
+    const payment = m.physical.find((t) => t.name === 'payment')!;
+    const [ofInstalment] = payment.foreignKeys!;
+    ofInstalment!.columns = [ofInstalment!.columns[0]];
+    ofInstalment!.references.columns = [ofInstalment!.references.columns[0]];
+    const text = ddlDatabricks.compile(m, undefined, {}).map((a) => a.content).join('');
+    expect(text).toContain('payment_loan_id_loan_fk');
+    expect(text).toContain('payment_loan_id_instalment_fk');
+  });
+
+  it('adding or removing a link that shares the column leaves that column alone', () => {
+    const added = alter(loanOnly, both);
+    expect(added.refused).toEqual([]);
+    golden('shared-alter-add', added.artifacts);
+    expect(sql(added)).not.toMatch(/(ADD|DROP|RENAME) COLUMN `loan_id`/);
+    for (const id of ['rel_instalment_payment', 'rel_loan_payment']) {
+      const removed = alter(both, build(without(id)), true);
+      expect(sql(removed)).not.toMatch(/(ADD|DROP|RENAME) COLUMN `loan_id`/);
+    }
+  });
+
+  it.each(['rel_a_refinanced', 'rel_z_refinanced'])('a second link to the same parent refuses until the first column is pinned (%s)', (id) => {
+    const second = alter(loanOnly, build((x) => [...without('rel_instalment_payment')(x), refinanced(id)]));
+    expect(second.refused).toEqual(['Column loan_id of `main`.`payments`.`payment` would be dropped.']);
+    const kept = build((x) => [...without('rel_instalment_payment')(x).map((y) => (y.id === 'rel_loan_payment' ? pinned(y, 'loan_id') : y)), refinanced(id)]);
+    const once = alter(loanOnly, kept);
+    expect(once.refused).toEqual([]);
+    if (id === 'rel_a_refinanced') golden('second-link-alter', once.artifacts);
+    expect(sql(once)).toContain('ADD COLUMN `refinances_loan_id` STRING');
+    expect(sql(once)).not.toMatch(/(DROP|RENAME) COLUMN|`loan_id` (STRING|TO)/);
+    // And back: only the second link's column goes.
+    expect(alter(kept, loanOnly).refused).toEqual(['Column refinances_loan_id of `main`.`payments`.`payment` would be dropped.']);
+  });
+
+  it.each(['rel_a_refinanced', 'rel_z_refinanced'])('a pinned column stays itself when another link takes over its ID, instead of being renamed into that link (%s)', (id) => {
+    const booked = (x: Rel[]): Rel[] => without('rel_instalment_payment')(x).map((y) => (y.id === 'rel_loan_payment' ? pinned(y, 'booked_loan_id') : y));
+    const [one, two] = [build(booked), build((x) => [...booked(x), refinanced(id)])];
+    const added = alter(one, two);
+    expect(added.refused).toEqual([]);
+    expect(sql(added)).toContain('ADD COLUMN `loan_id` STRING');
+    expect(sql(added)).not.toMatch(/(DROP|RENAME) COLUMN|COLUMN `booked_loan_id`/);
+    const removed = alter(two, one);
+    expect(removed.refused).toEqual(['Column loan_id of `main`.`payments`.`payment` would be dropped.']);
+    expect(sql(removed)).not.toMatch(/COLUMN `booked_loan_id`/);
+  });
+});
+
 describe('ddl-databricks FKs that do not reference the primary key (#101)', () => {
   // Unity Catalog rejects an FK constraint onto non-PK columns, so the FK columns stay plain and a comment says why.
   const physical = (m: ModelDoc, codes: string[] = []): ModelDoc => {

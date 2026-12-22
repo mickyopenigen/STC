@@ -348,7 +348,11 @@ function physicalGraph(
       // A subtype.split subtype's FK realizes the subtype object: its key is its supertype's.
       const why = f.realizes.startsWith('obj_') ? "Its supertype's key" : `Relationship ${realized(f.realizes)?.name ?? f.realizes}`;
       const title = `${why}: ${f.columns.map((c, i) => pairText(t.name, colName(t, c), refName, colName(ref, f.references.columns[i]!))).join('; ')}`;
-      f.columns.forEach((c, i) => fkTo.has(c) || fkTo.set(c, { table: f.references.table, text: target(i), title }));
+      // A column shared by several FKs (D75) is tagged with the first and explains them all.
+      f.columns.forEach((c, i) => {
+        const first = fkTo.get(c);
+        fkTo.set(c, first ? { ...first, title: `${first.title}\n${title}` } : { table: f.references.table, text: target(i), title });
+      });
     }
     const owner = doc.objects.find((o) => o.id === t.realizes[0]);
     const strategy = (owner?.physicalization?.params?.surrogateKey ?? doc.settings.surrogateKey)?.strategy ?? 'identity';

@@ -12,6 +12,7 @@ import { namingProblem, physicalName } from './naming.js';
 import { bridge, pinMatches, withForeignKey, type BridgeInput, type Connection, type End } from './patterns/bridge.js';
 import { keyAttributes, oneToOne } from './patterns/one-to-one.js';
 import { realizedBySupertype, subtypeRollup, subtypeSplit } from './patterns/subtype.js';
+import { shareOrRename, type Linked } from './shared.js';
 import { physicalType, type TypedValue } from './types.js';
 
 /** Stamped into generatedBy; keep equal to packages/core/package.json "version" (checked by a test). */
@@ -94,6 +95,8 @@ export function physicalize(model: ModelDoc, registry?: RegistryView, patterns: 
   type Declared = { a: Attribute; path: string };
   // Declared FK attribute -> the key attribute it takes its value from (undefined: a surrogate key), to find key loops.
   const inherits = new Map<string, { from: string | undefined; path: string }>();
+  // What generated each FK, for the columns that would share a name.
+  const links = new Map<string, Linked>();
   const connect = (c: Connection & { cardinality: Cardinality; toOptional: boolean | undefined; bridged: boolean; declared: readonly Declared[]; from: ReturnType<typeof endOf>; to: ReturnType<typeof endOf> }): void => {
     if (!c.from || !c.to) return; // a conceptual-only end has no table
     // Override -> setting -> surrogateKey; a target without a surrogate is referenced by its key attributes, and one
@@ -134,6 +137,7 @@ export function physicalize(model: ModelDoc, registry?: RegistryView, patterns: 
     const from = withKeys(c.from);
     const to = c.bridged ? withKeys(c.to) : { ...c.to, keys: [] };
     if (!from || !to) return;
+    links.set(c.source, { ...c, from: { ...c.from, ...from }, to: { ...c.to, ...to } });
     if (c.tableName !== undefined && !c.bridged) {
       ctx.ignored(c.tableNamePath, c.source, `${c.source} pins tableName, which only applies to pattern bridge.`, `Remove tableName from ${c.source}, or set its pattern to bridge.`, physicalizationFix(model, c.tableNamePath, `Remove tableName from ${c.source}`));
     }
@@ -257,6 +261,7 @@ export function physicalize(model: ModelDoc, registry?: RegistryView, patterns: 
     });
   }
 
+  shareOrRename(model, tables, foreign, links, ctx);
   keyLoops(inherits, ctx);
   duplicates(model, tables, ctx);
   return { physical: tables.sort(byId), diagnostics: withDiagnosticLevels(model.settings.diagnostics, ctx.diags) };
@@ -337,6 +342,25 @@ function keyLoops(inherits: ReadonlyMap<string, { from: string | undefined; path
   }
 }
 
+/** A generated FK column named like a plain attribute: that attribute may be the FK column, which only the author knows. */
+function declareRemedy(model: ModelDoc, tables: readonly PhysicalObject[], t: PhysicalObject, name: string): [string, Fix[]] | undefined {
+  const same = t.columns.filter((c) => c.name.toLowerCase() === name.toLowerCase());
+  const col = same.find((c) => c.role === 'foreignKey' && c.realizes === undefined);
+  const plain = same.find((c) => c.role === undefined && c.realizes !== undefined);
+  const f = col && t.foreignKeys?.find((x) => x.columns.includes(col.id));
+  const r = model.relationships.find((x) => x.id === f?.realizes);
+  // Not for a link from the table to itself: the clash is with the row's own key, which is not the row it points at.
+  if (!plain || !col || !f || !r || same.length !== 2 || f.references.table === t.id || plain.physicalType !== col.physicalType) return undefined;
+  // Nor for a pinned name (declaring it too would be an error), or an attribute of another object in a rolled-up table.
+  const a = model.objects.find((o) => o.id === r.to)?.attributes.find((x) => x.id === plain.realizes);
+  if (!a || r.physicalization?.params?.fkColumns?.some((p) => p.name.toLowerCase() === name.toLowerCase())) return undefined;
+  const attr = tables.find((x) => x.id === f.references.table)?.columns.find((x) => x.id === f.references.columns[f.columns.indexOf(col.id)])?.realizes;
+  return [
+    `If ${a.id} is the foreign key of ${r.id}, declare it as that; otherwise rename it, or pin a different physical name.`,
+    [{ title: `Make ${a.id} the foreign key of ${r.id}`, ops: [{ op: 'updateAttribute', id: a.id, set: { fkOf: { relationship: r.id, ...(attr !== undefined && { attr }) } } }], physicalize: true }],
+  ];
+}
+
 /** Table names are unique per model and column names per table (case-insensitive, as in Databricks). */
 function duplicates(model: ModelDoc, tables: readonly PhysicalObject[], ctx: PhysCtx): void {
   const source = (t: PhysicalObject): [string, string] => {
@@ -344,14 +368,14 @@ function duplicates(model: ModelDoc, tables: readonly PhysicalObject[], ctx: Phy
     const i = src.startsWith('obj_') ? model.objects.findIndex((o) => o.id === src) : model.relationships.findIndex((r) => r.id === src);
     return [i < 0 ? '' : `/${src.startsWith('obj_') ? 'objects' : 'relationships'}/${i}`, src];
   };
-  const check = (names: readonly string[], what: string, t: PhysicalObject): void => {
+  const check = (names: readonly string[], what: string, t: PhysicalObject, remedy?: (name: string) => [string, Fix[]] | undefined): void => {
     const seen = new Set<string>();
     for (const n of names) {
-      if (seen.has(n.toLowerCase())) ctx.diags.push(diag('NAMING_VIOLATION', ...source(t), `Physical ${what} name "${n}" is used twice.`, 'Rename one of the two logical elements, or pin a different physical name.'));
+      if (seen.has(n.toLowerCase())) ctx.diags.push(diag('NAMING_VIOLATION', ...source(t), `Physical ${what} name "${n}" is used twice.`, ...(remedy?.(n) ?? ['Rename one of the two logical elements, or pin a different physical name.', []] as [string, Fix[]])));
       seen.add(n.toLowerCase());
     }
   };
-  for (const t of tables) check(t.columns.map((c) => c.name), `column (in ${t.id})`, t);
+  for (const t of tables) check(t.columns.map((c) => c.name), `column (in ${t.id})`, t, (n) => declareRemedy(model, tables, t, n));
   const seen = new Set<string>();
   for (const t of tables) {
     if (seen.has(t.name.toLowerCase())) check([t.name, t.name], 'table', t);
