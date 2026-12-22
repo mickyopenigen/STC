@@ -45,7 +45,7 @@ export const ddlDatabricks: CompileTarget<DdlDatabricksOptions> = {
       // No schema defaults for these: a filled-in default would hide the model's settings.ddl (D74).
       catalog: { type: 'string', minLength: 1, description: "Catalog of the tables. Default: the model's settings.ddl.catalog, else main." },
       schema: { type: 'string', minLength: 1, description: "Schema of the tables. Default: the model's settings.ddl.schema, else the model ID." },
-      checks: { type: 'boolean', description: "CHECK constraints from value lists and min/max. Default: the model's settings.ddl.checks, else true." },
+      checks: { type: 'boolean', description: "CHECK constraints from code lists and min/max. Default: the model's settings.ddl.checks, else true." },
     },
     additionalProperties: false,
     if: { properties: { mode: { const: 'alter' } }, required: ['mode'] },

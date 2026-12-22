@@ -22,5 +22,5 @@ Options of target ddl-databricks:
                             settings.ddl.catalog, else main.
   --schema <value>          Schema of the tables. Default: the model's
                             settings.ddl.schema, else the model ID.
-  --[no-]checks             CHECK constraints from value lists and min/max.
+  --[no-]checks             CHECK constraints from code lists and min/max.
                             Default: the model's settings.ddl.checks, else true.

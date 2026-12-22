@@ -6,7 +6,7 @@ import { diag, type Diagnostic, type ErrorCode, type Fix } from '../validate/cod
 /** The specific remedy for a local ref that resolves to nothing, by the code it is reported as. */
 const MISSING_HINT: Partial<Record<ErrorCode, string>> = {
   REF_DANGLING: 'Point it at an ID that exists in this model, or remove the reference.',
-  VVL_UNKNOWN: 'Add the VVL (addVvl), point at an existing one, or unassign it (assignVvl with vvlRef null).',
+  VVL_UNKNOWN: 'Add the code list (addVvl), point at an existing one, or unassign it (assignVvl with vvlRef null).',
   REL_ENDPOINT_MISSING: 'Point the relationship at an existing object (updateRelationship), or remove it (removeRelationship).',
   REALIZES_TARGET_MISSING: 'Add the conceptual object, or remove this entry from realizes (updateObject).',
   SUPERTYPE_INVALID: 'Point supertype at an existing object, or unset it (updateObject).',
@@ -194,7 +194,7 @@ function checkModel(doc: ModelDoc, ctx: OpContext): Diagnostic[] {
     o.rules?.forEach((r, k) => expr(r.expr, `${p}/rules/${k}/expr`, o.id));
     o.attributes.forEach((a, j) => {
       const ap = `${p}/attributes/${j}`;
-      if (a.vvlRef !== undefined) ref(a.vvlRef, `${ap}/vvlRef`, a.id, vvls, 'VVL_UNKNOWN', [{ title: `Unassign the VVL from ${a.id}`, ops: [{ op: 'assignVvl', attributeId: a.id, vvlRef: null }] }]);
+      if (a.vvlRef !== undefined) ref(a.vvlRef, `${ap}/vvlRef`, a.id, vvls, 'VVL_UNKNOWN', [{ title: `Unassign the code list from ${a.id}`, ops: [{ op: 'assignVvl', attributeId: a.id, vvlRef: null }] }]);
       a.distribution?.correlations?.forEach((c, k) => ref(c.attr, `${ap}/distribution/correlations/${k}/attr`, a.id, attrs, 'REF_DANGLING'));
       if (a.applicableWhen) expr(a.applicableWhen, `${ap}/applicableWhen`, a.id);
       if (a.derivation) expr(a.derivation, `${ap}/derivation`, a.id);

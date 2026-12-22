@@ -76,10 +76,10 @@ export const CODES = {
   REF_DANGLING: {
     severity: 'error',
     gates: ALL,
-    description: 'A local reference (attribute, diagram node, VVL parent code) points at nothing.',
+    description: 'A local reference (attribute, diagram node, parent code in a code list) points at nothing.',
     fix: 'Point the reference at an element that exists, or remove it.',
     explain:
-      'A reference inside the model (partition or cluster column, rule attribute, FK column pin, diagram node or VVL parent code) names an ID or code the model does not have, usually because the target was removed or renamed by hand. ' +
+      'A reference inside the model (partition or cluster column, rule attribute, FK column pin, diagram node or parent code in a code list) names an ID or code the model does not have, usually because the target was removed or renamed by hand. ' +
       'Restore the target or remove the reference. Removing through ops (`stc apply`) prevents this: remove ops refuse while references remain (OP_STILL_REFERENCED).',
   },
   REF_CROSS_UNRESOLVED: {
@@ -94,11 +94,11 @@ export const CODES = {
   REF_CROSS_NOT_IMPORTED: {
     severity: 'error',
     gates: ALL,
-    description: 'A cross-model VVL reference is not listed in the model imports.',
-    fix: "List the VVL in this model's imports (addImport op).",
+    description: 'A cross-model code list reference is not listed in the model imports.',
+    fix: "Add the code list to this model's imports (addImport op).",
     explain:
-      'A model declares the shared VVLs it uses from other models in its imports section, so the dependency is visible in the file and in reviews. ' +
-      'Add an import for that model that lists the VVL (addImport op), or use a local VVL instead.',
+      'A model declares the shared code lists it uses from other models in its imports section, so the dependency is visible in the file and in reviews. ' +
+      'Add an import for that model that names the code list (addImport op), or use a local code list instead.',
   },
   REF_CROSS_UNCHECKED: {
     severity: 'warning',
@@ -112,29 +112,29 @@ export const CODES = {
   VVL_UNKNOWN: {
     severity: 'error',
     gates: ALL,
-    description: 'A vvlRef names a VVL that does not exist.',
-    fix: 'Point vvlRef at an existing VVL, add the VVL, or unassign it (assignVvl with null).',
+    description: 'A vvlRef names a code list that does not exist.',
+    fix: 'Point vvlRef at an existing code list, add the code list, or unassign it (assignVvl with null).',
     explain:
-      'An attribute (or an import) names a valid value list the model does not have. Generated checks, test data and documentation depend on the VVL, so the reference must resolve. ' +
-      'Add the VVL (addVvl), correct the ID, or unassign it from the attribute (assignVvl with vvlRef null).',
+      'An attribute (or an import) names a code list the model does not have. Generated checks, test data and documentation depend on the code list, so the reference must resolve. ' +
+      'Add the code list (addVvl), correct the ID, or unassign it from the attribute (assignVvl with vvlRef null).',
   },
   VVL_CODE_DUPLICATE: {
     severity: 'error',
     gates: ALL,
-    description: 'A VVL lists the same value code twice.',
+    description: 'A code list has the same code twice.',
     fix: 'Remove or recode one of the two values.',
     explain:
-      'A VVL code is the value stored in the data, so each must be unique within its list; a duplicate makes checks and lookups ambiguous. ' +
+      'A code is the value stored in the data, so each must be unique within its code list; a duplicate makes checks and lookups ambiguous. ' +
       'Remove the extra value (removeVvlValue) or change its code (updateVvlValue).',
   },
   VVL_CODE_UNKNOWN: {
     severity: 'error',
     gates: ALL,
-    description: 'An Expr compares a VVL-backed attribute with a code that is not in the VVL.',
-    fix: 'Use a code from the VVL, or add the code to the VVL.',
+    description: 'An Expr compares an attribute that has a code list with a code that is not in the list.',
+    fix: 'Use a code from the list, or add the code to it.',
     explain:
-      'A rule, applicability or derivation compares an attribute that has a VVL with a literal the VVL does not list, so the condition can never hold for valid data. ' +
-      'Usually it is a typo or a code that was removed. Change the literal to an existing code, or add the code to the VVL (addVvlValue).',
+      'A rule, applicability or derivation compares an attribute that has a code list with a literal that is not in the list, so the condition can never hold for valid data. ' +
+      'Usually it is a typo or a code that was removed. Change the literal to an existing code, or add the code to the list (addVvlValue).',
   },
   REL_ENDPOINT_MISSING: {
     severity: 'error',
@@ -417,7 +417,7 @@ export const CODES = {
   DQ_CHECK_INVALID: {
     severity: 'error',
     gates: ALL,
-    description: 'A DQ expectation or scenario cannot be checked as written: an attribute outside its object, inVvl on an attribute without a VVL, a missing measure, a temporal check on an object without history, or a bad regex.',
+    description: 'A DQ expectation or scenario cannot be checked as written: an attribute outside its object, inVvl on an attribute without a code list, a missing measure, a temporal check on an object without history, or a bad regex.',
     fix: 'Change the expectation so its attributes, measure and object fit the check kind.',
     explain:
       'Every DQ expectation compiles to a query over the generated data, and every scenario drives what Cogitator generates (D37). ' +
@@ -430,7 +430,7 @@ export const CODES = {
     description: 'No row can match a valid or edge scenario: its predicate contradicts itself, a hard (error) expectation or a model constraint.',
     fix: 'Relax the blocking rule named in the message, change the scenario predicate, or make the scenario kind violation if its rows are meant to break the rule.',
     explain:
-      'Cogitator must generate rows for every valid and edge scenario while satisfying every hard expectation and the model (nullability, VVLs, min/max, patterns, rules). ' +
+      'Cogitator must generate rows for every valid and edge scenario while satisfying every hard expectation and the model (nullability, code lists, min/max, patterns, rules). ' +
       'This scenario asks for rows that a hard rule forbids, or for more rows than a row-count or uniqueness rule allows, so no data can meet its coverage target. STC reports it before any generation and names the blocking rule. ' +
       'If the rows are deliberately bad data, make the scenario kind violation: violation scenarios are generated only on request and are expected to break rules. Otherwise relax the rule or the predicate.',
   },

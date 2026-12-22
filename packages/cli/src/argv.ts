@@ -155,7 +155,7 @@ export async function runCli(
     .option('--length <n>', 'string length', int)
     .option('--precision <n>', 'decimal precision', int)
     .option('--scale <n>', 'decimal scale', int);
-  leaf(add, 'vvl <file> <name>', 'add a valid value list', c.add, (file: string, name: string, o: object) => ({ kind: 'vvl', file, name, ...o }))
+  leaf(add, 'vvl <file> <name>', 'add a code list', c.add, (file: string, name: string, o: object) => ({ kind: 'vvl', file, name, ...o }))
     .option('--id <id>')
     .option('--values <codes>', 'comma-separated codes, in order', list);
   leaf(add, 'rel <file> <name>', 'add a relationship', c.add, (file: string, name: string, o: object) => ({ kind: 'rel', file, name, ...o }))
@@ -165,7 +165,7 @@ export async function runCli(
     .option('--id <id>');
 
   const TARGET = 'by ID, by name, or as Object.Attribute';
-  leaf(program, 'rename <file> <target> <name>', `rename an object, attribute, relationship or value list, found ${TARGET}`, c.rename, (file: string, target: string, name: string, o: object) => ({ file, target, name, ...o }))
+  leaf(program, 'rename <file> <target> <name>', `rename an object, attribute, relationship or code list, found ${TARGET}`, c.rename, (file: string, target: string, name: string, o: object) => ({ file, target, name, ...o }))
     .option('--physical', 'rename the table or column too when its name is pinned')
     .option('--dry-run', 'report the change; write nothing');
   leaf(program, 'set <file> <target> <field=value...>', `set fields of one element, found ${TARGET}; field= clears one`, c.set, (file: string, target: string, fields: string[], o: object) => ({

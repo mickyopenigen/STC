@@ -96,7 +96,7 @@ Prints a model (`data.model`) or one object (`data.object`). An unknown `--objec
 
 When to use which (agents): use `stc show <file> --logical --json` to read the model you are about to edit with `stc apply` or `stc add`: it holds every ID and field an op can target. Use `stc context` (P2) to answer a business question about the data: it returns the Noosphere terms, rules and join paths, not the model's structure.
 
-The human outline lists the imports and VVLs, then each object with plain-language markers: `kind of <supertype>`, `history <type>`, and per attribute `key`, `alternate key`, `required`, `values <VVL>` and `foreign key of <rel>`.
+The human outline lists the imports and code lists, then each object with plain-language markers: `kind of <supertype>`, `history <type>`, and per attribute `key`, `alternate key`, `required`, `values <code list>` and `foreign key of <rel>`.
 
 ```
 $ stc show customer/customer.model.json
@@ -315,7 +315,7 @@ $ stc add attribute product/product.model.json "Opened on" --object obj_account 
 
 ### `stc rename <file> <target> <name> [--physical] [--dry-run]`
 
-Renames an object, attribute, relationship or value list, without writing an op batch. The ID never changes.
+Renames an object, attribute, relationship or code list, without writing an op batch. The ID never changes.
 `<target>` is an ID, an exact name, or `<object name>.<attribute name>`. A name that fits several elements is a usage
 error (exit 2) that lists their IDs. Like `stc apply`, the edit re-physicalizes in the same write.
 
@@ -377,7 +377,7 @@ $ stc rename product/product.model.json Account "Deposit account" --json
 
 ### `stc set <file> <target> <field=value...> [--dry-run]`
 
-Sets fields of one object, attribute, relationship or value list, found like in `stc rename`. All fields go in as one
+Sets fields of one object, attribute, relationship or code list, found like in `stc rename`. All fields go in as one
 op, so fields that need each other work: `logicalType=decimal precision=18 scale=2`.
 
 - The fields and their types come from the update ops (`stc schema ops`). An unknown field is a usage error that lists
@@ -608,7 +608,7 @@ $ stc physicalize customer/customer.model.json --check --json      # a physical 
 
 ### `stc diff <a> <b>` / `stc diff <file> [--from <ref>]` `[--include-layout] [--format json|markdown|html]`
 
-Semantic diff of two model files (or two registry files), reported by ID: VVL values by code, diagram nodes by
+Semantic diff of two model files (or two registry files), reported by ID: code list values by code, diagram nodes by
 ref. A rename is `changed` with a `/name` field, never remove plus add. Non-canonical ordering is not a change;
 diagram layout is left out unless `--include-layout`. Exit 0 whether or not there are changes; exit 2 for any
 other `--format`.
@@ -641,7 +641,7 @@ $ stc diff loans.model.json --json      # imported into a repo with earlier comm
 ```
 
 **Output.** Without `--json`, `stc diff` prints a report (the same as `--format markdown`): grouped by section
-and then by object (attributes under their object, VVL values under their VVL, columns under their table), with
+and then by object (attributes under their object, values under their code list, columns under their table), with
 field-level before/after, generated physical changes in their own section after the logical ones, and layout
 changes collapsed. `--format html` prints the report as a standalone page with no scripts or network requests,
 for PR review (D32); `--format json` prints one line per change. With `--json`, `data.changes` is the change list;
@@ -720,7 +720,7 @@ Options of target ddl-databricks:
                             settings.ddl.catalog, else main.
   --schema <value>          Schema of the tables. Default: the model's
                             settings.ddl.schema, else the model ID.
-  --[no-]checks             CHECK constraints from value lists and min/max.
+  --[no-]checks             CHECK constraints from code lists and min/max.
                             Default: the model's settings.ddl.checks, else true.
 ```
 
@@ -783,7 +783,7 @@ with `NOT NULL`, comments from object and attribute descriptions, `PARTITIONED B
 | `--allow-destructive` | off | Alter mode: emit destructive changes instead of refusing them. |
 | `--catalog <c>` | `settings.ddl.catalog`, else `main` | Unity Catalog catalog, for this model's tables and those of other models. |
 | `--schema <s>` | `settings.ddl.schema`, else the model ID | Schema for this model's tables. Tables of other models (cross-model FKs) use their own setting. |
-| `--checks`, `--no-checks` | `settings.ddl.checks`, else on | `CHECK` constraints from attribute VVLs (`IN (...)` over every code) and `min`/`max`. |
+| `--checks`, `--no-checks` | `settings.ddl.checks`, else on | `CHECK` constraints from attribute code lists (`IN (...)` over every code) and `min`/`max`. |
 
 Save the last three in the model with the `updateSettings` op, so the CLI and VS Code compile the same DDL (D74); a flag
 wins over the setting. A CHECK on a nullable column starts with `col IS NULL OR`, because Delta rejects a row whose CHECK
@@ -796,10 +796,10 @@ is NULL. When the model has rules the DDL does not enforce, the header of `deplo
 ```
 
 The list covers unique attributes, text patterns, attributes that only apply under a condition, object rules and empty
-value lists, plus value lists and `min`/`max` when checks are off. Primary and foreign keys are informational in
-Databricks and are not in the list.
+code lists, plus code lists and `min`/`max` when checks are off. The header calls a
+code list a "value list". Primary and foreign keys are informational in Databricks and are not in the list.
 
-A cross-model FK (or, with checks on, a cross-model VVL) needs the registry; without one the compile exits 1
+A cross-model FK (or, with checks on, a cross-model code list) needs the registry; without one the compile exits 1
 with `REF_CROSS_UNCHECKED`. Each golden DDL file is parsed in CI with sqlglot's Databricks dialect
 (`python tools/check-ddl.py`).
 
@@ -924,7 +924,7 @@ physicalize → validate), so nothing is written unless the result is valid and 
   `PARTITIONED BY` stay attributes that declare `fkOf`, so they keep the key role and clustering (D43). So do a column that
   several FKs share and a `NOT NULL` column next to a nullable one in the same FK; the other FKs that share the column pin
   its name, so it stays one column (D75). A table made only of two FKs that form its primary key becomes an M:N bridge, unless another table references it.
-- `CHECK (col IN (...))` becomes a proposed VVL; `col >= x` / `col <= x` become `min` / `max`. A leading
+- `CHECK (col IN (...))` becomes a proposed code list; `col >= x` / `col <= x` become `min` / `max`. A leading
   `col IS NULL OR` is understood. A nullable column whose CHECK lacks it is reported as `changed`, because the
   generated CHECK allows NULL.
 - A new model keeps the first table's catalog and schema in `settings.ddl` when they are not the defaults (D74).
@@ -944,7 +944,7 @@ Lost:
 Changed:
   REMINDER: CHECK (STAT_CD IN ('OPEN', 'SENT')) now accepts NULL.
 Proposed, please review:
-  REMINDER: CHECK (STAT_CD IN ('OPEN', 'SENT')): Proposed the value list STAT_CD; review its labels.
+  REMINDER: CHECK (STAT_CD IN ('OPEN', 'SENT')): Proposed the code list STAT_CD; review its labels.
 Harmless (only names or order differ): 12 renamed constraint(s), 1 table(s) with reordered columns.
 ```
 
@@ -956,7 +956,7 @@ Every item in both lists has a `category`:
 
 - `lost`: not carried over (a column, FK, view, clause or comment). A source column missing from the model always has a `lost` item, for its table if the whole table is missing.
 - `changed`: carried over differently (a renamed constraint, reordered columns, an approximate type, a table the model already has).
-- `proposed`: derived from the source for you to review (a VVL from a `CHECK` list).
+- `proposed`: derived from the source for you to review (a code list from a `CHECK`).
 
 ```json
 {
@@ -981,13 +981,13 @@ $ stc import ddl build/deploy.sql --out product/product.model.json --id product 
       {
         "category": "proposed",
         "item": "CHECK (`currency` IN ('EUR', 'GBP', 'USD'))",
-        "message": "Proposed the value list Currency; review its labels.",
+        "message": "Proposed the code list Currency; review its labels.",
         "table": "account"
       },
       {
         "category": "proposed",
         "item": "CHECK (`product_type` IN ('PERSONAL_LOAN', 'MORTGAGE', 'CAR_LOAN', 'OVERDRAFT'))",
-        "message": "Proposed the value list Product type; review its labels.",
+        "message": "Proposed the code list Product type; review its labels.",
         "table": "loan"
       }
     ]

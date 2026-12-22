@@ -115,7 +115,7 @@
         },
         {
           "title": "InVvlCheck",
-          "description": "Column level: the value is an active code of the attribute's VVL.",
+          "description": "Column level: the value is an active code of the attribute's code list.",
           "type": "object",
           "properties": {
             "kind": {

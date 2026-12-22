@@ -13,5 +13,5 @@ Changed:
   repayment: tags ARRAY<STRING>: No exact logical type; imported as string, and the column keeps its original type.
   repayment: CHECK (channel IN ('BRANCH', 'ONLINE', 'DIRECT_DEBIT')) now accepts NULL.
 Proposed, please review:
-  repayment: CHECK (channel IN ('BRANCH', 'ONLINE', 'DIRECT_DEBIT')): Proposed the value list Channel; review its labels.
+  repayment: CHECK (channel IN ('BRANCH', 'ONLINE', 'DIRECT_DEBIT')): Proposed the code list Channel; review its labels.
 Harmless (only names or order differ): 4 renamed constraint(s), 1 table(s) with reordered columns.
