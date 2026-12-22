@@ -264,7 +264,7 @@ describe('drop resolution (#116)', () => {
       expect(document.activeElement).toBe(input);
       addSelf();
       press('Link Loan to itself');
-      expect(ops(posted)).toMatchObject([{ op: 'addRelationship', from: 'obj_loan', to: 'obj_loan' }]);
+      expect(ops(posted)).toMatchObject([{ op: 'addRelationship', from: 'obj_loan', to: 'obj_loan', fromOptional: true, toOptional: true }]); // the top of a tree has no parent (#261)
       expect(document.activeElement).toBe(input);
     });
 
