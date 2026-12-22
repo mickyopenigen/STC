@@ -82,6 +82,7 @@ export function setFieldsOp(target: EditTarget, values: Readonly<Record<string, 
   const props = defs('ops')[`${op}Op`]!.properties!;
   const fields = fieldsOf(props.set!);
   const clearable = props.unset!.items!.enum!;
+  // identifying is no field: the caller turns it into ops with setIdentifying (D75).
   const plain = Object.keys(fields).filter((k) => k !== 'name' && isPlain(deref(fields[k]!))).sort();
   const logicalType = values.logicalType ?? (target.element as Partial<Attribute>).logicalType;
   const errors: string[] = [];
@@ -91,7 +92,7 @@ export function setFieldsOp(target: EditTarget, values: Readonly<Record<string, 
     const text = raw.trim();
     if (key === 'name') errors.push('name: use stc rename to change a name.');
     else if (!Object.hasOwn(fields, key))
-      errors.push(`${key} is not a field stc set can change on the ${target.kind} ${target.label}. Fields: ${plain.join(', ')}. For anything else use stc apply (stc schema ops has the format).`);
+      errors.push(`${key} is not a field stc set can change on the ${target.kind} ${target.label}. Fields: ${[...plain, ...(target.kind === 'relationship' ? ['identifying'] : [])].sort().join(', ')}. For anything else use stc apply (stc schema ops has the format).`);
     else if (text === '') {
       if (clearable.includes(key)) unset.push(key);
       else errors.push(`${key} is required, so it cannot be cleared.`);

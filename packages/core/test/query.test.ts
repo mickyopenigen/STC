@@ -217,6 +217,8 @@ describe('fkMappings', () => {
           ],
         },
       ],
+      identifying: 'no',
+      keyAttributes: [],
     });
     expect(fkMappings(withRel(product, { toOptional: false })).get('rel_account_loans')!.ends[0]!.pairs[0]!.nullable).toBe(false);
   });

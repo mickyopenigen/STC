@@ -298,10 +298,12 @@ export const CODES = {
     severity: 'warning',
     gates: ['validate', 'check'],
     description: 'An FK references a table with history (physicalization.history, D68) by its primary-key attributes rather than its surrogate key; they repeat across versions, so the FK is not unique on its own.',
-    fix: 'Give the table with history a surrogate key (or set fkReferences to surrogateKey), or join on the key attributes with bi-temporal filters on both tables.',
+    fix: 'Give the table with history a surrogate key (or set fkReferences to surrogateKey), or join on the key attributes with bi-temporal filters on both tables. When the FK is part of the child\'s key (D75), keep it and join on the key plus the version you want.',
     explain:
       'A table with history holds one row per version, so its primary-key attributes (its business key) appear once per version. An FK on them alone matches every version of the row, and Databricks FK constraints expect the referenced columns to be the primary key. ' +
-      'A surrogate key is the correct fix. A join on the key attributes still returns the right row when both tables apply the valid-from/valid-to filters, so this is a warning (Mike, #86).',
+      'A surrogate key is the correct fix. A join on the key attributes still returns the right row when both tables apply the valid-from/valid-to filters, so this is a warning (Mike, #86). ' +
+      'The exception is an FK that is part of the child\'s own key (D75): a surrogate key names one version and would change with it, so the business key is the right reference. ' +
+      'If the child keeps no history, match on the key and pick the current version of the parent, or the one valid on a date; if it does, also filter both tables to the same point in time.',
   },
   PHYSICAL_DRIFT: {
     severity: 'error',

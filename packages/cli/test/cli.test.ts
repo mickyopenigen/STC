@@ -314,6 +314,37 @@ describe('stc rename and stc set', () => {
     expect(read(PRODUCT)).toBe(before);
   });
 
+  it('identifying (D75): add rel --identifying and set identifying=true|false, as one batch each', async () => {
+    await legacy();
+    const start = read(PRODUCT);
+    const dry = await stc('set', PRODUCT, 'Funds', 'identifying=true', '--dry-run', '--json');
+    expectGolden(import.meta.url, 'set-identifying-dry-run.json', dry.stdout);
+    expect(read(PRODUCT)).toBe(start);
+    expect((await stc('set', PRODUCT, 'Funds', 'identifying=true', 'description=Pays out')).stdout).toBe('Updated identifying, description on Funds.\n');
+    expect(table('tbl_loan').primaryKey).toEqual(['col_loan__account_id', 'col_loan__loan_id']);
+    expect((await stc('show', PRODUCT)).stdout).toContain("part of Loan's key");
+    expect((await stc('set', PRODUCT, 'Funds', 'identifying=true')).stdout).toBe('Updated identifying on Funds (no change).\n');
+    await stc('set', PRODUCT, 'Funds', 'identifying=false');
+    expect(table('tbl_loan').primaryKey).toEqual(['col_loan__loan_id']);
+    expect((await stc('show', PRODUCT)).stdout).not.toContain("part of Loan's key");
+
+    const added = await json('add', 'rel', PRODUCT, 'Backs', '--from', 'obj_loan', '--to', 'obj_account', '--cardinality', '1:N', '--identifying');
+    expect(added.result).toMatchObject({ exitCode: 0, data: { id: 'rel_backs' } });
+    const before = read(PRODUCT);
+    for (const [args, why] of [
+      [['set', PRODUCT, 'Funds', 'identifying=true'], "identifying: Account's key comes from Loan, so Loan's key cannot come from Account."],
+      [['add', 'rel', PRODUCT, 'Shares', '--from', 'obj_loan', '--to', 'obj_account', '--cardinality', 'M:N', '--identifying'], 'identifying: A table of its own links Loan and Account'],
+      [['set', PRODUCT, 'Funds', 'identifying=maybe'], 'Use true or false.'],
+      [['set', PRODUCT, 'Funds', 'nope=1'], 'identifying'],
+      [['set', PRODUCT, 'Loan', 'identifying=true'], 'identifying is not a field stc set can change on the object Loan'],
+    ] as const) {
+      const r = await stc(...args);
+      expect(r.exitCode).toBe(2);
+      expect(r.stderr).toContain(why);
+    }
+    expect(read(PRODUCT)).toBe(before);
+  });
+
   it('set: reads each value as its field type, clears with field=, and --dry-run writes nothing', async () => {
     await legacy();
     const before = read(PRODUCT);

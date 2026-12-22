@@ -428,6 +428,23 @@ describe('deletes clear the references that would block them', () => {
     ]);
     roundTrip(d, ops);
   });
+
+  it('composite parent key: connect picks the key attribute by name and type or none, and removing one drops the whole fkOf', () => {
+    const d = roundTrip(fkDoc(), [
+      { op: 'addObject', name: 'Loan', layers: ['logical'] },
+      { op: 'addObject', name: 'Fee', layers: ['logical'] },
+      ...(['Loan no', 'Branch no'] as const).flatMap((name) => [
+        { op: 'addAttribute' as const, objectId: 'obj_loan', name, logicalType: 'string' as const, fields: { keyRole: 'primary' as const } },
+        { op: 'addAttribute' as const, objectId: 'obj_fee', name, logicalType: 'string' as const },
+      ]),
+      { op: 'addAttribute', objectId: 'obj_fee', name: 'Other', logicalType: 'string' },
+    ]);
+    const matched = edit.connect(d, { object: 'obj_fee', attr: 'att_branch_no_2' }, { object: 'obj_loan' });
+    expect(matched[1]).toMatchObject({ op: 'updateAttribute', id: 'att_branch_no_2', set: { fkOf: { attr: 'att_branch_no' } } });
+    expect(edit.connect(d, { object: 'obj_fee', attr: 'att_other' }, { object: 'obj_loan' })).toHaveLength(1);
+    const ops = edit.removeAttribute(roundTrip(d, matched), 'att_branch_no');
+    expect(ops[0]).toEqual({ op: 'updateAttribute', id: 'att_branch_no_2', unset: ['fkOf'] });
+  });
 });
 
 describe('optionality markers', () => {

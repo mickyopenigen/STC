@@ -3,8 +3,8 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { applyOps, load, modelKind, physicalizeText, validateText, type Diagnostic } from '@stc/core';
-import type { ModelDoc } from '@stc/schema';
+import { applyOps, load, modelKind, physicalize, physicalizeText, setIdentifying, validateText, type Diagnostic } from '@stc/core';
+import type { ModelDoc, ModelOpBatch } from '@stc/schema';
 import { Canvas } from '../src/components/Canvas.js';
 import type { CanvasToHost, StateMessage } from '../src/protocol.js';
 import type { ViewLayer } from '../src/view/graph.js';
@@ -44,6 +44,25 @@ describe('problemTarget / problemCounts', () => {
   it('counts errors and warnings per node and edge id', () => {
     const counts = problemCounts(doc, [attrError, d('warning', '/objects/0'), relWarning, modelWarning]);
     expect(Object.fromEntries(counts)).toEqual({ obj_address: { errors: 1, warnings: 1 }, rel_customer_address: { errors: 0, warnings: 1 } });
+  });
+});
+
+describe('a parent with history whose key is part of the child\'s key (D75)', () => {
+  const texts = (ops: ModelOpBatch): string[] => {
+    const history = applyOps(exampleModel('product'), [{ op: 'setPhysicalization', target: 'obj_account', physicalization: { pattern: '1:1', history: 'scd2' } }, ...ops], modelKind);
+    if (!history.ok) throw new Error(JSON.stringify(history.errors));
+    const on = applyOps(history.doc, setIdentifying(history.doc, 'rel_account_loans', true), modelKind);
+    if (!on.ok) throw new Error(JSON.stringify(on.errors));
+    const found = physicalize(on.doc).diagnostics.filter((x) => x.code === 'SCD2_FK_BUSINESS_KEY');
+    return found.map((x) => `${problemText(on.doc, x)} ${problemHint(on.doc, x)}`);
+  };
+
+  it('explains the join, with and without history on the child, and never advises the surrogate key', () => {
+    const [plain] = texts([]);
+    expect(plain).toContain("pick Account's current version, or the one valid on a date");
+    const [both] = texts([{ op: 'setPhysicalization', target: 'obj_loan', physicalization: { pattern: '1:1', history: 'scd2' } }]);
+    expect(both).toContain('filter both tables to the same point in time');
+    for (const text of [plain, both]) expect(text).not.toMatch(/surrogate|(obj|rel|att)_|D75/);
   });
 });
 

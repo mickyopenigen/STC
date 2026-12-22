@@ -3,10 +3,12 @@ import { Ajv2020 } from 'ajv/dist/2020.js';
 import {
   CODES,
   applyModelText,
+  applyOps,
   applyText,
   checkCanonical,
   diff as diffDocs,
   findTargets,
+  identifyingBlocked,
   load,
   mergeText,
   modelKind,
@@ -17,6 +19,7 @@ import {
   renameOps,
   schemaDiagnostics,
   setFieldsOp,
+  setIdentifying,
   slugify,
   validateText,
   type Change,
@@ -26,6 +29,7 @@ import {
   type ErrorCode,
   type RegistryView,
 } from '@stc/core';
+import { fkMappings, type FkMapping } from '@stc/core/query';
 import {
   schemas,
   validateAddInput,
@@ -57,6 +61,7 @@ import {
   type MergeInput,
   type ModelDoc,
   type ModelObject,
+  type ModelOp,
   type PhysicalizeInput,
   type RegistryAddInput,
   type RegistryDoc,
@@ -229,10 +234,15 @@ export const show: CommandSpec<ShowInput, ShowData> = {
         .join('  '),
       ...o.attributes.map((a) => [`  ${a.id}  ${a.name}: ${a.logicalType}`, ...attributeMarkers(a, vvlName)].join('  ')),
     ]);
-    const rels = doc ? doc.relationships.map((x) => `${x.id}  ${x.from} -[${x.name} ${x.cardinality}]-> ${x.to}`) : [];
+    const links = doc && fkMappings({ ...doc, physical: [], diagrams: [] });
+    const rels = doc ? doc.relationships.map((x) => `${x.id}  ${x.from} -[${x.name} ${x.cardinality}]-> ${x.to}${keyMarker(links?.get(x.id)?.identifying, objName(x.to))}`) : [];
     return [...head, ...lines, ...rels].join('\n');
   },
 };
+
+/** What the outline adds to a relationship whose foreign key is in the child's key (D75), worked out rather than stored. */
+const keyMarker = (state: FkMapping['identifying'] | undefined, name: string): string =>
+  !state || state === 'no' ? '' : `  ${state === 'yes' ? 'part' : 'partly part'} of ${name}'s key`;
 
 // ── apply / add ──────────────────────────────────────────────────────────────
 
@@ -329,12 +339,29 @@ function addOp(input: AddInput): object {
   }
 }
 
+/** `ops`, then the ones that put relationship `target`'s foreign key in the child's key or take it out (D75), as one batch. */
+function withIdentifying(doc: ModelDoc, ops: ModelOp[], target: string | undefined, on: boolean): { ops: ModelOp[] } | { bad: CommandResult<never> } {
+  const r = applyOps(doc, ops, modelKind);
+  if (!r.ok) return { ops }; // applyOpsToFile reports it
+  const id = target ?? (r.applied[0] as { id: string }).id;
+  const why = on ? identifyingBlocked(r.doc, id) : undefined;
+  return why === undefined ? { ops: [...ops, ...setIdentifying(r.doc, id, on)] } : { bad: usage(`identifying: ${why}`) };
+}
+
 export const add: CommandSpec<AddInput, ApplyData & { id: string }> = {
   name: 'add',
   inputSchema: def('add'),
   validateInput: validateAddInput,
   async run(input, ctx) {
-    const r = await applyOpsToFile(ctx, abs(ctx.host, input.file), [addOp(input)], false);
+    const file = abs(ctx.host, input.file);
+    let ops = [addOp(input)];
+    if (input.kind === 'rel' && input.identifying && kindOf(file) === 'model') {
+      const m = load(await ctx.host.readText(file), modelKind);
+      const more = m.ok ? withIdentifying(m.doc, ops as ModelOp[], undefined, true) : { ops };
+      if ('bad' in more) return more.bad;
+      ops = more.ops;
+    }
+    const r = await applyOpsToFile(ctx, file, ops, false);
     const id = (r.data?.applied[0] as { id?: string } | undefined)?.id;
     return r.data && id ? { ...r, data: { ...r.data, id } } : { ...r, data: undefined };
   },
@@ -392,10 +419,22 @@ export const set: CommandSpec<SetInput, EditData> = {
   async run(input, ctx) {
     const hit = await findTarget(ctx, input);
     if ('bad' in hit) return hit.bad;
-    const built = setFieldsOp(hit.target, input.fields);
-    if (!built.ok) return { ...usage(''), diagnostics: built.errors.flatMap((message) => usage(message).diagnostics) };
+    const { identifying, ...others } = input.fields;
+    const gesture = hit.target.kind === 'relationship' && identifying !== undefined;
+    if (gesture && !/^(true|false)$/.test(identifying.trim())) return usage(`identifying=${identifying}: Use true or false.`);
+    let ops: ModelOp[] = [];
+    if (!gesture || Object.keys(others).length) {
+      const built = setFieldsOp(hit.target, gesture ? others : input.fields);
+      if (!built.ok) return { ...usage(''), diagnostics: built.errors.flatMap((message) => usage(message).diagnostics) };
+      ops = [built.op];
+    }
+    if (gesture) {
+      const all = withIdentifying(hit.doc, ops, hit.target.id, identifying.trim() === 'true');
+      if ('bad' in all) return all.bad;
+      ops = all.ops;
+    }
     const dryRun = input.dryRun ?? false;
-    const r = await applyOpsToFile(ctx, abs(ctx.host, input.file), [built.op], dryRun);
+    const r = await applyOpsToFile(ctx, abs(ctx.host, input.file), ops, dryRun);
     if (!r.data) return { ...r, data: undefined };
     const done = `Updated ${Object.keys(input.fields).join(', ')} on ${hit.target.label}${r.data.changed ? '' : ' (no change)'}.`;
     return { ...r, data: { ...r.data, id: hit.target.id }, report: [`${dryRun ? 'Dry run: ' : ''}${done}`] };

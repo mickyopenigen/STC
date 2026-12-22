@@ -1,0 +1,150 @@
+{
+  "ok": true,
+  "exitCode": 0,
+  "data": {
+    "applied": [
+      {
+        "fields": {
+          "fkOf": {
+            "attr": "att_account_id",
+            "relationship": "rel_funds"
+          },
+          "keyRole": "primary"
+        },
+        "id": "att_account_id_2",
+        "index": 0,
+        "logicalType": "bigint",
+        "name": "Account id",
+        "objectId": "obj_loan",
+        "op": "addAttribute"
+      },
+      {
+        "op": "setPhysicalization",
+        "physicalization": {
+          "params": {
+            "columns": [
+              {
+                "attr": "att_account_id_2",
+                "physicalName": "acct_no"
+              }
+            ]
+          },
+          "pattern": "1:1"
+        },
+        "target": "obj_loan"
+      },
+      {
+        "op": "setPhysicalization",
+        "physicalization": null,
+        "target": "rel_funds"
+      },
+      {
+        "id": "rel_funds",
+        "op": "updateRelationship",
+        "set": {
+          "toOptional": false
+        }
+      }
+    ],
+    "changed": true,
+    "dryRun": true,
+    "id": "rel_funds",
+    "inverse": [
+      {
+        "id": "rel_funds",
+        "op": "updateRelationship",
+        "unset": [
+          "toOptional"
+        ]
+      },
+      {
+        "op": "setPhysicalization",
+        "physicalization": {
+          "params": {
+            "fkColumns": [
+              {
+                "attr": "att_account_id",
+                "end": "from",
+                "name": "acct_no"
+              }
+            ]
+          }
+        },
+        "target": "rel_funds"
+      },
+      {
+        "op": "setPhysicalization",
+        "physicalization": null,
+        "target": "obj_loan"
+      },
+      {
+        "id": "att_account_id_2",
+        "op": "removeAttribute"
+      }
+    ],
+    "physicalChanges": [
+      {
+        "entity": "physicalObject",
+        "fields": [
+          {
+            "after": [
+              "col_loan__account_id",
+              "col_loan__loan_id"
+            ],
+            "before": [
+              "col_loan__loan_id"
+            ],
+            "path": "/primaryKey"
+          }
+        ],
+        "id": "tbl_loan",
+        "kind": "changed",
+        "section": "physical"
+      },
+      {
+        "entity": "physicalObject",
+        "fields": [
+          {
+            "after": [
+              "col_loan__account_id",
+              "col_loan__loan_id",
+              "col_loan__status_2",
+              "col_loan__balance"
+            ],
+            "before": [
+              "col_loan__loan_id",
+              "col_loan__account_id",
+              "col_loan__status_2",
+              "col_loan__balance"
+            ],
+            "path": "/columns"
+          }
+        ],
+        "id": "tbl_loan",
+        "kind": "reordered",
+        "section": "physical"
+      },
+      {
+        "entity": "physicalColumn",
+        "fields": [
+          {
+            "after": false,
+            "before": true,
+            "path": "/nullable"
+          },
+          {
+            "after": "att_account_id_2",
+            "path": "/realizes"
+          }
+        ],
+        "id": "col_loan__account_id",
+        "kind": "changed",
+        "parentId": "tbl_loan",
+        "section": "physical"
+      }
+    ],
+    "physicalized": true
+  },
+  "diagnostics": [],
+  "writes": []
+}

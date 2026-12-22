@@ -584,3 +584,32 @@ describe('P3a acceptance criteria (CLI against examples/retail-lending)', () => 
     expectGolden(import.meta.url, `examples.ddl.${pattern}.product.sql`, read('build/deploy.sql'));
   });
 });
+
+describe('identifying links (D75, #217)', () => {
+  it('Loan > Instalment > Payment, keyed by the gesture only, validates clean and compiles', async () => {
+    const run = async (...argv: string[]): Promise<string> => {
+      const r = await stc(...argv);
+      expect(r).toMatchObject({ exitCode: 0, stderr: '' });
+      return r.stdout;
+    };
+    await run('init', 'Lending');
+    const FILE = 'lending.model.json';
+    for (const [name, type] of [['Loan', 'string'], ['Instalment', 'integer'], ['Payment', 'integer']] as const) {
+      await run('add', 'entity', FILE, name);
+      await run('add', 'attribute', FILE, `${name} no`, '--object', `obj_${name.toLowerCase()}`, '--logical-type', type);
+      await run('set', FILE, `${name}.${name} no`, 'keyRole=primary');
+    }
+    await run('add', 'rel', FILE, 'repaid by', '--from', 'obj_loan', '--to', 'obj_instalment', '--cardinality', '1:N', '--identifying');
+    await run('add', 'rel', FILE, 'settled by', '--from', 'obj_instalment', '--to', 'obj_payment', '--cardinality', '1:N');
+    await run('set', FILE, 'settled by', 'identifying=true');
+
+    const outline = await run('show', FILE);
+    expect(outline).toContain("obj_loan -[repaid by 1:N]-> obj_instalment  part of Instalment's key");
+    expect(outline).toContain("obj_instalment -[settled by 1:N]-> obj_payment  part of Payment's key");
+    expect((await json('validate', FILE, '--strict')).result.diagnostics).toEqual([]);
+    await run('compile', 'ddl-databricks', FILE, '--out', 'build');
+    // tools/check-ddl.py parses this golden in CI.
+    const sql = readdirSync(join(dir, 'build'), { recursive: true, encoding: 'utf8' }).map((f) => f.split(sep).join('/')).filter((f) => f.endsWith('.sql')).sort();
+    expectGolden(import.meta.url, 'identifying.ddl.sql', sql.map((f) => read(`build/${f}`)).join('\n'));
+  });
+});
