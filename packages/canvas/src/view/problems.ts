@@ -165,8 +165,9 @@ function physicalText(doc: ModelDoc, d: Diagnostic): string {
   // Not stored yet, so there is no name to read; the id is made from one.
   const table = doc.physical[Number(d.path.split('/')[2])];
   if (table && id.startsWith('col_')) return `Table ${table.name} has no column ${id.slice(id.indexOf('__') + 2)} yet. ${run}`;
-  const slug = id.replace(/^tbl_/, '');
-  return `There is no table for ${nameOf(doc, `obj_${slug}`) ?? nameOf(doc, `rel_${slug}`) ?? slug} yet. ${run}`;
+  const [slug = '', column] = id.replace(/^(tbl|col)_/, '').split(/__(.*)/s);
+  const what = nameOf(doc, `obj_${slug}`) ?? nameOf(doc, `rel_${slug}`) ?? slug;
+  return column ? `There is no column ${column} yet, because ${what} has no table. ${run}` : `There is no table for ${what} yet. ${run}`;
 }
 
 /**
