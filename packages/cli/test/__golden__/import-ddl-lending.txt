@@ -1,0 +1,16 @@
+Imported into a.model.json (model servicing, 23 op(s)).
+7 lost, 2 changed, 1 proposed, 5 harmless difference(s).
+Lost:
+  USE CATALOG lending: Only CREATE TABLE, CREATE VIEW and ALTER TABLE ADD CONSTRAINT are imported (near 'USE').
+  repayment: DEFAULT current_date(): Column clause on paid_on is not imported.
+  repayment: LOCATION 's3://example-bucket/repayment': Table clause is not imported.
+  GRANT SELECT ON TABLE lending.servicing.branch TO `analysts`: Only CREATE TABLE, CREATE VIEW and ALTER TABLE ADD CONSTRAINT are imported (near 'GRANT').
+  recent_repayment: CREATE VIEW: Views are not imported.
+  repayment: FOREIGN KEY (loan_ref): References loan, which is not an object table in this import or model (cross-model FKs need a registry link: stc registry link).
+  repayment: CHECK (amount > 0): Only IN lists and >=/<= bounds on a non-FK column are imported.
+Changed:
+  repayment: fx_rate DOUBLE: No exact logical type; imported as decimal, and the column keeps its original type.
+  repayment: tags ARRAY<STRING>: No exact logical type; imported as string, and the column keeps its original type.
+Proposed, please review:
+  repayment: CHECK (channel IN ('BRANCH', 'ONLINE', 'DIRECT_DEBIT')): Proposed the value list Channel; review its labels.
+Harmless (only names or order differ): 4 renamed constraint(s), 1 table(s) with reordered columns.

@@ -64,5 +64,5 @@ Unit tests:
 - `test/session.test.ts` covers the protocol: stale `baseVersion`, rejected batches, one edit and one undo entry per batch, byte parity with `applyText`, echo skipping and batch ordering. It also checks that diagnostic ranges land on the right lines.
 - `test/registry.test.ts` covers registry discovery and dirty-document overrides.
 - `test/manifest.test.ts` checks the New Model menu, New File, welcome and walkthrough entries, that the bundled sample equals the example, and that the schemas `jsonValidation` and `stc-schema:` point at are in `dist/schemas` with the `$id` the extension registers.
-- `test/ddl.test.ts` checks that the Import and Compile Databricks DDL commands produce the same model, unmapped items and SQL files as `stc import ddl` and `stc compile ddl-databricks --mode create`, and that compile refuses a model with errors.
+- `test/ddl.test.ts` checks that the Import and Compile Databricks DDL commands produce the same model, unmapped items, plain report and SQL files as `stc import ddl` and `stc compile ddl-databricks --mode create`, and that compile refuses a model with errors.
 - `test/perf.test.ts` times a generated 500-object / 10,000-attribute model: host open (< 3 s), op batch to state (< 500 ms), canvas first render (< 3 s), canvas re-render after an edit (< 500 ms) and a pan step (< 50 ms).
