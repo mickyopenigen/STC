@@ -30,6 +30,8 @@ import { batchEdit, minimalEdit, Session, withHints } from './session.js';
 const VIEW_TYPE = 'stc.modelEditor';
 /** Re-parse delay after a text change; well inside the 500 ms sync budget. */
 const DEBOUNCE_MS = 100;
+/** Quiet time after another model or the registry changes before an open canvas re-reads the registry. */
+const OTHERS_DEBOUNCE_MS = 500;
 
 let problems: vscode.DiagnosticCollection;
 let output: vscode.OutputChannel;
@@ -193,10 +195,30 @@ function canvasProvider(context: vscode.ExtensionContext): vscode.CustomTextEdit
       );
       sessions.set(document.uri.toString(), session);
       let timer: NodeJS.Timeout | undefined;
+      let othersTimer: NodeJS.Timeout | undefined;
+      let othersChanged = false;
+      // A hidden canvas waits until it is shown, so typing in one model does not make every open canvas re-read the registry.
+      const checkUses = () => {
+        clearTimeout(othersTimer);
+        if (!panel.visible || !othersChanged) return;
+        othersTimer = setTimeout(() => ((othersChanged = false), void session.refreshUses()), OTHERS_DEBOUNCE_MS);
+      };
+      const onOther = (uri: vscode.Uri) => {
+        if (uri.toString() === document.uri.toString() || !/(\.model|\/registry)\.json$/.test(uri.path)) return;
+        othersChanged = true;
+        checkUses();
+      };
+      // Files changed on disk (CLI, git, a saved canvas edit); unsaved text arrives through onDidChangeTextDocument.
+      const files = vscode.workspace.createFileSystemWatcher('**/{*.model,registry}.json');
       const subs = [
+        files,
+        files.onDidChange(onOther),
+        files.onDidCreate(onOther),
+        files.onDidDelete(onOther),
+        panel.onDidChangeViewState(checkUses),
         // Typing, undo/redo, git checkout and CLI writes all arrive here.
         vscode.workspace.onDidChangeTextDocument((e) => {
-          if (e.document.uri.toString() !== document.uri.toString()) return;
+          if (e.document.uri.toString() !== document.uri.toString()) return onOther(e.document.uri);
           clearTimeout(timer);
           timer = setTimeout(() => void session.refresh(), DEBOUNCE_MS);
         }),
@@ -204,6 +226,7 @@ function canvasProvider(context: vscode.ExtensionContext): vscode.CustomTextEdit
       ];
       panel.onDidDispose(() => {
         clearTimeout(timer);
+        clearTimeout(othersTimer);
         sessions.delete(document.uri.toString());
         subs.forEach((s) => s.dispose());
         problems.delete(document.uri);

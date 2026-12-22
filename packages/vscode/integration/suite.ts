@@ -3,7 +3,7 @@
 // the extension's test API (STC_EXTENSION_TEST=1) shows what the host posts to it and posts as the canvas would.
 import { strict as assert } from 'node:assert';
 import { execFileSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { dirname } from 'node:path';
 import * as vscode from 'vscode';
@@ -150,6 +150,23 @@ const tests: [string, () => Promise<void>][] = [
       const back = await stateAfter(customer(), (s) => !names(s).includes('Teller'), () => git('checkout', 'main'));
       assert.deepEqual(names(back), ['Address', 'Customer']);
       assert.equal(doc().getText(), readFileSync(customer().fsPath, 'utf8'));
+    },
+  ],
+  [
+    '#235: a list another model uses reaches the canvas with its uses, and stays current when that model changes',
+    async () => {
+      const reference = vscode.Uri.joinPath(root(), 'reference/reference.model.json');
+      const uses = (s: StateMessage) => (s.vvlUsesElsewhere ?? []).filter((u) => u.vvlId === 'vvl_country').map((u) => `${u.modelName} ${u.objectName} ${u.attributeName}`);
+      const text = readFileSync(customer().fsPath, 'utf8');
+      const first = await stateAfter(reference, (s) => s.doc !== null, () => vscode.commands.executeCommand('vscode.openWith', reference, 'stc.modelEditor'), 30_000);
+      assert.deepEqual(uses(first), ['Customer Address Country']);
+      const r = applyModelText(text, [{ op: 'updateAttribute', id: 'att_country', set: { name: 'Nation' } }], {});
+      assert.ok(r.ok);
+      // On disk, as the CLI or git would write it.
+      await stateAfter(reference, (s) => uses(s)[0] === 'Customer Address Nation', () => writeFileSync(customer().fsPath, r.text));
+      await stateAfter(reference, (s) => uses(s)[0] === 'Customer Address Country', () => writeFileSync(customer().fsPath, text));
+      await vscode.commands.executeCommand('workbench.action.closeActiveEditor');
+      await until(() => !doc() || doc().getText() === text, 'the customer model to be back');
     },
   ],
   [

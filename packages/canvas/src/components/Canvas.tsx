@@ -862,6 +862,7 @@ export function Canvas({ state, layer, onLayerChange, host, rejected, landscapeR
             emit={emit}
             goTo={(location) => host.post({ type: 'goToSource', location })}
             {...(importedVvls ? { imported: importedVvls } : {})}
+            {...(state?.vvlUsesElsewhere ? { usesElsewhere: state.vvlUsesElsewhere } : {})}
             {...(vvlFocus ? { focus: vvlFocus } : {})}
           />
         )}

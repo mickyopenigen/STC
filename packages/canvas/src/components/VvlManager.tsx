@@ -1,7 +1,7 @@
 // VVL manager: lists the model's valid value lists and their usage, and emits VVL ops. It renders from
 // `doc` (and the host-resolved imported VVLs) only; every change goes to the host as one op batch.
 import { useEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
-import { vvlKey, vvlUsage, type SourceLocation } from '@stc/core/query';
+import { vvlKey, vvlUsage, type SourceLocation, type VvlUseElsewhere } from '@stc/core/query';
 import type { ModelDoc, ModelOp, Vvl } from '@stc/schema';
 import { addVvlValues, setField } from '../edit/ops.js';
 import type { ImportedVvl } from '../protocol.js';
@@ -14,6 +14,8 @@ export interface VvlManagerProps {
   goTo(location: SourceLocation): void;
   /** Imported VVLs as the host resolved them; an import not listed here shows as not found. */
   imported?: readonly ImportedVvl[];
+  /** Where other registered models use this model's lists, as the host found them. */
+  usesElsewhere?: readonly VvlUseElsewhere[];
   /** Scrolls to and highlights this VVL (a vvlRef); a new object scrolls again. */
   focus?: { ref: string };
 }
@@ -112,8 +114,10 @@ function AttachList({ doc, name, vvlRef, listName, emit }: { doc: ModelDoc; name
   );
 }
 
-/** Deletes an unused list; while attributes use it, names them instead (core would refuse). */
-function DeleteList({ name, usedBy, onDelete }: { name: string; usedBy: string[]; onDelete(): void }) {
+const elsewhereLabel = (u: VvlUseElsewhere) => (u.attributeName ? `${u.objectName} › ${u.attributeName} in ${u.modelName}` : `the imports of ${u.modelName}`);
+
+/** Deletes an unused list; while something uses it, says what instead (core refuses only for uses in this model). */
+function DeleteList({ name, usedBy, importOnly, onDelete }: { name: string; usedBy: string[]; importOnly: boolean; onDelete(): void }) {
   const [refused, setRefused] = useState(false);
   const more = usedBy.length - 10;
   return (
@@ -124,13 +128,13 @@ function DeleteList({ name, usedBy, onDelete }: { name: string; usedBy: string[]
       <div className="stc-field-error" role="alert">
         {refused &&
           usedBy.length > 0 &&
-          `Not deleted: ${name} is used by ${usedBy.slice(0, 10).join(', ')}${more > 0 ? ` and ${more} more` : ''}. In the properties of each attribute, choose another list or (none) first.`}
+          `Not deleted: ${name} is used by ${usedBy.slice(0, 10).join(', ')}${more > 0 ? ` and ${more} more` : ''}. In the properties of each attribute, choose another list or (none) first.${importOnly ? ' For an import, open it from Used by and take the list out there.' : ''}`}
       </div>
     </>
   );
 }
 
-export function VvlManager({ doc, editable, emit, goTo, imported = [], focus }: VvlManagerProps) {
+export function VvlManager({ doc, editable, emit, goTo, imported = [], usesElsewhere = [], focus }: VvlManagerProps) {
   const usage = useMemo(() => vvlUsage(doc), [doc]);
   const objectName = (id: string) => doc.objects.find((o) => o.id === id)?.name ?? id;
   const attrName = (oid: string, aid: string) => doc.objects.find((o) => o.id === oid)?.attributes.find((a) => a.id === aid)?.name ?? aid;
@@ -147,6 +151,7 @@ export function VvlManager({ doc, editable, emit, goTo, imported = [], focus }: 
   const section = (v: Vvl, ref: string, canEdit: boolean, source?: ImportedVvl) => {
     const key = vvlKey(doc.model.id, ref);
     const uses = usage.get(key) ?? [];
+    const elsewhere = source ? [] : usesElsewhere.filter((u) => u.vvlId === v.id);
     return (
       <section
         key={key}
@@ -243,7 +248,7 @@ export function VvlManager({ doc, editable, emit, goTo, imported = [], focus }: 
         )}
         {canEdit && <PasteValues vvl={v} emit={emit} />}
         <h4>Used by</h4>
-        {uses.length === 0 ? (
+        {uses.length + elsewhere.length === 0 ? (
           <p className="stc-muted">Not used by any attribute in this model.</p>
         ) : (
           <ul aria-label={`Uses of ${v.name}`}>
@@ -254,13 +259,21 @@ export function VvlManager({ doc, editable, emit, goTo, imported = [], focus }: 
                 </button>
               </li>
             ))}
+            {elsewhere.map((u) => (
+              <li key={`${u.modelId}${u.path}`}>
+                <button type="button" className="stc-link" onClick={() => goTo({ file: 'model', modelId: u.modelId, id: v.id, path: u.path })}>
+                  {elsewhereLabel(u)}
+                </button>
+              </li>
+            ))}
           </ul>
         )}
         {editable && <AttachList doc={doc} name={v.name} vvlRef={ref} listName={listName} emit={emit} />}
         {canEdit && (
           <DeleteList
             name={v.name}
-            usedBy={uses.map((u) => `${objectName(u.objectId)} › ${attrName(u.objectId, u.attributeId)}`)}
+            usedBy={[...uses.map((u) => `${objectName(u.objectId)} › ${attrName(u.objectId, u.attributeId)}`), ...elsewhere.map(elsewhereLabel)]}
+            importOnly={elsewhere.some((u) => !u.attributeName)}
             onDelete={() => {
               emit([{ op: 'removeVvl', id: v.id }]);
               panel.current?.focus(); // the button goes with the list; keep keyboard focus in the panel
