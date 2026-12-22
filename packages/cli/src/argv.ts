@@ -80,7 +80,9 @@ export async function runCli(
   )
     .option('--registry [path]', 'check cross-model refs against registry.json (walks up when no path is given)')
     .option('--strict', 'FMT_NOT_CANONICAL is an error');
-  leaf(program, 'show <file>', 'print a model', c.show, (file: string, o: object) => ({ file, ...o })).option('--object <id>', 'one object only');
+  leaf(program, 'show <file>', 'print a model', c.show, (file: string, o: object) => ({ file, ...o }))
+    .option('--logical', 'the logical model view: leave out the generated physical layer and the diagrams')
+    .option('--object <id>', 'one object only');
   leaf(program, 'apply <file> <ops>', 'apply a JSON op batch, all or nothing', c.apply, (file: string, ops: string, o: object) => ({
     file,
     ops,

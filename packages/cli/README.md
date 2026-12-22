@@ -88,9 +88,65 @@ customer/customer.model.json
     fix: Run stc physicalize; physical is generated (D23), so hand edits are overwritten.
 ```
 
-### `stc show <file> [--object <id>]`
+### `stc show <file> [--logical] [--object <id>]`
 
 Prints a model (`data.model`) or one object (`data.object`). An unknown `--object` is a usage error.
+
+`--logical` prints the logical model view: `data.model` without the generated `physical` section and the `diagrams` layout, which no agent may edit (D23) and which make up most of a large model. With `--object` it changes nothing.
+
+When to use which (agents): use `stc show <file> --logical --json` to read the model you are about to edit with `stc apply` or `stc add`: it holds every ID and field an op can target. Use `stc context` (P2) to answer a business question about the data: it returns the Noosphere terms, rules and join paths, not the model's structure.
+
+The human outline lists the imports and VVLs, then each object with plain-language markers: `kind of <supertype>`, `history <type>`, and per attribute `key`, `alternate key`, `required`, `values <VVL>` and `foreign key of <rel>`.
+
+```
+$ stc show customer/customer.model.json
+Customer (customer)
+imports from reference: vvl_currency
+obj_customer  Customer  [logical]
+  att_customer_id  Customer id: bigint  key
+  att_preferred_currency  Preferred currency: string  values reference:vvl_currency
+```
+
+```json
+$ stc show product/product.model.json --logical --json
+{
+  "ok": true,
+  "exitCode": 0,
+  "data": {
+    "model": {
+      "$schema": "https://schemas.stc.invalid/model.schema.v1.json",
+      "formatVersion": "1.0",
+      "imports": [],
+      "model": {
+        "id": "product",
+        "name": "Product"
+      },
+      "objects": [
+        {
+          "attributes": [
+            {
+              "id": "att_account_id",
+              "keyRole": "primary",
+              "logicalType": "bigint",
+              "name": "Account id"
+            }
+          ],
+          "id": "obj_account",
+          "layers": [
+            "logical"
+          ],
+          "name": "Account"
+        }
+      ],
+      "relationships": [],
+      "settings": {},
+      "vvls": []
+    }
+  },
+  "diagnostics": [],
+  "writes": []
+}
+```
 
 ```json
 $ stc show product/product.model.json --object obj_account --json
