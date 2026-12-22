@@ -30,7 +30,8 @@
     "commands": [
       {
         "command": "stc.newModel",
-        "title": "New Model",        "category": "STC"
+        "title": "New Model",
+        "category": "STC"
       },
       {
         "command": "stc.validate",
@@ -60,6 +61,11 @@
       {
         "command": "stc.openSample",
         "title": "Open the Sample…",
+        "category": "STC"
+      },
+      {
+        "command": "stc.openGuide",
+        "title": "Open the User Guide",
         "category": "STC"
       },
       {
@@ -135,6 +141,14 @@
             "id": "openSample",
             "title": "Open the sample",
             "description": "Explore a small, fictional retail-lending model. Choose a folder and STC puts your own copy there, so change anything you like.\n[Open the Sample](command:stc.openSample)",
+            "media": {
+              "markdown": "media/get-started.md"
+            }
+          },
+          {
+            "id": "openGuide",
+            "title": "Read the user guide",
+            "description": "How STC thinks about keys, relationships and history, and how to do common tasks. It opens here in VS Code.\n[Open the User Guide](command:stc.openGuide)",
             "media": {
               "markdown": "media/get-started.md"
             }

@@ -1,6 +1,7 @@
 import { createContext, useContext } from 'react';
 import type { ModelDoc, RegistryDoc } from '@stc/schema';
 import type { HostPort } from '../protocol.js';
+import type { GuideTopic } from '../view/guide.js';
 
 /** Read-only model state plus the host port, for nodes that need more than their own data. */
 export interface CanvasEnv {
@@ -29,6 +30,9 @@ export const AddAttributeContext = createContext<(objectId: string) => void>(() 
 
 /** Opens the VVL panel at a vvlRef (local id or `<modelId>:<vvlId>`). Stable, like SelectContext. */
 export const ShowVvlContext = createContext<(vvlRef: string) => void>(() => {});
+
+/** Opens the user guide at a topic; undefined when the host cannot, and then no link shows. */
+export const GuideContext = createContext<((topic: GuideTopic) => void) | undefined>(undefined);
 
 export function useCanvasEnv(): CanvasEnv {
   const env = useContext(CanvasEnvContext);

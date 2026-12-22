@@ -12,6 +12,7 @@ The diagram webview for `*.model.json` (P1). It renders host state and emits mes
 | canvas → host | `{ type: 'ready' }` | The webview is listening. Reply with `state`. |
 | canvas → host | `{ type: 'ops', baseVersion, ops, physicalize? }` | One user action: one batch, one `WorkspaceEdit`, one undo step. Never targets physical elements (D23). `physicalize: true` (a diagnostic fix's flag) regenerates physical even for an empty or layout-only batch. |
 | canvas → host | `{ type: 'goToSource', location }` | Reveal a model or registry location (`SourceLocation` from `@stc/core/query`). |
+| canvas → host | `{ type: 'openGuide', topic }` | Open the user guide at a topic: a key of `GUIDE_TOPICS` or a problem code (`src/view/guide.ts`). The host checks it with `isGuideTopic`. |
 
 ## Layers
 
@@ -24,6 +25,8 @@ The diagram webview for `*.model.json` (P1). It renders host state and emits mes
 Edges use crow's-foot ends derived from `cardinality`, plus an inner circle (optional) or bar (mandatory) from `fromOptional` / `toOptional` (D58: `fromOptional` is drawn on the `to` end, `toOptional` on the `from` end; nothing when unspecified). Registry links are drawn between objects on the same diagram. A relationship's or registry link's tooltip says it in a sentence ("Each Account has zero or more Loan; each Loan belongs to exactly one Account."; "many" and "one" when optionality is unspecified), built by `relationshipSentence` in `src/view/sentence.ts`. On the logical layer a relationship's tooltip also says which end holds the FK and via which columns ("Loan holds the foreign key: Loan → Account via account_number"), from `fkMappings` in `@stc/core/query`.
 
 Lines are routed at right angles round the boxes, and each label sits on its line where it covers no box and no other label when there is room (`src/view/route.ts`). Routes are worked out from the box positions each time and never stored. While a box is dragged its own lines are drawn directly, then routed again on the drop.
+
+**Learn more.** Fields, param groups, the Keys section and each problem link to the user guide when `App` gets an `openGuide(topic)` callback; without one, no link shows. The webview and the harnesses post `openGuide`; another host can turn the topic into its own link with `guidePage(topic)`, which gives a `page#heading` under `docs/guide`. Add a topic to `GUIDE_TOPICS` only where the guide says more than the help text; `test/guide.test.tsx` fails when a heading it points at is renamed.
 
 **Focus.** Selecting an object fades everything more than **Connection depth** links away. While anything is faded, a note at the top right says "Showing Loan and its neighbours." with a **Show all** button that clears the selection.
 

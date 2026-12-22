@@ -12,6 +12,7 @@ import { routeEdges } from '../view/route.js';
 import { AddAttributeContext, CanvasEnvContext, RevealContext, ShowObjectContext, SelectContext, ShowVvlContext, type CanvasEnv, type Selection } from './context.js';
 import { FIELD_LABELS } from '../view/fields.js';
 import { PropertiesPanel } from './PropertiesPanel.js';
+import { LearnMore } from './LearnMore.js';
 import { ProblemsDrawer } from './Problems.js';
 import { pinnedRename, RenamePrompt, type RenameOp } from './RenamePrompt.js';
 import { CrowsFootEdge, CrowsFootMarkers, GeneralisationEdge } from './CrowsFootEdge.js';
@@ -93,7 +94,8 @@ export function DiagnosticsBanner({ title, diagnostics, doc }: { title: string; 
       <ul>
         {diagnostics.map((d, i) => (
           <li key={i}>
-            <code>{d.code}</code> {doc ? (plainText(doc, d) ?? `${schemaFixText(doc, d) ?? `${where(doc, d.path)}:`} ${withNames(doc, d.message)}`) : <>{d.path && <code>{d.path}</code>} {d.message}</>}
+            <code>{d.code}</code> {doc ? (plainText(doc, d) ?? `${schemaFixText(doc, d) ?? `${where(doc, d.path)}:`} ${withNames(doc, d.message)}`) : <>{d.path && <code>{d.path}</code>} {d.message}</>}{' '}
+            <LearnMore topic={d.code} about={d.code} />
           </li>
         ))}
       </ul>

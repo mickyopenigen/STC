@@ -11,6 +11,7 @@ import { modelTags, type ViewLayer } from '../view/graph.js';
 import { problemText } from '../view/problems.js';
 import { AddRelationship } from './AddRelationship.js';
 import type { Selection } from './context.js';
+import { LearnMore } from './LearnMore.js';
 import { SentenceEditor } from './SentenceEditor.js';
 
 // Worked examples use the retail-lending Loan's ids (test/edit.test.tsx applies each one with core).
@@ -126,9 +127,9 @@ export function Field({ def, value, onCommit }: { def: FieldDef; value: unknown;
         {def.help && <Tip text={def.help} />}
       </span>
       {input}
-      {def.help && (
-        <div id={helpId} className="stc-muted">
-          {def.help}
+      {(def.help || def.guide) && (
+        <div className="stc-muted">
+          {def.help && <span id={helpId}>{def.help}</span>} <LearnMore topic={def.guide} about={def.label} />
         </div>
       )}
       {error && (
@@ -215,6 +216,7 @@ function PhysicalizationEditor({
             kind: { options: patterns.map((p) => [p, PATTERN_LABELS[p] ?? p] as const) },
             unsetLabel: patternRequired ? '(none)' : 'default (bridge for M:N, FK otherwise)',
             help: patterns.some((p) => p in PATTERN_LABELS) ? KINDS_HELP : undefined,
+            guide: patterns.some((p) => p in PATTERN_LABELS) ? 'object.pattern' : undefined,
           }}
           value={pattern}
           onCommit={(p) => set(p, value?.params)}
@@ -276,8 +278,8 @@ function Group({ m, ignored, children }: { m: ParamMeta; ignored: boolean; child
       <legend>
         {m.title} <Tip text={m.description} />
       </legend>
-      <div id={id} className="stc-muted">
-        {m.description}
+      <div className="stc-muted">
+        <span id={id}>{m.description}</span> <LearnMore topic={m.guide} about={m.title} />
       </div>
       {children}
       {ignored && <Ignored m={m} />}
@@ -366,7 +368,7 @@ function ObjectParamsForm({ object, via, onChange }: { object: ModelObject; via:
     <>
       {show('tableName') && (
         <>
-          <Field def={{ key: 'tableName', label: m.tableName.title, kind: 'text', help: m.tableName.description }} value={params.tableName} onCommit={set('tableName')} />
+          <Field def={{ key: 'tableName', label: m.tableName.title, kind: 'text', help: m.tableName.description, guide: m.tableName.guide }} value={params.tableName} onCommit={set('tableName')} />
           {!uses('tableName') && <Ignored m={m.tableName} />}
         </>
       )}
@@ -389,7 +391,7 @@ function ObjectParamsForm({ object, via, onChange }: { object: ModelObject; via:
       )}
       {show('discriminatorColumn') && (
         <>
-          <Field def={{ key: 'discriminatorColumn', label: m.discriminatorColumn.title, kind: 'text', help: m.discriminatorColumn.description }} value={params.discriminatorColumn} onCommit={set('discriminatorColumn')} />
+          <Field def={{ key: 'discriminatorColumn', label: m.discriminatorColumn.title, kind: 'text', help: m.discriminatorColumn.description, guide: m.discriminatorColumn.guide }} value={params.discriminatorColumn} onCommit={set('discriminatorColumn')} />
           {!uses('discriminatorColumn') && <Ignored m={m.discriminatorColumn} />}
         </>
       )}
@@ -454,6 +456,7 @@ function RelationshipParamsForm({ rel, fk, onChange }: { rel: Relationship; fk: 
           kind: { options: [['surrogateKey', 'Surrogate key'], ['businessKey', 'Business key (join with date filters on versioned tables)']] },
           unsetLabel: DEFAULT,
           help: m.fkReferences.description,
+          guide: m.fkReferences.guide,
         }}
         value={params.fkReferences}
         onCommit={set('fkReferences')}
@@ -478,7 +481,7 @@ function RelationshipParamsForm({ rel, fk, onChange }: { rel: Relationship; fk: 
       )}
       {show('tableName') && (
         <>
-          <Field def={{ key: 'tableName', label: m.tableName.title, kind: 'text', help: m.tableName.description }} value={params.tableName} onCommit={set('tableName')} />
+          <Field def={{ key: 'tableName', label: m.tableName.title, kind: 'text', help: m.tableName.description, guide: m.tableName.guide }} value={params.tableName} onCommit={set('tableName')} />
           {!uses('tableName') && <Ignored m={m.tableName} />}
         </>
       )}
@@ -501,7 +504,9 @@ function KeysSection({ doc, rel, fk, select, emit }: { doc: ModelDoc; rel: Relat
   return (
     <section className="stc-panel-section" aria-label="Keys">
       <h3>Keys</h3>
-      <p>{holderText(doc, rel, fk)}</p>
+      <p>
+        {holderText(doc, rel, fk)} <LearnMore topic="relationship.keys" about="foreign keys" />
+      </p>
       {fk && (
         <ul className="stc-panel-list stc-keys">
           {fk.ends.flatMap((e) =>
@@ -553,8 +558,8 @@ function IdentifyingToggle({ doc, rel, state, emit }: { doc: ModelDoc; rel: Rela
         />{' '}
         Part of {child}&apos;s key
       </label>
-      <p id={noteId} className="stc-muted">
-        {notes.length ? notes.join(' ') : identifyingHelp(parent, child)}
+      <p className="stc-muted">
+        <span id={noteId}>{notes.length ? notes.join(' ') : identifyingHelp(parent, child)}</span> <LearnMore topic="relationship.identifying" about={`part of ${child}'s key`} />
       </p>
     </div>
   );

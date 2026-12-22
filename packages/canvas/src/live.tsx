@@ -100,6 +100,6 @@ Object.assign(window, { stcLive: { text: () => text, log } });
 
 createRoot(document.getElementById('root')!).render(
   <div className="stc-harness">
-    <App host={host} subscribe={subscribe} />
+    <App host={host} subscribe={subscribe} openGuide={(topic) => host.post({ type: 'openGuide', topic })} />
   </div>,
 );

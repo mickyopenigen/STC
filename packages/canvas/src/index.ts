@@ -1,6 +1,7 @@
 export * from './protocol.js';
 export * from './view/graph.js';
 export * from './view/landscape.js';
+export * from './view/guide.js';
 export { autoLayout, autoLayoutOps, moveOps } from './view/layout.js';
 export { App, type AppProps } from './App.js';
 export { Canvas, DiagnosticsBanner, LayerToggle, type CanvasProps } from './components/Canvas.js';

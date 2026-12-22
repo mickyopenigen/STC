@@ -10,4 +10,4 @@ declare function acquireVsCodeApi(): { postMessage(message: CanvasToHost): void 
 
 const vscode = acquireVsCodeApi();
 const host = { post: (m: CanvasToHost) => vscode.postMessage(m) };
-createRoot(document.getElementById('root')!).render(<App host={host} subscribe={subscribeWindow} />);
+createRoot(document.getElementById('root')!).render(<App host={host} subscribe={subscribeWindow} openGuide={(topic) => host.post({ type: 'openGuide', topic })} />);
