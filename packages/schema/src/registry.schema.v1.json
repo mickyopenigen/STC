@@ -2,7 +2,8 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://schemas.stc.invalid/registry.schema.v1.json",
   "title": "RegistryDoc",
-  "description": "registry.json: the models in a repo and the cross-model links between them (SPEC §8).",
+  "$comment": "SPEC §8.",
+  "description": "registry.json: the models in a repo and the cross-model links between them.",
   "type": "object",
   "properties": {
     "$schema": {
@@ -52,7 +53,8 @@
           "$ref": "#/$defs/relativePath"
         },
         "dq": {
-          "description": "DQ artifact <model>.dq.json (D37). Additive: registry formatVersion 1.2 (D56).",
+          "$comment": "Additive: registry formatVersion 1.2. D37, D56.",
+          "description": "DQ artifact <model>.dq.json.",
           "$ref": "#/$defs/relativePath"
         }
       },
@@ -64,14 +66,16 @@
     },
     "linkPhysicalization": {
       "title": "LinkPhysicalization",
-      "description": "The owner model's physical layer gets the bridge table or FK columns (D44).",
+      "$comment": "D44.",
+      "description": "The owner model's physical layer gets the bridge table or FK columns.",
       "type": "object",
       "properties": {
         "owner": {
           "$ref": "model.schema.v1.json#/$defs/modelId"
         },
         "pattern": {
-          "description": "Override only; omitted means bridge for M:N, fk otherwise (D62). Additive: registry formatVersion 1.3 (D56).",
+          "$comment": "Additive: registry formatVersion 1.3. D62, D56.",
+          "description": "Override only; omitted means bridge for M:N, fk otherwise.",
           "enum": [
             "bridge",
             "fk"

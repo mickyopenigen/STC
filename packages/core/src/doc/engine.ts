@@ -97,7 +97,7 @@ export function schemaDiagnostics(validate: { (v: unknown): boolean; errors?: Sc
       return diag('ID_FORMAT', path, id, `${JSON.stringify(node)} is not a valid ID or reference (${String(e.params.pattern)}).`, `Use a lowercase <prefix>_<slug> ID here, e.g. obj_customer, or <modelId>:<id> for another model.`);
     }
     if (e.keyword === 'enum' && node === 'physical' && /^\/objects\/\d+\/layers\/\d+$/.test(path)) {
-      return diag('LAYER_PHYSICAL_IN_OBJECTS', path, id, 'Objects cannot carry the physical layer; physical tables are generated (D46).', 'Remove "physical" from these layers; stc physicalize generates the table.');
+      return diag('LAYER_PHYSICAL_IN_OBJECTS', path, id, 'Objects cannot carry the physical layer; physical tables are generated.', 'Remove "physical" from these layers; stc physicalize generates the table.');
     }
     const extra = e.keyword === 'additionalProperties' ? ` (${String(e.params.additionalProperty)})` : '';
     return diag('SCHEMA_INVALID', path, id, `${e.message ?? e.keyword}${extra}`, schemaHint(e, path));

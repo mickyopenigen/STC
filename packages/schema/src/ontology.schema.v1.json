@@ -2,7 +2,8 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://schemas.stc.invalid/ontology.schema.v1.json",
   "title": "OntologyDoc",
-  "description": "<model>.ontology.json: the Noosphere for one model (SPEC §7). Sections are optional so P0 stub files stay valid.",
+  "$comment": "SPEC §7. P0 stub files must stay valid.",
+  "description": "<model>.ontology.json: the Noosphere for one model. Sections are optional so a file can start empty.",
   "type": "object",
   "properties": {
     "$schema": {
@@ -135,7 +136,8 @@
           "$ref": "dq.schema.v1.json#/$defs/source"
         },
         "env": {
-          "description": "Environment, e.g. dev (D20: lower env only).",
+          "$comment": "D20.",
+          "description": "Environment, e.g. dev (lower env only).",
           "type": "string",
           "minLength": 1
         },
@@ -173,7 +175,8 @@
           "$ref": "dq.schema.v1.json#/$defs/source"
         },
         "env": {
-          "description": "Environment, e.g. dev (D20: lower env only).",
+          "$comment": "D20.",
+          "description": "Environment, e.g. dev (lower env only).",
           "type": "string",
           "minLength": 1
         },

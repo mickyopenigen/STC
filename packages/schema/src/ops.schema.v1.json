@@ -2,7 +2,8 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://schemas.stc.invalid/ops.schema.v1.json",
   "title": "OpBatch",
-  "description": "Typed op batches for stc apply. Ops on physical elements do not exist (D23).",
+  "$comment": "D23.",
+  "description": "Typed op batches for stc apply. Ops on physical elements do not exist.",
   "anyOf": [
     {
       "$ref": "#/$defs/modelOpBatch"
@@ -39,7 +40,8 @@
           ]
         },
         "attributes": {
-          "description": "Inline attributes (D72); omitted ids are assigned in array order.",
+          "$comment": "D72.",
+          "description": "Inline attributes; omitted ids are assigned in array order.",
           "type": "array",
           "items": {
             "title": "InlineAttribute",
@@ -591,7 +593,8 @@
     "moveVvlValueOp": {
       "title": "MoveVvlValueOp",
       "type": "object",
-      "description": "Reorders a value; author order is meaningful (D50).",
+      "$comment": "D50.",
+      "description": "Reorders a value; author order is meaningful.",
       "properties": {
         "op": {
           "const": "moveVvlValue"
@@ -960,7 +963,8 @@
           "$ref": "registry.schema.v1.json#/$defs/relativePath"
         },
         "dq": {
-          "description": "DQ artifact <model>.dq.json (D37). Additive: registry formatVersion 1.2 (D56).",
+          "$comment": "Additive: registry formatVersion 1.2. D37, D56.",
+          "description": "DQ artifact <model>.dq.json.",
           "$ref": "registry.schema.v1.json#/$defs/relativePath"
         }
       },
@@ -1051,7 +1055,8 @@
     "updateSettingsOp": {
       "title": "UpdateSettingsOp",
       "type": "object",
-      "description": "Sets or clears model settings; set.ddl replaces the whole ddl setting (D74).",
+      "$comment": "D74.",
+      "description": "Sets or clears model settings; set.ddl replaces the whole ddl setting.",
       "properties": {
         "op": {
           "const": "updateSettings"

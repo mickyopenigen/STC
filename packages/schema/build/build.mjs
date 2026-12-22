@@ -68,6 +68,7 @@ const tsRoot = {
 // TS cannot express "at least one / exactly one of these keys": drop anyOf/oneOf-of-required for types only.
 const tsSchemas = JSON.parse(JSON.stringify(schemas), (_k, v) => {
   for (const k of ['anyOf', 'oneOf']) if (v?.[k]?.every((b) => Object.keys(b).join() === 'required')) delete v[k];
+  delete v?.$comment; // notes for contributors; beside a $ref one would turn the ref into a new alias
   // UI annotations (#150) stay out of the types: plain-language titles ("Surrogate key") would name types, and
   // annotations beside a $ref would turn the ref into a new alias. Only PascalCase titles name a TS type.
   if (typeof v?.title === 'string' && !/^[A-Z][A-Za-z0-9]*$/.test(v.title)) {

@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://schemas.stc.invalid/commands.schema.v1.json",
   "title": "CommandInput",
-  "description": "inputSchema for each stc command, shared by the argv adapter and (P2) MCP tools. --json is an output mode, not an input.",
+  "description": "inputSchema for each stc command, shared by the command line and MCP tools. --json is an output mode, not an input.",
   "anyOf": [
     {
       "$ref": "#/$defs/init"
@@ -202,7 +202,8 @@
           "type": "boolean"
         },
         "physicalize": {
-          "description": "Model files: re-physicalize in the same write (default true, D73); false leaves the physical section as it was.",
+          "$comment": "D73.",
+          "description": "Model files: re-physicalize in the same write (default true); false leaves the physical section as it was.",
           "type": "boolean"
         }
       },
@@ -602,7 +603,8 @@
     },
     "compile": {
       "title": "CompileInput",
-      "description": "stc compile <target> <file> (alias stc generate, D35)",
+      "$comment": "D35.",
+      "description": "stc compile <target> <file> (alias stc generate)",
       "type": "object",
       "properties": {
         "target": {
@@ -639,7 +641,8 @@
     },
     "importDdl": {
       "title": "ImportDdlInput",
-      "description": "stc import ddl <file.sql> (D29)",
+      "$comment": "D29.",
+      "description": "stc import ddl <file.sql>",
       "type": "object",
       "properties": {
         "file": {
@@ -669,7 +672,8 @@
     },
     "importUnityCatalog": {
       "title": "ImportUnityCatalogInput",
-      "description": "stc import unity-catalog --warehouse <id> --catalog <c> --schema <s> (D29): read-only information_schema SELECTs via the Databricks SQL Statement API",
+      "$comment": "D29.",
+      "description": "stc import unity-catalog --warehouse <id> --catalog <c> --schema <s>: read-only information_schema SELECTs via the Databricks SQL Statement API",
       "type": "object",
       "properties": {
         "warehouse": {

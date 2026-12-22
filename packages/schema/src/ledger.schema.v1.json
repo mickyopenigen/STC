@@ -2,7 +2,8 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://schemas.stc.invalid/ledger.schema.v1.json",
   "title": "Ledger",
-  "description": "Row shape of ledger.parquet, the answer key (Q30): one entry per generated row.",
+  "$comment": "Q30.",
+  "description": "Row shape of ledger.parquet, the answer key: one entry per generated row.",
   "type": "array",
   "items": {
     "$ref": "#/$defs/ledgerRow"
