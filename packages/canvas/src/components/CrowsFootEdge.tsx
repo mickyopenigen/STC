@@ -49,7 +49,7 @@ export const CrowsFootEdge = memo(function CrowsFootEdge(props: EdgeProps<Edge<E
   const data = props.data!;
   return (
     <>
-      {/* The title is the hover tooltip for the line too (which end holds the FK, #145). */}
+      {/* The title is the hover tooltip for the line too (the sentence, #209, and which end holds the FK, #145). */}
       <g>
         {data.title && <title>{data.title}</title>}
         <BaseEdge

@@ -400,13 +400,13 @@
       },
       {
         "id": "r-card",
-        "t": "Cardinality: M:N."
+        "t": "Read the sentence at the top of the panel, then change its second half to one or more.",
+        "e": "The relationship becomes many-to-many: the line has a crow's foot at both ends."
       },
       {
         "id": "r-optional",
-        "t": "From optional (a from need not have a to) and To optional (a to need not have a from): set From optional = Yes.",
-        "e": "A circle appears on the matching end.",
-        "s": "The labels explain themselves with “a from” / “a to”, which is hard to parse."
+        "t": "Change the first half of the sentence to zero or more.",
+        "e": "A circle appears on the matching end."
       },
       {
         "id": "r-phys",
@@ -749,7 +749,7 @@
       {
         "id": "fk-edge",
         "t": "Hover the Account loans line.",
-        "e": "Tooltip: “Loan holds the foreign key: Loan → Account via account_number”."
+        "e": "Tooltip: “Each Account has many Loan; each Loan belongs to one Account.”, then “Loan holds the foreign key: Loan → Account via account_number”."
       },
       {
         "id": "fk-hint",
