@@ -1,4 +1,4 @@
-import { parseRef, type RegistryView } from '@stc/core';
+import { parseRef, rootOf, type RegistryView } from '@stc/core';
 import type { Attribute, ModelDoc, ModelObject, Vvl } from '@stc/schema';
 
 /** The model a DQ document checks, plus the registry for `<modelId>:<id>` refs. */
@@ -38,21 +38,22 @@ export function vvlOf(attr: Attribute, attrModel: ModelDoc, s: Scope): Vvl | und
   return m?.vvls.find((v) => v.id === id);
 }
 
-const supertypeOf = (o: ModelObject, m: ModelDoc): ModelObject | undefined => (o.supertype === undefined ? undefined : m.objects.find((x) => x.id === o.supertype));
 const keyOf = (o: ModelObject): string[] => o.attributes.filter((a) => a.keyRole === 'primary').map((a) => a.id);
 
-/** Business key of an object with history: its primary-key attributes (D67), else its supertype's, which a subtype's table carries. */
+/**
+ * Business key of an object with history: its primary-key attributes (D67), else its tree root's, which every kind
+ * table carries (D70: the root mints the entity key and it is passed down every level).
+ */
 export function businessKey(o: ModelObject, m: ModelDoc): string[] {
   const own = keyOf(o);
-  const sup = supertypeOf(o, m);
-  return own.length || !sup ? own : keyOf(sup);
+  return own.length ? own : keyOf(rootOf(o, m.objects));
 }
 
-/** The supertype whose subtype.rollup table holds `o`'s rows, if any. */
+/** The root whose subtype.rollup table holds `o`'s rows, at any level of its kind tree (D70), if any. */
 export function rolledUpInto(o: ModelObject, m: ModelDoc): ModelObject | undefined {
-  const sup = supertypeOf(o, m);
-  return sup?.physicalization?.pattern === 'subtype.rollup' ? sup : undefined;
+  const root = rootOf(o, m.objects);
+  return root !== o && root.physicalization?.pattern === 'subtype.rollup' ? root : undefined;
 }
 
-/** Keeps history scd2 (D68), so its table has validity intervals; a subtype rolled up into its supertype's table follows the supertype. */
+/** Keeps history scd2 (D68), so its table has validity intervals; a kind rolled up into its root's table follows the root. */
 export const isScd2 = (o: ModelObject, m: ModelDoc): boolean => (rolledUpInto(o, m) ?? o).physicalization?.history === 'scd2';

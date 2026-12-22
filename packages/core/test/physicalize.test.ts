@@ -18,6 +18,7 @@ import {
   type RegistryView,
 } from '../src/index.js';
 import { physicalName, tableName } from '../src/physicalize/naming.js';
+import { fkMappings } from '../src/query/index.js';
 
 const fx = (f: string): string => readFileSync(new URL(`./fixtures/physicalize/${f}`, import.meta.url), 'utf8');
 const customerText = fx('customer.model.json');
@@ -387,6 +388,129 @@ describe('subtype patterns', () => {
     const plain = rollupText.replace('"pattern": "subtype.rollup"', '"pattern": "1:1"');
     // (obj_person then has no key of its own, so rel_person_application cannot be realized: as before subtypes.)
     expect(physicalize(doc(plain)).physical.map((t) => t.id)).toEqual(['tbl_branch', 'tbl_loan_application', 'tbl_organization', 'tbl_party', 'tbl_person']);
+  });
+});
+
+// D70 (#180): kinds of kinds. Party -> Organization -> Charity/Company/Trust, and Party -> Person; the root decides.
+describe('multi-level subtype trees (D70)', () => {
+  const rollupText = fx('party-tree.model.json');
+  const splitText = rollupText.replace('"pattern": "subtype.rollup"', '"pattern": "subtype.split"');
+  const run = (text: string): string => {
+    const r = physicalizeText(text);
+    if (!r.ok) throw new Error(JSON.stringify(r.errors, null, 2));
+    return r.text;
+  };
+  const withPhys = (text: string, name: string, phys: string): string => text.replace(`"name": "${name}",`, `"name": "${name}",\n      "physicalization": ${phys},`);
+  const history = (text: string, ...names: string[]): string =>
+    names.reduce((t, n) => (n === 'Party' ? t.replace(/("pattern": "subtype\.(rollup|split)")/, '"history": "scd2",\n        $1') : withPhys(t, n, '{ "history": "scd2", "pattern": "1:1" }')), text);
+  const kinds = ['Organization', 'Charity', 'Company', 'Trust', 'Person'];
+  const tables = (text: string): PhysicalObject[] => doc(run(text)).physical;
+  const find = (ts: readonly PhysicalObject[], id: string): PhysicalObject => ts.find((t) => t.id === id)!;
+
+  it.each([
+    ['subtype.rollup.tree', rollupText, []],
+    ['subtype.split.tree', splitText, []],
+    ['subtype.split.tree.history-middle', history(splitText, 'Organization'), []],
+    ['subtype.split.tree.history', history(splitText, 'Party', ...kinds), []],
+  ])('%s matches its golden, validates and re-physicalizing is a no-op', (name, text, found) => {
+    const out = run(text);
+    expectGolden(import.meta.url, `physical.${name}.party.json`, out);
+    expect(codes(out).map((d) => d.code)).toEqual(found);
+    expect(physicalizeText(out)).toEqual({ ok: true, text: out, changed: false });
+  });
+
+  it('rollup: one table for every level, columns in tree order (pre-order, siblings by ID), a row may stop at a middle level', () => {
+    const ts = tables(rollupText);
+    expect(ts.map((t) => t.id)).toEqual(['tbl_branch', 'tbl_loan_application', 'tbl_party', 'tbl_share_listing']);
+    const party = find(ts, 'tbl_party');
+    expect(party.realizes).toEqual(['obj_party', 'obj_organization', 'obj_charity', 'obj_company', 'obj_trust', 'obj_person']);
+    expect(party.columns.map((c) => c.role ?? c.realizes)).toEqual([
+      'att_party_number', 'att_party_name', 'foreignKey', 'foreignKey', 'discriminator',
+      'att_registration_number', 'att_incorporation_country', 'att_charity_number', 'att_stock_ticker', 'att_trustee_count', 'att_birth_date', 'audit',
+    ]);
+    expect(party.columns.filter((c) => c.realizes !== undefined && c.realizes !== 'att_party_number' && c.realizes !== 'att_party_name').every((c) => c.nullable)).toBe(true);
+    // Relationships into a middle kind and a leaf kind land on (or reference) the one table.
+    expect(party.foreignKeys?.map((f) => [f.realizes, f.references.table])).toEqual([['rel_branch_organization', 'tbl_branch'], ['rel_branch_person', 'tbl_branch']]);
+    expect(party.columns.filter((c) => c.role === 'foreignKey').every((c) => c.nullable)).toBe(true);
+    expect(find(ts, 'tbl_loan_application').foreignKeys?.[0]?.references).toEqual({ table: 'tbl_party', columns: ['col_party__party_number'] });
+    expect(find(ts, 'tbl_share_listing').foreignKeys?.[0]?.references).toEqual({ table: 'tbl_party', columns: ['col_party__party_number'] });
+  });
+
+  it('split: one table per level, each linked to its direct parent by the root key', () => {
+    const ts = tables(splitText);
+    expect(ts.map((t) => t.id)).toEqual(['tbl_branch', 'tbl_charity', 'tbl_company', 'tbl_loan_application', 'tbl_organization', 'tbl_party', 'tbl_person', 'tbl_share_listing', 'tbl_trust']);
+    const link = (id: string): unknown => find(ts, id).foreignKeys?.find((f) => f.realizes.startsWith('obj_'));
+    expect(link('tbl_organization')).toEqual({ realizes: 'obj_organization', columns: ['col_organization__party_number'], references: { table: 'tbl_party', columns: ['col_party__party_number'] } });
+    for (const k of ['company', 'charity', 'trust']) {
+      expect(link(`tbl_${k}`)).toEqual({ realizes: `obj_${k}`, columns: [`col_${k}__party_number`], references: { table: 'tbl_organization', columns: ['col_organization__party_number'] } });
+      expect(find(ts, `tbl_${k}`).primaryKey).toEqual([`col_${k}__party_number`]);
+      expect(find(ts, `tbl_${k}`).columns[0]?.realizes).toBe('att_party_number');
+    }
+    expect(link('tbl_person')).toEqual({ realizes: 'obj_person', columns: ['col_person__party_number'], references: { table: 'tbl_party', columns: ['col_party__party_number'] } });
+    // A relationship into the middle kind references (or lands on) its own table.
+    expect(find(ts, 'tbl_loan_application').foreignKeys?.[0]?.references).toEqual({ table: 'tbl_organization', columns: ['col_organization__party_number'] });
+    expect(find(ts, 'tbl_organization').foreignKeys?.[1]).toMatchObject({ realizes: 'rel_branch_organization', references: { table: 'tbl_branch' } });
+    expect(find(ts, 'tbl_share_listing').foreignKeys?.[0]?.references).toEqual({ table: 'tbl_company', columns: ['col_company__party_number'] });
+    // query follows the FK chain to the key attribute: company -> organization -> party.
+    expect(fkMappings(doc(splitText)).get('rel_company_listing')?.ends[0]?.pairs[0]?.key).toEqual({ kind: 'businessKey', attr: 'att_party_number' });
+  });
+
+  it('split + history on the middle kind only: its own surrogate key, and its kinds link to it by the entity key', () => {
+    const ts = tables(history(splitText, 'Organization'));
+    const org = find(ts, 'tbl_organization');
+    expect(org.primaryKey).toEqual(['col_organization__surrogate_key']);
+    expect(org.columns.map((c) => c.role ?? c.realizes)).toEqual(['surrogateKey', 'foreignKey', 'att_registration_number', 'att_incorporation_country', 'foreignKey', 'validFrom', 'validTo', 'isCurrent', 'audit']);
+    // Not organization's primary key (one per version), so ddl-databricks omits this SQL FK (#101); physical keeps it.
+    expect(find(ts, 'tbl_company').foreignKeys?.[0]).toEqual({ realizes: 'obj_company', columns: ['col_company__party_number'], references: { table: 'tbl_organization', columns: ['col_organization__party_number'] } });
+    expect(find(ts, 'tbl_company').primaryKey).toEqual(['col_company__party_number']);
+    expect(find(ts, 'tbl_loan_application').foreignKeys?.[0]?.references).toEqual({ table: 'tbl_organization', columns: ['col_organization__surrogate_key'] });
+  });
+
+  it('split + history on every level: FKs into a versioned kind reference its own surrogate key', () => {
+    const ts = tables(history(splitText, 'Party', ...kinds));
+    expect(find(ts, 'tbl_company').primaryKey).toEqual(['col_company__surrogate_key']);
+    expect(find(ts, 'tbl_company').foreignKeys?.[0]?.references).toEqual({ table: 'tbl_organization', columns: ['col_organization__party_number'] });
+    expect(find(ts, 'tbl_organization').foreignKeys?.[0]?.references).toEqual({ table: 'tbl_party', columns: ['col_party__party_number'] });
+    expect(find(ts, 'tbl_share_listing').foreignKeys?.[0]?.references).toEqual({ table: 'tbl_company', columns: ['col_company__surrogate_key'] });
+  });
+
+  it('split: a root with a surrogate key and no history, under a versioned middle kind, links every level by that key', () => {
+    const sk = history(splitText, 'Organization').replace('"settings": {', '"settings": {\n    "surrogateKey": {\n      "strategy": "identity"\n    },');
+    const keyless = doc(sk);
+    // (Branch is then referenced by its surrogate key too, so the fixture's business-key pin is dropped.)
+    const noKey = {
+      ...keyless,
+      objects: keyless.objects.map((o) => (o.id === 'obj_party' ? { ...o, attributes: o.attributes.filter((a) => a.keyRole !== 'primary') } : o)),
+      relationships: keyless.relationships.map((r) => ({ ...r, physicalization: undefined })),
+    };
+    const r = physicalize(noKey);
+    expect(r.diagnostics.filter((d) => d.severity === 'error')).toEqual([]);
+    const company = find(r.physical, 'tbl_company');
+    expect(company.foreignKeys?.[0]).toEqual({ realizes: 'obj_company', columns: ['col_company__party_sk'], references: { table: 'tbl_organization', columns: ['col_organization__party_sk'] } });
+    expect(find(r.physical, 'tbl_organization').foreignKeys?.[0]?.references).toEqual({ table: 'tbl_party', columns: ['col_party__surrogate_key'] });
+  });
+
+  it("a middle kind's own subtype pattern is refused, naming the root, with a reset-to-1:1 fix", () => {
+    const fix = [{ op: 'setPhysicalization', target: 'obj_organization', physicalization: { pattern: '1:1' } }];
+    const org = doc(rollupText).objects.findIndex((o) => o.id === 'obj_organization');
+    for (const [root, own] of [['subtype.rollup', 'subtype.split'], ['subtype.split', 'subtype.rollup'], ['1:1', 'subtype.rollup']]) {
+      const text = withPhys(rollupText.replace('"pattern": "subtype.rollup"', `"pattern": "${root}"`), 'Organization', `{ "pattern": "${own}" }`);
+      const found = physicalize(doc(text)).diagnostics.filter((d) => d.objectId === 'obj_organization');
+      expect(found.map((d) => [d.code, d.path, d.fixes?.[0]?.ops])).toEqual([['PHYS_PARAM_INVALID', `/objects/${org}/physicalization/pattern`, fix]]);
+      expect(found[0]?.message).toContain('obj_party');
+    }
+  });
+
+  it('rollup: history on a middle kind is ignored, the root decides', () => {
+    const r = physicalize(doc(history(rollupText, 'Organization')));
+    expect(r.diagnostics.map((d) => [d.code, d.objectId])).toEqual([['PHYS_PARAM_IGNORED', 'obj_organization']]);
+    expect(r.physical).toEqual(physicalize(doc(rollupText)).physical);
+  });
+
+  it('without a subtype pattern on the root, every level keeps its own 1:1 table', () => {
+    const plain = rollupText.replace('"pattern": "subtype.rollup"', '"pattern": "1:1"');
+    expect(physicalize(doc(plain)).physical.map((t) => t.id)).toContain('tbl_company');
+    expect(physicalize(doc(plain)).physical.find((t) => t.id === 'tbl_company')?.foreignKeys).toBeUndefined();
   });
 });
 
