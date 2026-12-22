@@ -384,6 +384,76 @@ describe('subtypes (#147, plain words #152)', () => {
     expect(screen.queryByRole('status')).toBeNull();
   });
 
+  describe('the root a kind leaves stops storing kinds once it has none (#224)', () => {
+    /** Loan's panel on a live model: each pick is one batch, applied by core as the host would. */
+    const live = (start: ModelDoc) => {
+      let doc = start;
+      const posted: CanvasToHost[] = [];
+      const ui = () => (
+        <Canvas state={{ type: 'state', version: 7, doc, diagnostics: [], physicalStale: false }} layer="logical" onLayerChange={() => {}} host={{ post: (m) => void posted.push(m) }} />
+      );
+      const { rerender } = render(ui());
+      selectObject('Loan');
+      return (value: string) => {
+        fireEvent.change(field('Is a kind of'), { target: { value } });
+        const batches = posted.splice(0).flatMap((m) => (m.type === 'ops' ? [m.ops] : []));
+        expect(batches).toHaveLength(1);
+        doc = apply(doc, batches[0]!);
+        rerender(ui());
+        return doc;
+      };
+    };
+    const phys = (doc: ModelDoc, id: string) => doc.objects.find((o) => o.id === id)!.physicalization;
+    const errors = (doc: ModelDoc) => physicalize(doc).diagnostics.filter((d) => d.severity === 'error');
+
+    it('kind of Account, then Branch, then nothing: neither keeps a subtype pattern and Physicalize succeeds', () => {
+      const key: ModelOpBatch = [{ op: 'addAttribute', objectId: 'obj_branch', name: 'Branch Code', logicalType: 'string', fields: { keyRole: 'primary' } }];
+      const pick = live(product(...key));
+      expect(phys(pick('obj_account'), 'obj_account')).toEqual({ pattern: 'subtype.split' });
+      const moved = pick('obj_branch');
+      expect(phys(moved, 'obj_account')).toBeUndefined();
+      expect(phys(moved, 'obj_branch')).toEqual({ pattern: 'subtype.split' });
+      const alone = pick('');
+      expect(phys(alone, 'obj_account')).toBeUndefined();
+      expect(phys(alone, 'obj_branch')).toBeUndefined();
+      expect(errors(alone)).toEqual([]);
+    });
+
+    it('keeps params and history on 1:1 when the gesture set the pattern', () => {
+      const own = { pattern: '1:1' as const, history: 'scd2' as const, params: { partitionBy: ['att_account_number'] } };
+      const pick = live(product(...edit.setPhysicalization('obj_account', own)));
+      expect(phys(pick('obj_account'), 'obj_account')).toEqual({ ...own, pattern: 'subtype.split' });
+      expect(phys(pick(''), 'obj_account')).toEqual(own);
+    });
+
+    it("leaves the user's own pattern with params, and a root that still has kinds, alone", () => {
+      const unset: ModelOpBatch = [{ op: 'updateObject', id: 'obj_loan', unset: ['supertype'] }];
+      const mine = setup(product(...subtype('obj_account'), ...edit.setPhysicalization('obj_account', { pattern: 'subtype.rollup', params: { discriminatorColumn: 'account_kind' } })));
+      selectObject('Loan');
+      fireEvent.change(field('Is a kind of'), { target: { value: '' } });
+      expect(mine.batch()).toEqual(unset);
+      cleanup();
+      const sibling = setup(product(...subtype('obj_account'), ...split, { op: 'updateObject', id: 'obj_branch', set: { supertype: 'obj_account' } }));
+      selectObject('Loan');
+      fireEvent.change(field('Is a kind of'), { target: { value: '' } });
+      expect(sibling.batch()).toEqual(unset);
+    });
+
+    it('reverts the root, not the direct parent, and only when the whole tree is empty', () => {
+      // Account -> Loan -> Branch. Branch leaving keeps Loan; Loan leaving takes Branch along.
+      const doc = product(...subtype('obj_account'), ...split, { op: 'updateObject', id: 'obj_branch', set: { supertype: 'obj_loan' } });
+      const low = setup(doc);
+      selectObject('Branch');
+      fireEvent.change(field('Is a kind of'), { target: { value: '' } });
+      expect(low.batch()).toEqual([{ op: 'updateObject', id: 'obj_branch', unset: ['supertype'] }]);
+      cleanup();
+      const mid = setup(doc);
+      selectObject('Loan');
+      fireEvent.change(field('Is a kind of'), { target: { value: '' } });
+      expect(mid.batch()).toEqual([{ op: 'updateObject', id: 'obj_loan', unset: ['supertype'] }, ...edit.setPhysicalization('obj_account', null)]);
+    });
+  });
+
   describe('the "now stores its kinds" notice waits for the model core returns (#164)', () => {
     const notice = "Account now stores its kinds as a table per kind. Change it in Account's settings.";
     /** Loan's panel after "Is a kind of Account"; `next` re-renders with a new state, as the host's reply would. */
