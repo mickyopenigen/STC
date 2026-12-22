@@ -35,6 +35,8 @@ describe('Import Databricks DDL', () => {
     expect(r.unmapped).toEqual(data.unmapped);
     expect(r.unmapped.length).toBeGreaterThan(0);
     expect(r.residuals).toEqual(data.residuals);
+    const human = await runCli(['import', 'ddl', 'lending.sql', '--out', 'again.model.json'], createNodeHost(dir));
+    expect(r.report).toEqual(human.stdout.trimEnd().split('\n').slice(1));
   });
 });
 
