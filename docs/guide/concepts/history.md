@@ -35,7 +35,7 @@ COMMENT 'A person who holds accounts with the fictional lender.';
 | `valid_to` | When it stopped being true. Empty for the current version |
 | `is_current` | True on the current version only |
 
-Below, one customer changed her email address, so she has two rows:
+Below, a customer changed their email address, so the table has two rows for them:
 
 | customer_sk | customer_number | email | valid_from | valid_to | is_current |
 | --- | --- | --- | --- | --- | --- |
