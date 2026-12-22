@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { expectGolden } from '../../../tools/golden.js';
 import {
   ENGINE_VERSION,
+  applyModelText,
   applyOps,
   applyText,
   createRegistryView,
@@ -12,6 +13,7 @@ import {
   physicalize,
   physicalizeText,
   registryKind,
+  layoutOnly,
   serialize,
   validateText,
   type DocumentKind,
@@ -697,5 +699,43 @@ describe('declared FK attributes (D43)', () => {
     expect(applyOps(set.doc, [{ op: 'removeRelationship', id: 'rel_account_loan' }], modelKind)).toMatchObject({ ok: false, errors: [{ code: 'OP_STILL_REFERENCED' }] });
     const unset = applyOps(set.doc, [{ op: 'updateAttribute', id: 'att_acct_no', unset: ['fkOf'] }, { op: 'removeRelationship', id: 'rel_account_loan' }], modelKind);
     expect(unset.ok).toBe(true);
+  });
+});
+
+describe('applyModelText: re-physicalize in the same edit (D63, D73)', () => {
+  const add = [{ op: 'addAttribute', objectId: 'obj_account', name: 'Nickname', logicalType: 'string' }];
+
+  it('regenerates the physical layer after a logical batch, so validate is clean', () => {
+    const r = applyModelText(productText, add, { registry: view() });
+    expect(r).toMatchObject({ ok: true, changed: true, physicalized: true, warnings: [] });
+    if (!r.ok) return;
+    expect(r.text).toBe((physicalizeText(r.text, { registry: view() }) as { text: string }).text);
+    expect(validateText('model', r.text, { gate: 'validate', registry: view({ product: r.text }) }).filter((d) => d.severity === 'error')).toEqual([]);
+  });
+
+  it('skips diagram ops and tag-only object updates (D66: tags never reach the physical layer) unless forced', () => {
+    expect(layoutOnly([{ op: 'updateDiagram' }, { op: 'updateObject', set: { tags: ['a'] } }, { op: 'updateObject', unset: ['tags'] }] as never)).toBe(true);
+    expect(layoutOnly([{ op: 'updateObject', set: { tags: ['a'], name: 'X' } }] as never)).toBe(false);
+    expect(layoutOnly([{ op: 'updateObject', unset: ['tags', 'grain'] }] as never)).toBe(false);
+    const stale = applyText('model', productText, add) as { text: string };
+    const tags = [{ op: 'updateObject', id: 'obj_account', set: { tags: ['core'] } }];
+    expect(applyModelText(stale.text, tags, { registry: view() })).toMatchObject({ ok: true, physicalized: false });
+    expect(applyModelText(stale.text, [], { registry: view() }, true)).toMatchObject({ ok: true, changed: true, physicalized: true });
+  });
+
+  it('on a refusal keeps the logical edit and the previous physical section, and returns the refusal as warnings', () => {
+    const fk = [
+      { op: 'addAttribute', objectId: 'obj_loan', name: 'Acct no', logicalType: 'date' },
+      { op: 'updateAttribute', id: 'att_acct_no', set: { fkOf: { relationship: 'rel_account_loan' } } },
+    ];
+    const r = applyModelText(productText, fk, { registry: view() });
+    expect(r).toMatchObject({ ok: true, changed: true, physicalized: false, warnings: [{ code: 'FK_ATTRIBUTE_INVALID', severity: 'warning' }] });
+    if (!r.ok) return;
+    expect(r.text).toBe((applyText('model', productText, fk) as { text: string }).text);
+    expect(doc(r.text).physical).toEqual(doc(productText).physical);
+  });
+
+  it('a core error rejects the batch', () => {
+    expect(applyModelText(productText, [{ op: 'removeObject', id: 'obj_nope' }])).toMatchObject({ ok: false });
   });
 });

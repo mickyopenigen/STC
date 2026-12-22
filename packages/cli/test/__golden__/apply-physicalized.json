@@ -1,0 +1,35 @@
+{
+  "ok": true,
+  "exitCode": 0,
+  "data": {
+    "applied": [
+      {
+        "id": "att_phone",
+        "logicalType": "string",
+        "name": "Phone",
+        "objectId": "obj_customer",
+        "op": "addAttribute"
+      }
+    ],
+    "changed": true,
+    "dryRun": true,
+    "inverse": [
+      {
+        "id": "att_phone",
+        "op": "removeAttribute"
+      }
+    ],
+    "physicalChanges": [
+      {
+        "entity": "physicalColumn",
+        "id": "col_customer__phone",
+        "kind": "added",
+        "parentId": "tbl_customer",
+        "section": "physical"
+      }
+    ],
+    "physicalized": true
+  },
+  "diagnostics": [],
+  "writes": []
+}

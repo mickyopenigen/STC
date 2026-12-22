@@ -5,7 +5,7 @@ import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { ModelDoc } from '@stc/schema';
 import { workspaceRegistry } from '../src/registry.js';
-import { batchEdit, buildState, ghostsFor, importedVvlsFor, layoutOnly, minimalEdit, Session } from '../src/session.js';
+import { batchEdit, buildState, ghostsFor, importedVvlsFor, minimalEdit, Session } from '../src/session.js';
 import { exampleText, FakeDoc, MODELS, session } from './fake.js';
 
 const REFERENCE = 'reference/reference.model.json';
@@ -15,12 +15,6 @@ const addLoan = [
 ];
 
 describe('canvas protocol (host side)', () => {
-  it('does not re-physicalize for diagram ops or tag-only object updates (D66: tags never reach the physical layer)', () => {
-    expect(layoutOnly([{ op: 'updateDiagram' }, { op: 'updateObject', set: { tags: ['a'] } }, { op: 'updateObject', unset: ['tags'] }] as never)).toBe(true);
-    expect(layoutOnly([{ op: 'updateObject', set: { tags: ['a'], name: 'X' } }] as never)).toBe(false);
-    expect(layoutOnly([{ op: 'updateObject', unset: ['tags', 'grain'] }] as never)).toBe(false);
-  });
-
   it('answers ready with state for the current version', async () => {
     const { posted, s } = session(exampleText(REFERENCE));
     await s.receive({ type: 'ready' });

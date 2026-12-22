@@ -87,7 +87,9 @@ export async function runCli(
     file,
     ops,
     ...o,
-  })).option('--dry-run', 'validate and apply in memory; write nothing');
+  }))
+    .option('--dry-run', 'validate and apply in memory; write nothing')
+    .option('--no-physicalize', 'leave the physical layer as it was (a model edit re-physicalizes by default)');
 
   leaf(program, 'physicalize [file]', 'regenerate the physical layer of a model, or of every registry model', c.physicalize, (file: string | undefined, o: object) =>
     file === undefined ? o : { file, ...o },

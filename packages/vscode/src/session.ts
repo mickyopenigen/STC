@@ -1,7 +1,7 @@
 // Host side of the canvas protocol (ARCHITECTURE §9, Decision 11), free of the `vscode` module so it is unit-tested.
 // The TextDocument is the source of truth: the canvas sends op batches, the host applies them through core and
 // writes the result back as one minimal edit (one undo step), then posts fresh state.
-import { applyText, CODES, load, modelKind, physicalizeText, validateText, type Diagnostic, type RegistryView } from '@stc/core';
+import { applyModelText, CODES, load, modelKind, validateText, type Diagnostic, type RegistryView } from '@stc/core';
 import type { CanvasToHost, GhostObject, HostToCanvas, ImportedVvl, StateMessage } from '@stc/canvas';
 import type { ModelDoc } from '@stc/schema';
 
@@ -70,26 +70,10 @@ export function minimalEdit(a: string, b: string): { start: number; end: number;
   return { start, end: a.length - tail, text: b.slice(start, b.length - tail) };
 }
 
-const LAYOUT_OPS = new Set(['setLayout', 'addDiagram', 'updateDiagram', 'removeDiagram']);
-/** An updateObject that only sets or clears tags: tags pick diagram membership (D66) and never reach the physical layer. */
-const tagsOnly = (o: { op: string; set?: object; unset?: string[] }): boolean =>
-  o.op === 'updateObject' && Object.keys(o.set ?? {}).every((k) => k === 'tags') && (o.unset ?? []).every((k) => k === 'tags');
-/** True when every op touches only diagrams or object tags, so the batch cannot change the physical layer. */
-export const layoutOnly = (ops: readonly { op: string }[]): boolean => ops.every((o) => LAYOUT_OPS.has(o.op) || tagsOnly(o));
-
 /**
- * The editor re-physicalizes after every logical batch (D63, clarifying D25), so drift never reaches the user.
- * If physicalize refuses, the logical text stands and validation surfaces the problem (ARCHITECTURE Decision 4).
- */
-export function withPhysical(text: string, ops: readonly { op: string }[], registry?: RegistryView, force = false): string {
-  if (!force && layoutOnly(ops)) return text;
-  const p = physicalizeText(text, { registry });
-  return p.ok ? p.text : text;
-}
-
-/**
- * The one edit an op batch makes to `text` (null when nothing changes): ops through core, then physicalize after a
- * logical batch or when `physicalize` (a Fix's flag). Shared by canvas batches and Problems-panel quick fixes.
+ * The one edit an op batch makes to `text` (null when nothing changes): ops through core, re-physicalized after a
+ * logical batch or when `physicalize` (a Fix's flag) (D63). Shared by canvas batches and Problems-panel quick fixes.
+ * A physicalize refusal leaves the logical edit standing; validation surfaces the problem.
  */
 export function batchEdit(
   text: string,
@@ -97,10 +81,9 @@ export function batchEdit(
   registry?: RegistryView,
   physicalize = false,
 ): { ok: true; edit: ReturnType<typeof minimalEdit> | null } | { ok: false; errors: Diagnostic[] } {
-  const r = applyText('model', text, ops, { registry });
+  const r = applyModelText(text, ops, { registry }, physicalize);
   if (!r.ok) return r;
-  const next = withPhysical(r.text, ops as { op: string }[], registry, physicalize);
-  return { ok: true, edit: next === text ? null : minimalEdit(text, next) };
+  return { ok: true, edit: r.changed ? minimalEdit(text, r.text) : null };
 }
 
 export class Session {

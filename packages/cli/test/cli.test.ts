@@ -13,6 +13,7 @@ const { apply } = commands;
 
 const LENDING = new URL('./fixtures/lending/', import.meta.url);
 const CUSTOMER = 'customer/customer.model.json';
+const PRODUCT = 'product/product.model.json';
 
 let dir: string;
 beforeEach(() => {
@@ -75,6 +76,44 @@ describe('stc apply', () => {
     expect(r.result.data.inverse).toHaveLength(10);
     expect(read(CUSTOMER)).toContain('att_field_9');
     expect(readdirSync(join(dir, 'customer'))).toEqual(['customer.model.json']); // no temp file left
+  });
+
+  it('re-physicalizes in the same write by default, owned links via the registry; --dry-run reports it; --no-physicalize opts out (D73)', async () => {
+    writeFileSync(join(dir, 'ops.json'), JSON.stringify([{ op: 'addAttribute', objectId: 'obj_customer', name: 'Phone', logicalType: 'string' }]));
+    const before = read(CUSTOMER);
+    const dry = await stc('apply', CUSTOMER, 'ops.json', '--dry-run', '--json');
+    expectGolden(import.meta.url, 'apply-physicalized.json', dry.stdout);
+    expect(JSON.parse(dry.stdout).data.physicalChanges).toEqual([expect.objectContaining({ kind: 'added', id: 'col_customer__phone' })]);
+    const off = await json('apply', CUSTOMER, 'ops.json', '--no-physicalize', '--dry-run');
+    expect(off.result.data).toMatchObject({ changed: true, physicalized: false });
+    expect(off.result.data.physicalChanges).toBeUndefined();
+    expect(read(CUSTOMER)).toBe(before);
+
+    const r = await json('apply', CUSTOMER, 'ops.json');
+    expect(r.result).toMatchObject({ exitCode: 0, diagnostics: [], writes: [CUSTOMER], data: { physicalized: true } });
+    // customer owns the lnk_holds bridge: without the registry, physicalize would refuse (REF_CROSS_UNCHECKED).
+    expect((await stc('validate', CUSTOMER, '--registry', '--strict')).exitCode).toBe(0);
+  });
+
+  it('a physicalize refusal still writes the logical edit, keeps the old physical section, and warns with exit 0 (D73)', async () => {
+    const fk = [
+      { op: 'addObject', name: 'Loan', layers: ['logical'] },
+      { op: 'addRelationship', name: 'funds', from: 'obj_account', to: 'obj_loan', cardinality: '1:N' },
+      { op: 'addAttribute', objectId: 'obj_loan', name: 'Acct no', logicalType: 'date' },
+      { op: 'updateAttribute', id: 'att_acct_no', set: { fkOf: { relationship: 'rel_funds' } } },
+    ];
+    writeFileSync(join(dir, 'ops.json'), JSON.stringify(fk));
+    const physical = JSON.parse(read(PRODUCT)).physical;
+    const r = await json('apply', PRODUCT, 'ops.json');
+    expect(r.result).toMatchObject({
+      ok: true,
+      exitCode: 0,
+      writes: [PRODUCT],
+      data: { physicalized: false },
+      diagnostics: [{ code: 'FK_ATTRIBUTE_INVALID', severity: 'warning', file: PRODUCT }],
+    });
+    expect(JSON.parse(read(PRODUCT)).physical).toEqual(physical);
+    expect(read(PRODUCT)).toContain('att_acct_no');
   });
 
   it('a malformed op batch is a validation failure (exit 1), a missing one an I/O error (exit 3)', async () => {
@@ -193,12 +232,8 @@ describe('stc add', () => {
     expect((await json('add', 'vvl', f, 'Loan status', '--values', 'OPEN,CLOSED')).result.data.id).toBe('vvl_loan_status');
     const rel = await json('add', 'rel', f, 'funds', '--from', 'obj_account', '--to', 'obj_loan', '--cardinality', '1:N');
     expect(rel.result.data.id).toBe('rel_funds');
-    // Logical edits never block on drift (ARCHITECTURE Decision 4), but leave the stored physical layer stale until
-    // `stc physicalize` runs, so validate reports only PHYSICAL_DRIFT; physicalize then makes it clean.
-    const v = await json('validate', f, '--strict');
-    expect(v.exitCode).toBe(1);
-    expect(new Set(v.result.diagnostics.map((d: { code: string }) => d.code))).toEqual(new Set(['PHYSICAL_DRIFT']));
-    expect((await stc('physicalize', f)).exitCode).toBe(0);
+    expect(rel.result.data.physicalized).toBe(true);
+    // Each add re-physicalizes in the same write (D73), so the model is clean without `stc physicalize`.
     expect((await stc('validate', f, '--strict')).exitCode).toBe(0);
   });
 
@@ -213,7 +248,6 @@ describe('stc add', () => {
 });
 
 describe('stc physicalize', () => {
-  const PRODUCT = 'product/product.model.json';
   const mtime = (p: string): number => statSync(join(dir, p)).mtimeMs;
 
   it('is a no-op on a fresh model: exit 0, nothing written, mtime untouched', async () => {
@@ -245,7 +279,8 @@ describe('stc physicalize', () => {
   it("--registry --check fails for customer when product:obj_account's key changes; --registry regenerates it", async () => {
     const ops = [{ op: 'updateAttribute', id: 'att_account_id', set: { logicalType: 'string', length: 20 } }];
     writeFileSync(join(dir, 'ops.json'), JSON.stringify(ops));
-    expect((await stc('apply', PRODUCT, 'ops.json')).exitCode).toBe(0);
+    // --no-physicalize leaves product stale too; apply's default would regenerate product, not customer (D73).
+    expect((await stc('apply', PRODUCT, 'ops.json', '--no-physicalize')).exitCode).toBe(0);
     const before = read(CUSTOMER);
     const r = await json('physicalize', '--registry', '--check');
     expect(r.exitCode).toBe(1);
