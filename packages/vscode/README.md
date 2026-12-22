@@ -11,6 +11,10 @@ The VS Code extension (P1). It opens `*.model.json` in the STC canvas (`@stc/can
 - **Registry.** The `registry.json` nearest above the model is loaded with every registered model. Open, possibly dirty, documents are used in place of the files on disk (ARCHITECTURE §8).
 - **Ghosts.** `state.ghosts` holds every `<modelId>:<objectId>` object the model's diagrams place, resolved from the registry with its JSON pointer, so ghost nodes show the object and "Open source model" goes to it.
 
+## Getting started
+
+The **Get started with STC** walkthrough (`contributes.walkthroughs`) has three steps: New model, Import Databricks DDL and Open the sample. Each has a button that runs the command below. After install it is listed as new on the VS Code Welcome page (**Help > Welcome**); VS Code decides whether to also open it by itself. It can always be opened with **Welcome: Open Walkthrough…** in the Command Palette. The same three buttons show in the Explorer while no folder is open.
+
 ## Commands
 
 | Command | Does |
@@ -20,6 +24,7 @@ The VS Code extension (P1). It opens `*.model.json` in the STC canvas (`@stc/can
 | `STC: Physicalize` | Regenerates the physical section (`physicalizeText`) as one undoable edit and saves it. A refusal goes to the Problems panel. |
 | `STC: Open Registry Landscape` | Opens the active model's canvas (or, with none active, the first model in the workspace registry) in the landscape view: registry models as clusters with the links between them. |
 | `STC: Import Databricks DDL…` | Also on the Explorer right-click menu for `*.sql` files. Reads the DDL, asks where to save the new `.model.json` (it never replaces an existing file), and opens it on the canvas. Anything that could not be carried over exactly is listed in the **STC** output channel, with a notification. It runs the same steps as `stc import ddl` (`@stc/generators`, in-process). Adding to an existing model (`--into`) stays CLI-only. |
+| `STC: Open the Sample…` | Asks for a folder, copies the fictional retail-lending example into a new `stc-sample` folder there, and opens its product model on the canvas. The copy is the user's to edit; the installed files are not touched, and an existing `stc-sample` folder is never replaced. The build copies the example from `examples/retail-lending/models` to `dist/sample`. |
 | `STC: Compile Databricks DDL…` | Also on the editor title bar of a `*.model.json`. Asks for a folder, writes `deploy.sql` and `tables/*.sql` into it (replacing files of the same name), and opens `deploy.sql`, like `stc compile ddl-databricks --mode create`. A model with errors is refused and the errors go to the Problems panel. Alter mode stays CLI-only. |
 | `STC: Reopen as Text` | Reopens the canvas tab in the JSON text editor. It is also on the editor title bar. The text editor checks and completes the file against the bundled JSON Schemas (see below). |
 
@@ -52,12 +57,12 @@ Models have no diagrams until an op can create one (#64), so the diagram criteri
 
 **Performance trend.** `test/perf.test.ts` appends each measurement (`host.open`, `host.sync`, `canvas.render`, `canvas.update`, `canvas.panStep`) as a JSON line to `$STC_PERF_LOG`. CI sets it, prints the lines in the job summary and uploads them as the `perf-<os>` artifact. Budgets are soft in CI (2x).
 
-**Integration (`pnpm --filter @stc/vscode test:integration`).** Downloads VS Code 1.95.3 into `.vscode-test/`, builds `integration/suite.ts` and runs it against a temporary repository of the examples with a second branch. It covers open, op batch to saved edit, undo/redo, text edit to state within 500 ms, branch checkout, the landscape command, Problems ranges, a Problems quick fix with its hover, schema checks and completion for a model and `registry.json` opened as text (no "Unable to load schema"), and New Model from the Explorer menu with no editor open. The extension returns a test API from `activate` only when `STC_EXTENSION_TEST=1`. Run `pnpm -r build` first; on Linux without a display use `xvfb-run -a`. CI runs it on Linux.
+**Integration (`pnpm --filter @stc/vscode test:integration`).** Downloads VS Code 1.95.3 into `.vscode-test/`, builds `integration/suite.ts` and runs it against a temporary repository of the examples with a second branch. It covers open, op batch to saved edit, undo/redo, text edit to state within 500 ms, branch checkout, the landscape command, Problems ranges, a Problems quick fix with its hover, schema checks and completion for a model and `registry.json` opened as text (no "Unable to load schema"), New Model from the Explorer menu with no editor open, the walkthrough's commands, and an edited copy of the sample. Whether the walkthrough page renders is a manual check: extensions cannot see it. The extension returns a test API from `activate` only when `STC_EXTENSION_TEST=1`. Run `pnpm -r build` first; on Linux without a display use `xvfb-run -a`. CI runs it on Linux.
 
 Unit tests:
 
 - `test/session.test.ts` covers the protocol: stale `baseVersion`, rejected batches, one edit and one undo entry per batch, byte parity with `applyText`, echo skipping and batch ordering. It also checks that diagnostic ranges land on the right lines.
 - `test/registry.test.ts` covers registry discovery and dirty-document overrides.
-- `test/manifest.test.ts` checks the New Model menu, New File and welcome entries, and that the schemas `jsonValidation` and `stc-schema:` point at are in `dist/schemas` with the `$id` the extension registers.
+- `test/manifest.test.ts` checks the New Model menu, New File, welcome and walkthrough entries, that the bundled sample equals the example, and that the schemas `jsonValidation` and `stc-schema:` point at are in `dist/schemas` with the `$id` the extension registers.
 - `test/ddl.test.ts` checks that the Import and Compile Databricks DDL commands produce the same model, unmapped items and SQL files as `stc import ddl` and `stc compile ddl-databricks --mode create`, and that compile refuses a model with errors.
 - `test/perf.test.ts` times a generated 500-object / 10,000-attribute model: host open (< 3 s), op batch to state (< 500 ms), canvas first render (< 3 s), canvas re-render after an edit (< 500 ms) and a pan step (< 50 ms).
