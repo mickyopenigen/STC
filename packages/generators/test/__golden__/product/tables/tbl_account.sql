@@ -8,3 +8,5 @@ CREATE TABLE `main`.`product`.`account` (
 )
 USING DELTA
 COMMENT 'A customer account.';
+
+ALTER TABLE `main`.`product`.`account` ADD CONSTRAINT `account_currency_ck` CHECK (`currency` IN ('EUR', 'GBP', 'USD'));

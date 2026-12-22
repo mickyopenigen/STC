@@ -251,6 +251,31 @@ const tests: [string, () => Promise<void>][] = [
     },
   ],
   [
+    '#213: Compile Databricks DDL shows the settings, and turning CHECK constraints off saves it in the model',
+    async () => {
+      await vscode.commands.executeCommand('workbench.action.closeAllEditors');
+      const uri = vscode.Uri.joinPath(root(), 'product/product.model.json');
+      const doc = await vscode.workspace.openTextDocument(uri);
+      const before = doc.getText();
+      const done = vscode.commands.executeCommand('stc.compileDdl', uri);
+      const settings = (): { checks?: boolean } | undefined => JSON.parse(doc.getText()).settings.ddl;
+      // Compile, Catalog, Schema, CHECK constraints: the fourth row. The list takes a moment to open.
+      await new Promise((r) => setTimeout(r, 1000));
+      for (let i = 0; i < 3; i++) await vscode.commands.executeCommand('workbench.action.quickOpenSelectNext');
+      await vscode.commands.executeCommand('workbench.action.acceptSelectedQuickOpenItem');
+      await until(() => settings()?.checks === false, 'CHECK constraints off in the model');
+      assert.match(readFileSync(uri.fsPath, 'utf8'), /"checks": false/);
+      // The list comes back after a change; closing it ends the command without compiling.
+      await new Promise((r) => setTimeout(r, 1000));
+      await vscode.commands.executeCommand('workbench.action.closeQuickOpen');
+      await done;
+      const edit = new vscode.WorkspaceEdit();
+      edit.replace(uri, new vscode.Range(0, 0, doc.lineCount, 0), before);
+      await vscode.workspace.applyEdit(edit);
+      await doc.save();
+    },
+  ],
+  [
     '#218: the walkthrough steps run commands that exist, and Open the Sample gives an editable copy, never replacing one',
     async () => {
       await vscode.commands.executeCommand('workbench.action.closeAllEditors');

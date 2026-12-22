@@ -319,6 +319,7 @@ export type ModelOp =
   | { op: 'addDiagram'; id?: Id<'dgm'>; name: string; nodes?: { ref: Ref<'obj'>; x: number; y: number }[] }  // P1, #64
   | { op: 'updateDiagram'; id: Id<'dgm'>; set: { name: string } }
   | { op: 'removeDiagram'; id: Id<'dgm'> }   // inverse: addDiagram with the full diagram
+  | { op: 'updateSettings'; set?: { ddl?: DdlSettings }; unset?: 'ddl'[] }   // #213, D74; layout-only, no re-physicalize
   | /* updateAttribute, removeAttribute, add/update/removeRelationship, addVvl, updateVvl, addVvlValue,
        updateVvlValue, deprecateVvlValue, assignVvl, setLayers, addImport, removeImport (P0 list) */ never;
 export type RegistryOp =

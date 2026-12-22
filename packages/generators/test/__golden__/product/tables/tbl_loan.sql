@@ -12,4 +12,6 @@ CREATE TABLE `main`.`product`.`loan` (
 USING DELTA
 COMMENT 'A loan drawn against an account.';
 
+ALTER TABLE `main`.`product`.`loan` ADD CONSTRAINT `loan_product_type_ck` CHECK (`product_type` IN ('PERSONAL_LOAN', 'MORTGAGE', 'CAR_LOAN', 'OVERDRAFT'));
+
 ALTER TABLE `main`.`product`.`loan` ADD CONSTRAINT `loan_account_number_fk` FOREIGN KEY (`account_number`) REFERENCES `main`.`product`.`account` (`account_number`);

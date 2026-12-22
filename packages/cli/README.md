@@ -197,6 +197,8 @@ Diagrams are created, renamed and removed with `addDiagram { id?, name, nodes?, 
 and `removeDiagram { id }`; node positions change with `setLayout`. A diagram's `tags` filter shows the objects carrying any
 of those tags (D66); tag objects with `updateObject { id, set: { tags } }`. With `settings.tags` declared, an object tag
 outside it is the warning `TAG_UNDECLARED`.
+`updateSettings { set?: { ddl: { catalog?, schema?, checks? } }, unset?: ["ddl"] }` sets where the DDL puts the model's
+tables and whether it has CHECK constraints (D74); `set.ddl` replaces the whole setting.
 
 ```json
 $ stc apply product/product.model.json - --json --dry-run <<'EOF'
@@ -617,11 +619,25 @@ with `NOT NULL`, comments from object and attribute descriptions, `PARTITIONED B
 | `--mode create\|alter` | `create` | `create`: full DDL. `alter`: `alter.expand.sql` and `alter.contract.sql` from the `--from` version to this one (D69). |
 | `--from <file\|git-ref>` | | Required with `--mode alter`: a model file, or else a Git ref at which this model file is read (`git show <ref>:<file>`). |
 | `--allow-destructive` | off | Alter mode: emit destructive changes instead of refusing them. |
-| `--catalog <c>` | `main` | Unity Catalog catalog. |
-| `--schema <s>` | the model ID | Schema for this model's tables. Tables of other models (cross-model FKs) use their model ID. |
-| `--checks` | off | Adds `CHECK` constraints from attribute VVLs (`IN (...)` over every code) and `min`/`max`. |
+| `--catalog <c>` | `settings.ddl.catalog`, else `main` | Unity Catalog catalog, for this model's tables and those of other models. |
+| `--schema <s>` | `settings.ddl.schema`, else the model ID | Schema for this model's tables. Tables of other models (cross-model FKs) use their own setting. |
+| `--checks`, `--no-checks` | `settings.ddl.checks`, else on | `CHECK` constraints from attribute VVLs (`IN (...)` over every code) and `min`/`max`. |
 
-A cross-model FK (or, with `--checks`, a cross-model VVL) needs the registry; without one the compile exits 1
+Save the last three in the model with the `updateSettings` op, so the CLI and VS Code compile the same DDL (D74); a flag
+wins over the setting. A CHECK on a nullable column starts with `col IS NULL OR`, because Delta rejects a row whose CHECK
+is NULL. When the model has rules the DDL does not enforce, the header of `deploy.sql` lists them:
+
+```sql
+-- Rules in the model that this DDL does not enforce:
+--   loan.principal: unique
+--   loan.product_type: value list (CHECK constraints are off)
+```
+
+The list covers unique attributes, text patterns, attributes that only apply under a condition, object rules and empty
+value lists, plus value lists and `min`/`max` when checks are off. Primary and foreign keys are informational in
+Databricks and are not in the list.
+
+A cross-model FK (or, with checks on, a cross-model VVL) needs the registry; without one the compile exits 1
 with `REF_CROSS_UNCHECKED`. Each golden DDL file is parsed in CI with sqlglot's Databricks dialect
 (`python tools/check-ddl.py`).
 
@@ -629,15 +645,28 @@ with `REF_CROSS_UNCHECKED`. Each golden DDL file is parsed in CI with sqlglot's 
 statements that change, split into two files that it always writes both of (D69; the contract file may hold only
 its header). Run them in order, with your own fill in between:
 
-1. `alter.expand.sql` runs on a populated table and never tightens or drops a column: table and column renames,
+1. `alter.expand.sql` runs on a populated table and never tightens or drops a column: dropped CHECKs, table and column renames,
    dropped FKs, new columns (always nullable, because Delta rejects `NOT NULL` in `ADD COLUMN`), type widening
    (`ALTER COLUMN ... TYPE`, which needs `delta.enableTypeWidening`), `DROP NOT NULL`, comments, clustering, table
    properties and new tables.
 2. **The fill is yours.** Existing rows have no value in the new columns. STC never generates the `UPDATE` or
    `MERGE`, because the fill can carry business rules only your team knows.
 3. `alter.contract.sql`: `SET NOT NULL` on the new columns, then on existing columns that become `NOT NULL`,
-   dropped and re-added constraints (primary-key swaps, CHECKs), destructive drops, the rename and `SET NOT NULL` of
-   re-typed columns, then new FKs.
+   dropped and re-added primary keys, destructive drops, the rename and `SET NOT NULL` of re-typed columns, then new
+   CHECKs and new FKs.
+
+CHECKs in alter mode (D74):
+
+- An `ADD CONSTRAINT` fails if existing rows break the rule. Fix those rows first, or compile with `--no-checks`.
+- When the `--from` version is older than format 1.12, has no `settings.ddl.checks`, and you pass no flag, STC cannot tell
+  whether its CHECKs are deployed. It drops each one with `IF EXISTS` and adds it again. Save `checks` in the model to
+  stop this. A newer version without the setting had checks on.
+- Flags apply to both versions. If CHECKs were deployed with a flag that differs from the model setting, pass the same
+  flag here.
+
+A changed catalog or schema means the tables would be dropped and recreated, so it is refused without
+`--allow-destructive`. If the tables are already there (you deployed with a flag and then saved it in the model), pass
+`--catalog` / `--schema` and they are altered in place.
 
 When the contract file sets `NOT NULL` on new columns, the compile warns `ALTER_NEEDS_BACKFILL` (exit 0, both files
 written), naming each `table.column`; `--json` lists them in `details.columns` so a pipeline can build a checklist.
@@ -721,7 +750,10 @@ physicalize → validate), so nothing is written unless the result is valid and 
 - An FK to another imported table's primary key becomes a 1:N relationship, whose FK columns are then generated
   (pinned when renamed). FK columns in the primary key, `CLUSTER BY` or `PARTITIONED BY` stay attributes that
   declare `fkOf`, so they keep the key role and clustering (D43). A table made only of two FKs that form its primary key becomes an M:N bridge.
-- `CHECK (col IN (...))` becomes a proposed VVL; `col >= x` / `col <= x` become `min` / `max`.
+- `CHECK (col IN (...))` becomes a proposed VVL; `col >= x` / `col <= x` become `min` / `max`. A leading
+  `col IS NULL OR` is understood. A nullable column whose CHECK lacks it is reported as `changed`, because the
+  generated CHECK allows NULL.
+- A new model keeps the first table's catalog and schema in `settings.ddl` when they are not the defaults (D74).
 - Without `--into` it writes a new model file (`--out`, default `<id>.model.json`; `--id`, default the first
   table's schema) and refuses to overwrite one. `--into` adds only the tables its physical layer does not already
   have.
@@ -732,13 +764,15 @@ differences in names or order only are counted:
 ```console
 $ stc import ddl legacy.sql --out lending/lending.model.json --id lending
 Imported into lending/lending.model.json (model lending, 31 op(s)).
-2 lost, 0 changed, 1 proposed, 11 harmless difference(s).
+2 lost, 1 changed, 1 proposed, 10 harmless difference(s).
 Lost:
   OPEN_REMINDER: CREATE VIEW: Views are not imported.
   PAYMENT: FOREIGN KEY (ACCT_NO, LINE_NO): The primary key of LOAN_SCHED contains a foreign key column, which a relationship cannot reference yet; kept as plain columns.
+Changed:
+  REMINDER: CHECK (STAT_CD IN ('OPEN', 'SENT')) now accepts NULL.
 Proposed, please review:
   REMINDER: CHECK (STAT_CD IN ('OPEN', 'SENT')): Proposed the value list STAT_CD; review its labels.
-Harmless (only names or order differ): 10 renamed constraint(s), 1 table(s) with reordered columns.
+Harmless (only names or order differ): 9 renamed constraint(s), 1 table(s) with reordered columns.
 ```
 
 With `--json`, `unmapped` lists what could not be carried as written: views, cross-model FKs (they need `stc registry link`), an FK whose key or clustering column has
@@ -768,9 +802,22 @@ $ stc import ddl build/deploy.sql --out product/product.model.json --id product 
   "data": {
     "file": "product/product.model.json",
     "modelId": "product",
-    "ops": 11,
+    "ops": 13,
     "residuals": [],
-    "unmapped": []
+    "unmapped": [
+      {
+        "category": "proposed",
+        "item": "CHECK (`currency` IN ('EUR', 'GBP', 'USD'))",
+        "message": "Proposed the value list Currency; review its labels.",
+        "table": "account"
+      },
+      {
+        "category": "proposed",
+        "item": "CHECK (`product_type` IN ('PERSONAL_LOAN', 'MORTGAGE', 'CAR_LOAN', 'OVERDRAFT'))",
+        "message": "Proposed the value list Product type; review its labels.",
+        "table": "loan"
+      }
+    ]
   },
   "diagnostics": [],
   "writes": [

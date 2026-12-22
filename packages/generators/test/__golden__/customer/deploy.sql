@@ -11,6 +11,8 @@ CREATE TABLE `main`.`customer`.`address` (
 USING DELTA
 COMMENT 'A postal address.';
 
+ALTER TABLE `main`.`customer`.`address` ADD CONSTRAINT `address_country_ck` CHECK (`country` IS NULL OR `country` IN ('DE', 'GB', 'IE', 'NL'));
+
 CREATE TABLE `main`.`customer`.`customer` (
   `customer_sk` BIGINT NOT NULL,
   `customer_number` STRING NOT NULL,

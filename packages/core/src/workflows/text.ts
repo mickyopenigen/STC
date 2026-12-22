@@ -63,11 +63,12 @@ export function physicalizeText(text: string, ctx: OpContext = {}): PhysicalizeT
   return { ok: true, text: out, changed: out !== text };
 }
 
-const LAYOUT_OPS = new Set(['setLayout', 'addDiagram', 'updateDiagram', 'removeDiagram']);
+/** updateSettings only sets the DDL defaults (D74), which name and constrain tables at compile time. */
+const LAYOUT_OPS = new Set(['setLayout', 'addDiagram', 'updateDiagram', 'removeDiagram', 'updateSettings']);
 /** An updateObject that only sets or clears tags: tags pick diagram membership (D66) and never reach the physical layer. */
 const tagsOnly = (o: { op: string; set?: object; unset?: string[] }): boolean =>
   o.op === 'updateObject' && Object.keys(o.set ?? {}).every((k) => k === 'tags') && (o.unset ?? []).every((k) => k === 'tags');
-/** True when every op touches only diagrams or object tags, so the batch cannot change the physical layer. */
+/** True when every op touches only diagrams, object tags or DDL settings, so the batch cannot change the physical layer. */
 export const layoutOnly = (ops: readonly { op: string }[]): boolean => ops.every((o) => LAYOUT_OPS.has(o.op) || tagsOnly(o));
 
 export type ApplyModelTextResult =

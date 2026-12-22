@@ -1,5 +1,5 @@
-Imported into a.model.json (model servicing, 23 op(s)).
-7 lost, 2 changed, 1 proposed, 5 harmless difference(s).
+Imported into a.model.json (model servicing, 24 op(s)).
+7 lost, 3 changed, 1 proposed, 5 harmless difference(s).
 Lost:
   USE CATALOG lending: Only CREATE TABLE, CREATE VIEW and ALTER TABLE ADD CONSTRAINT are imported (near 'USE').
   repayment: DEFAULT current_date(): Column clause on paid_on is not imported.
@@ -11,6 +11,7 @@ Lost:
 Changed:
   repayment: fx_rate DOUBLE: No exact logical type; imported as decimal, and the column keeps its original type.
   repayment: tags ARRAY<STRING>: No exact logical type; imported as string, and the column keeps its original type.
+  repayment: CHECK (channel IN ('BRANCH', 'ONLINE', 'DIRECT_DEBIT')) now accepts NULL.
 Proposed, please review:
   repayment: CHECK (channel IN ('BRANCH', 'ONLINE', 'DIRECT_DEBIT')): Proposed the value list Channel; review its labels.
 Harmless (only names or order differ): 4 renamed constraint(s), 1 table(s) with reordered columns.
