@@ -75,7 +75,8 @@ export function physicalize(model: ModelDoc, registry?: RegistryView, patterns: 
   const foreign = new Map<string, PhysicalObject[]>();
   const tablesOf = (m: ModelDoc): PhysicalObject[] => {
     if (m.model.id === model.model.id) return tables;
-    if (!foreign.has(m.model.id)) foreign.set(m.model.id, objectTables(m, context(m), pattern)); // their diagnostics are theirs
+    // In full, since its keys may hold FK columns; without the registry, so it cannot recurse. Their diagnostics are theirs.
+    if (!foreign.has(m.model.id)) foreign.set(m.model.id, physicalize(m, undefined, patterns).physical);
     return foreign.get(m.model.id) ?? [];
   };
   // keyObject: whose keys the table carries (the supertype for a rolled-up subtype).
@@ -90,6 +91,8 @@ export function physicalize(model: ModelDoc, registry?: RegistryView, patterns: 
   // attributes) and the FK columns generated before it (#223).
   const fkAt = new Map<string, number>();
   type Declared = { a: Attribute; path: string };
+  // Declared FK attribute -> the key attribute it takes its value from (undefined: a surrogate key), to find key loops.
+  const inherits = new Map<string, { from: string | undefined; path: string }>();
   const connect = (c: Connection & { cardinality: Cardinality; toOptional: boolean | undefined; bridged: boolean; declared: readonly Declared[]; from: ReturnType<typeof endOf>; to: ReturnType<typeof endOf> }): void => {
     if (!c.from || !c.to) return; // a conceptual-only end has no table
     // Override -> setting -> surrogateKey; a target without a surrogate is referenced by its key attributes, and one
@@ -160,6 +163,7 @@ export function physicalize(model: ModelDoc, registry?: RegistryView, patterns: 
       if (column.physicalType !== key.col.physicalType) {
         return bad(`${path}/logicalType`, `${a.id} is ${column.physicalType} but the key it references is ${key.col.physicalType}; change its logicalType (or physicalType override) to match.`);
       }
+      inherits.set(a.id, { from: key.attr, path });
       return [{ end: 'from' as const, ...(key.attr !== undefined && { attr: key.attr }), name: column.name, column, path }];
     });
     declared.forEach((d, k) => {
@@ -181,6 +185,17 @@ export function physicalize(model: ModelDoc, registry?: RegistryView, patterns: 
       const next = withForeignKey(to.table, from, { ...c, pins: [...declared, ...c.pins] }, ctx, c.toOptional !== false || c.to.keyObject !== c.to.object, at);
       fkAt.set(next.id, at + next.columns.length - to.table.columns.length);
       tables.splice(tables.indexOf(to.table), 1, next);
+      // The declared columns now have their FK column IDs; FKs already built onto this table (its own included) follow.
+      const ids = new Map(declared.map((d) => [d.column.id, next.columns.find((x) => x.realizes === d.column.realizes)!.id]));
+      const follow = (id: string): string => ids.get(id) ?? id;
+      tables.forEach((t, i) => {
+        if (!t.foreignKeys?.some((f) => f.references.table === next.id && f.references.columns.some((id) => ids.has(id)))) return;
+        const foreignKeys = t.foreignKeys.map((f) => {
+          const [first, ...rest] = f.references.columns;
+          return f.references.table === next.id ? { ...f, references: { ...f.references, columns: [follow(first), ...rest.map(follow)] as [string, ...string[]] } } : f;
+        });
+        tables[i] = { ...t, foreignKeys };
+      });
     }
   };
 
@@ -241,6 +256,7 @@ export function physicalize(model: ModelDoc, registry?: RegistryView, patterns: 
     });
   }
 
+  keyLoops(inherits, ctx);
   duplicates(model, tables, ctx);
   return { physical: tables.sort(byId), diagnostics: withDiagnosticLevels(model.settings.diagnostics, ctx.diags) };
 }
@@ -298,6 +314,22 @@ function objectTables(model: ModelDoc, ctx: PhysCtx, pattern: (id: string) => Pa
     .filter(({ object }) => object.layers.includes('logical') && !realizedBySupertype(object, model.objects))
     .sort((a, b) => byId(a.object, b.object))
     .flatMap(({ object, path }) => pattern(object.physicalization?.pattern ?? '1:1').expand({ kind: 'object', object, path }, ctx));
+}
+
+/** A key inherited in a loop (D75): nothing supplies its value. Only key attributes can be referenced, so every loop is one. */
+function keyLoops(inherits: ReadonlyMap<string, { from: string | undefined; path: string }>, ctx: PhysCtx): void {
+  const seen = new Set<string>();
+  for (const start of [...inherits.keys()].sort()) {
+    const chain: string[] = [];
+    let id: string | undefined = start;
+    for (; id !== undefined && !seen.has(id); id = inherits.get(id)?.from) {
+      seen.add(id);
+      chain.push(id);
+    }
+    if (id === undefined || !chain.includes(id)) continue; // it ends at a value, or joins a chain already walked
+    const loop = [...chain.slice(chain.indexOf(id)), id].join(' -> ');
+    ctx.diags.push(diag('FK_ATTRIBUTE_INVALID', `${inherits.get(id)!.path}/fkOf`, id, `${id} takes its value from itself through fkOf (${loop}), so nothing supplies it.`, 'Remove fkOf from the attribute in the loop whose object first assigns the value.'));
+  }
 }
 
 /** Table names are unique per model and column names per table (case-insensitive, as in Databricks). */

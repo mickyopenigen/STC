@@ -645,7 +645,10 @@ describe('declared FK attributes (D43)', () => {
     expect(declared.diagnostics).toEqual([]);
     // Same columns; only the order differs: declared keeps its logical place, pinned (generated) follows the key (#223).
     const sorted = (m: ModelDoc) => physicalize(m).physical.map((t) => ({ ...t, columns: [...t.columns].sort((a, b) => (a.id < b.id ? -1 : 1)) }));
-    expect(sorted(withAttr(fkAttr))).toEqual(sorted(pinned));
+    // The declared one also realizes its attribute (D75).
+    const want = sorted(pinned);
+    Object.assign(want.flatMap((t) => t.columns).find((c) => c.name === 'acct_no')!, { realizes: 'att_acct_no' });
+    expect(sorted(withAttr(fkAttr))).toEqual(want);
     const out = physicalizeText(serialize(withAttr(fkAttr), modelKind));
     if (!out.ok) throw new Error(JSON.stringify(out.errors));
     expect(codes(out.text)).toEqual([]);
@@ -723,6 +726,140 @@ describe('declared FK attributes (D43)', () => {
     expect(applyOps(set.doc, [{ op: 'removeRelationship', id: 'rel_account_loan' }], modelKind)).toMatchObject({ ok: false, errors: [{ code: 'OP_STILL_REFERENCED' }] });
     const unset = applyOps(set.doc, [{ op: 'updateAttribute', id: 'att_acct_no', unset: ['fkOf'] }, { op: 'removeRelationship', id: 'rel_account_loan' }], modelKind);
     expect(unset.ok).toBe(true);
+  });
+});
+
+describe('identifying links and composite FKs (D75, #217)', () => {
+  // Loan 1:N Instalment 1:N Charge 1:N Waiver; each child but the last inherits its parent's whole key through fkOf.
+  const text = fx('instalments.model.json');
+  const base = doc(text);
+  type Obj = ModelDoc['objects'][number];
+  type Attr = Obj['attributes'][number];
+  const change = (m: ModelDoc, objectId: string, f: (o: Obj) => Obj): ModelDoc => ({ ...m, objects: m.objects.map((o) => (o.id === objectId ? f(o) : o)) });
+  const attr = (m: ModelDoc, id: string, set: Partial<Attr>): ModelDoc => ({ ...m, objects: m.objects.map((o) => ({ ...o, attributes: o.attributes.map((a) => (a.id === id ? { ...a, ...set } : a)) })) });
+  const rename = (m: ModelDoc, ids: Record<string, string>): ModelDoc => JSON.parse(Object.entries(ids).reduce((s, [a, b]) => s.replaceAll(`"${a}"`, `"${b}"`), JSON.stringify(m))) as ModelDoc;
+  const errors = (m: ModelDoc, registry?: RegistryView) => physicalize(m, registry).diagnostics.filter((d) => d.severity === 'error').map((d) => [d.code, d.path]);
+  /** `<source>: <table>(<columns>) -> <table>(<columns>)` by name; throws when a reference dangles. */
+  const fks = (physical: readonly PhysicalObject[], all: readonly PhysicalObject[] = physical): string[] =>
+    physical.flatMap((t) =>
+      (t.foreignKeys ?? []).map((f) => {
+        const names = (x: PhysicalObject, ids: readonly string[]): string => ids.map((id) => x.columns.find((c) => c.id === id.split(':').at(-1))!.name).join(', ');
+        const to = all.find((x) => x.id === f.references.table.split(':').at(-1))!;
+        return `${f.realizes}: ${t.name}(${names(t, f.columns)}) -> ${to.name}(${names(to, f.references.columns)})`;
+      }),
+    );
+  const chain = [
+    'rel_instalment_charge: charge(charged_loan, charged_instalment) -> instalment(loan_no, instalment_no)',
+    'rel_loan_instalment: instalment(loan_no) -> loan(loan_no)',
+    'rel_charge_waiver: waiver(charged_loan, charged_instalment, charge_no) -> charge(charged_loan, charged_instalment, charge_no)',
+  ];
+
+  it('carries the whole key down a chain, with every reference resolving, and matches its golden', () => {
+    const out = physicalizeText(text);
+    if (!out.ok) throw new Error(JSON.stringify(out.errors));
+    expect(fks(doc(out.text).physical)).toEqual(chain);
+    expectGolden(import.meta.url, 'physical.identifying.instalments.json', out.text);
+    expect(codes(out.text)).toEqual([]);
+    expect(physicalizeText(out.text)).toEqual({ ok: true, text: out.text, changed: false });
+  });
+
+  it.each([
+    ['parents first', { rel_loan_instalment: 'rel_a', rel_instalment_charge: 'rel_b', rel_charge_waiver: 'rel_c' }],
+    ['children first', { rel_loan_instalment: 'rel_c', rel_instalment_charge: 'rel_b', rel_charge_waiver: 'rel_a' }],
+    ['middle first', { rel_loan_instalment: 'rel_b', rel_instalment_charge: 'rel_a', rel_charge_waiver: 'rel_c' }],
+  ])('gives the same tables whatever the relationship ID order (%s)', (_, ids) => {
+    const m = rename(base, ids);
+    expect(errors(m)).toEqual([]);
+    expect(fkMappings(m).get(ids.rel_instalment_charge)!.ends[0]!.pairs.map((p) => [p.column, p.references.column, p.name.kind])).toEqual([
+      ['charged_loan', 'loan_no', 'fkOf'],
+      ['charged_instalment', 'instalment_no', 'fkOf'],
+    ]);
+    const back = Object.fromEntries(Object.entries(ids).map(([a, b]) => [b, a]));
+    expect(rename({ ...m, physical: physicalize(m).physical }, back).physical).toEqual(physicalize(base).physical);
+  });
+
+  it('a declared FK column keeps realizing its attribute, and leaving the key changes neither column ID nor name', () => {
+    // Only the loan link: nothing references the instalment, so its key may change freely.
+    const m: ModelDoc = { ...base, objects: base.objects.filter((o) => o.id === 'obj_loan' || o.id === 'obj_instalment'), relationships: base.relationships.filter((r) => r.id === 'rel_loan_instalment') };
+    const instalment = (x: ModelDoc) => physicalize(x).physical.find((t) => t.id === 'tbl_instalment')!;
+    const on = instalment(m);
+    expect(on.columns[0]).toEqual({ id: 'col_instalment__loan_no', name: 'loan_no', nullable: false, physicalType: 'STRING', realizes: 'att_instalment_loan', role: 'foreignKey' });
+    expect(on.primaryKey).toEqual(['col_instalment__loan_no', 'col_instalment__instalment_no']);
+    const off = instalment(attr(m, 'att_instalment_loan', { keyRole: undefined }));
+    expect(off.primaryKey).toEqual(['col_instalment__instalment_no']);
+    expect(off.columns.map((c) => [c.id, c.name])).toEqual(on.columns.map((c) => [c.id, c.name]));
+  });
+
+  it('a bridge onto a table with an inherited key carries the whole key', () => {
+    const m: ModelDoc = { ...base, relationships: base.relationships.map((r) => (r.id === 'rel_charge_waiver' ? { ...r, cardinality: 'M:N' } : r)) };
+    expect(errors(m)).toEqual([]);
+    expect(fks(physicalize(m).physical)).toContain('rel_charge_waiver: charge_waiver(charged_loan, charged_instalment, charge_no) -> charge(charged_loan, charged_instalment, charge_no)');
+  });
+
+  it('a registry link to a parent in another model carries its inherited key under its final column IDs', () => {
+    const customer = doc(customerText);
+    const reg = load(fx('registry.json'), registryKind);
+    if (!reg.ok) throw new Error(JSON.stringify(reg.errors));
+    const link = { ...reg.doc.links[0]!, id: 'lnk_owes', relationship: 'owes', to: 'instalments:obj_instalment' };
+    const v = createRegistryView({ ...reg.doc, models: [reg.doc.models[0]!, { id: 'instalments', path: 'instalments.model.json' }], links: [link] }, new Map([['customer', customer], ['instalments', base]]));
+    expect(errors(customer, v)).toEqual([]);
+    const { physical } = physicalize(customer, v);
+    expect(fks(physical, [...physical, ...physicalize(base).physical])).toContain('lnk_owes: owes(loan_no, instalment_no) -> instalment(loan_no, instalment_no)');
+  });
+
+  it('a parent with a surrogate key: the declared key attribute references it', () => {
+    const sk = change(base, 'obj_loan', (o) => ({ ...o, physicalization: { pattern: '1:1', params: { surrogateKey: { strategy: 'identity' } } } }));
+    const m = attr(attr(sk, 'att_instalment_loan', { logicalType: 'bigint', fkOf: { relationship: 'rel_loan_instalment' } }), 'att_charge_loan', { logicalType: 'bigint' });
+    expect(errors(m)).toEqual([]);
+    expect(fks(physicalize(m).physical)).toEqual([chain[0], 'rel_loan_instalment: instalment(loan_no) -> loan(loan_sk)', chain[2]]);
+  });
+
+  it('a parent with history (scd2) is referenced by its inherited business key when the link asks for it', () => {
+    const history = change(base, 'obj_instalment', (o) => ({ ...o, physicalization: { pattern: '1:1', history: 'scd2' } }));
+    const m: ModelDoc = { ...history, relationships: history.relationships.map((r) => (r.id === 'rel_instalment_charge' ? { ...r, physicalization: { params: { fkReferences: 'businessKey' } } } : r)) };
+    expect(physicalize(m).diagnostics.map((d) => d.code)).toEqual(['SCD2_FK_BUSINESS_KEY']);
+    expect(fks(physicalize(m).physical)).toEqual(chain);
+  });
+
+  it.each(['subtype.rollup', 'subtype.split'] as const)('%s: a child of a kind inherits the root key, itself inherited, and fkOf.attr names it', (pattern) => {
+    // Late instalment is a kind of Instalment; charges belong to the kind.
+    const kind: Obj = { id: 'obj_late_instalment', name: 'Late instalment', layers: ['logical'], supertype: 'obj_instalment', attributes: [{ id: 'att_days_late', name: 'Days late', logicalType: 'integer' }] };
+    const root = change(base, 'obj_instalment', (o) => ({ ...o, physicalization: { pattern } }));
+    const m: ModelDoc = { ...root, objects: [...root.objects, kind], relationships: root.relationships.map((r) => (r.id === 'rel_instalment_charge' ? { ...r, from: kind.id } : r)) };
+    const out = physicalizeText(serialize(m, modelKind));
+    if (!out.ok) throw new Error(JSON.stringify(out.errors));
+    expect(codes(out.text)).toEqual([]);
+    expect(fks(doc(out.text).physical)).toEqual(
+      pattern === 'subtype.rollup'
+        ? chain
+        : [chain[0]!.replace('-> instalment(', '-> late_instalment('), chain[1], 'obj_late_instalment: late_instalment(loan_no, instalment_no) -> instalment(loan_no, instalment_no)', chain[2]],
+    );
+  });
+
+  it('allows a self-reference outside the key', () => {
+    // An instalment that replaces another; rel_a sorts before the link that gives the instalment its loan column.
+    const m: ModelDoc = {
+      ...change(base, 'obj_instalment', (o) => ({
+        ...o,
+        attributes: [
+          ...o.attributes,
+          { id: 'att_replaced_loan', name: 'Replaced loan', logicalType: 'string', fkOf: { relationship: 'rel_a_replaces', attr: 'att_instalment_loan' } },
+          { id: 'att_replaced_no', name: 'Replaced no', logicalType: 'integer', fkOf: { relationship: 'rel_a_replaces', attr: 'att_instalment_no' } },
+        ],
+      })),
+      relationships: [...base.relationships, { id: 'rel_a_replaces', name: 'replaces', from: 'obj_instalment', to: 'obj_instalment', cardinality: '1:N' }],
+    };
+    expect(errors(m)).toEqual([]);
+    expect(fks(physicalize(m).physical)).toContain('rel_a_replaces: instalment(replaced_loan, replaced_no) -> instalment(loan_no, instalment_no)');
+  });
+
+  it('rejects a key inherited in a loop, once per loop: onto itself, or back through the parent', () => {
+    const found = (m: ModelDoc) => validateText('model', serialize(m, modelKind), { gate: 'validate' }).filter((d) => d.code !== 'PHYSICAL_DRIFT').map((d) => [d.code, d.path, d.objectId]);
+    const self = attr(base, 'att_loan_no', { fkOf: { relationship: 'rel_self' } });
+    expect(found({ ...self, relationships: [...base.relationships, { id: 'rel_self', name: 'self', from: 'obj_loan', to: 'obj_loan', cardinality: '1:N' }] })).toEqual([['FK_ATTRIBUTE_INVALID', '/objects/2/attributes/0/fkOf', 'att_loan_no']]);
+    // Loan's key comes from Instalment, whose loan comes from Loan; the undeclared instalment number is an ordinary FK column.
+    const back = attr(base, 'att_loan_no', { fkOf: { relationship: 'rel_back', attr: 'att_instalment_loan' } });
+    expect(found({ ...back, relationships: [...base.relationships, { id: 'rel_back', name: 'back', from: 'obj_instalment', to: 'obj_loan', cardinality: '1:N' }] })).toEqual([['FK_ATTRIBUTE_INVALID', '/objects/1/attributes/0/fkOf', 'att_instalment_loan']]);
   });
 });
 

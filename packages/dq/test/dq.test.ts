@@ -86,6 +86,12 @@ describe('toSql (duckdb)', () => {
     expect(businessKey(company, versioned)).toEqual(['att_party_number']);
   });
 
+  it('resolves declared FK attributes, and joins a composite FK on every column (D75)', () => {
+    const m = loadOk<ModelDoc>(read(new URL('../../core/test/__golden__/physical.identifying.instalments.json', import.meta.url)), modelKind);
+    const sql = seed(m).map(asExpectation).map((e) => `-- ${e.id}\n${toSql(e, 'duckdb', m)};\n`).join('\n');
+    expectGolden(import.meta.url, 'identifying.duckdb.sql', sql);
+  });
+
   it('quotes identifiers and string literals', () => {
     const e = { id: 'exp_q', name: 'q', severity: 'error', source: 'human', check: { kind: 'rowRule', object: 'obj_facility', expr: { op: 'eq', left: { attr: 'att_reference' }, right: { value: "O'Brien" } } } } as const;
     expect(toSql(e, 'duckdb', lending, view)).toBe(`SELECT * FROM "lending"."facility" WHERE ("reference" = 'O''Brien') IS FALSE`);

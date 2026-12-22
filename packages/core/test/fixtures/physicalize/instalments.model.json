@@ -1,0 +1,156 @@
+{
+  "$schema": "https://schemas.stc.invalid/model.schema.v1.json",
+  "formatVersion": "1.3",
+  "model": {
+    "description": "Fictional loans keyed down a chain of identifying relationships.",
+    "id": "instalments",
+    "name": "Instalments"
+  },
+  "settings": {
+    "targets": [
+      "databricks"
+    ]
+  },
+  "imports": [],
+  "vvls": [],
+  "objects": [
+    {
+      "attributes": [
+        {
+          "fkOf": {
+            "attr": "att_instalment_loan",
+            "relationship": "rel_instalment_charge"
+          },
+          "id": "att_charge_loan",
+          "keyRole": "primary",
+          "logicalType": "string",
+          "name": "Charged loan"
+        },
+        {
+          "fkOf": {
+            "attr": "att_instalment_no",
+            "relationship": "rel_instalment_charge"
+          },
+          "id": "att_charge_instalment",
+          "keyRole": "primary",
+          "logicalType": "integer",
+          "min": 1,
+          "name": "Charged instalment"
+        },
+        {
+          "id": "att_charge_no",
+          "keyRole": "primary",
+          "logicalType": "integer",
+          "name": "Charge no"
+        }
+      ],
+      "id": "obj_charge",
+      "layers": [
+        "logical"
+      ],
+      "name": "Charge"
+    },
+    {
+      "attributes": [
+        {
+          "description": "The loan this instalment repays.",
+          "fkOf": {
+            "attr": "att_loan_no",
+            "relationship": "rel_loan_instalment"
+          },
+          "id": "att_instalment_loan",
+          "keyRole": "primary",
+          "logicalType": "string",
+          "name": "Loan no"
+        },
+        {
+          "id": "att_instalment_no",
+          "keyRole": "primary",
+          "logicalType": "integer",
+          "min": 1,
+          "name": "Instalment no"
+        },
+        {
+          "id": "att_due_on",
+          "logicalType": "date",
+          "name": "Due on"
+        }
+      ],
+      "id": "obj_instalment",
+      "layers": [
+        "logical"
+      ],
+      "name": "Instalment"
+    },
+    {
+      "attributes": [
+        {
+          "id": "att_loan_no",
+          "keyRole": "primary",
+          "logicalType": "string",
+          "name": "Loan no"
+        },
+        {
+          "id": "att_principal",
+          "logicalType": "decimal",
+          "name": "Principal",
+          "precision": 18,
+          "scale": 2
+        }
+      ],
+      "id": "obj_loan",
+      "layers": [
+        "logical"
+      ],
+      "name": "Loan"
+    },
+    {
+      "attributes": [
+        {
+          "id": "att_waiver_id",
+          "keyRole": "primary",
+          "logicalType": "string",
+          "name": "Waiver id"
+        },
+        {
+          "id": "att_reason",
+          "logicalType": "string",
+          "name": "Reason"
+        }
+      ],
+      "id": "obj_waiver",
+      "layers": [
+        "logical"
+      ],
+      "name": "Waiver"
+    }
+  ],
+  "relationships": [
+    {
+      "cardinality": "1:N",
+      "from": "obj_charge",
+      "id": "rel_charge_waiver",
+      "name": "charge waiver",
+      "to": "obj_waiver",
+      "toOptional": false
+    },
+    {
+      "cardinality": "1:N",
+      "from": "obj_instalment",
+      "id": "rel_instalment_charge",
+      "name": "instalment charge",
+      "to": "obj_charge",
+      "toOptional": false
+    },
+    {
+      "cardinality": "1:N",
+      "from": "obj_loan",
+      "id": "rel_loan_instalment",
+      "name": "loan instalment",
+      "to": "obj_instalment",
+      "toOptional": false
+    }
+  ],
+  "physical": [],
+  "diagrams": []
+}

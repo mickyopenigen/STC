@@ -157,11 +157,11 @@ export const CODES = {
   FK_ATTRIBUTE_INVALID: {
     severity: 'error',
     gates: ALL,
-    description: 'An attribute declared as a relationship FK (fkOf, D43) is on the wrong side, does not match a key the relationship references, has a different physical type, or is declared or pinned twice.',
-    fix: "Point fkOf at a key the relationship references, match the key's physical type, or remove the duplicate declaration or pin.",
+    description: 'An attribute declared as a relationship FK (fkOf, D43) is on the wrong side, does not match a key the relationship references, has a different physical type, is declared or pinned twice, or takes its value from itself in a loop.',
+    fix: "Point fkOf at a key the relationship references, match the key's physical type, remove the duplicate declaration or pin, or break the loop.",
     explain:
       'An attribute may stand in for one FK column of a local 1:1 or 1:N relationship (fkOf). It must sit on the relationship\'s to object, reference a key the from end actually uses (see fkReferences), ' +
-      'have exactly the same physical type as that key (no widening: INT cannot reference BIGINT), and be the only declaration or pin for that column. M:N relationships use a bridge and cannot take declared FK attributes. ' +
+      'have exactly the same physical type as that key (no widening: INT cannot reference BIGINT), and be the only declaration or pin for that column. When keys are inherited (a key attribute that is itself fkOf), the chain must end at an attribute or surrogate key that supplies the value, not loop back. M:N relationships use a bridge and cannot take declared FK attributes. ' +
       'Fix the fkOf target or the attribute type (updateAttribute), or remove fkOf to let physicalization derive the column.',
   },
   REALIZES_LAYER_INVALID: {

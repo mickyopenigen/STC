@@ -213,6 +213,25 @@ describe('ddl-databricks alter mode', () => {
   });
 });
 
+describe('ddl-databricks with composite, inherited keys (D75)', () => {
+  const r = load(readFileSync(new URL('../../core/test/__golden__/physical.identifying.instalments.json', import.meta.url), 'utf8'), modelKind);
+  if (!r.ok) throw new Error(JSON.stringify(r.errors));
+
+  it('emits one composite FK per relationship, and the comments and CHECKs of declared FK attributes', () => {
+    const artifacts = ddlDatabricks.compile(r.doc, undefined, { checks: true });
+    golden('identifying', artifacts);
+    expect(artifacts[0]!.content).toContain('FOREIGN KEY (`charged_loan`, `charged_instalment`, `charge_no`) REFERENCES `main`.`instalments`.`charge` (`charged_loan`, `charged_instalment`, `charge_no`)');
+  });
+
+  it('altering a model physicalized before D75 adds only what the declared attributes had lost', () => {
+    const before = structuredClone(r.doc);
+    for (const c of before.physical.flatMap((t) => t.columns)) if (c.role === 'foreignKey') delete c.realizes;
+    const options = { mode: 'alter' as const, from: before, checks: true };
+    expect(ddlDatabricks.check!(r.doc, undefined, options)).toEqual([]);
+    golden('identifying-alter', ddlDatabricks.compile(r.doc, undefined, options));
+  });
+});
+
 describe('ddl-databricks FKs that do not reference the primary key (#101)', () => {
   // Unity Catalog rejects an FK constraint onto non-PK columns, so the FK columns stay plain and a comment says why.
   const physical = (m: ModelDoc, codes: string[] = []): ModelDoc => {
