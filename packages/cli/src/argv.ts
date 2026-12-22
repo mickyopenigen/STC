@@ -13,6 +13,12 @@ export interface CliOutput {
 
 const list = (v: string): string[] => v.split(',').filter(Boolean);
 const int = (v: string): number => Number(v);
+/** `field=value` -> [field, value]; the value may hold more `=`. */
+const assignment = (tok: string): [string, string] => {
+  const k = tok.indexOf('=');
+  if (k < 1) throw new CommanderError(2, 'stc.usage', `error: expected field=value, got '${tok}'`);
+  return [tok.slice(0, k), tok.slice(k + 1)];
+};
 
 interface OptionSchema {
   type?: unknown;
@@ -110,7 +116,7 @@ export async function runCli(
   leaf(program, 'show <file>', 'print a model', c.show, (file: string, o: object) => ({ file, ...o }))
     .option('--logical', 'the logical model view: leave out the generated physical layer and the diagrams')
     .option('--object <id>', 'one object only');
-  leaf(program, 'apply <file> <ops>', 'apply a JSON op batch (a file, or - for stdin), all or nothing', c.apply, (file: string, ops: string, o: object) => ({
+  leaf(program, 'apply <file> <ops>', 'apply a JSON op batch (a file, or - for stdin; stc schema ops prints the format), all or nothing', c.apply, (file: string, ops: string, o: object) => ({
     file,
     ops,
     ...o,
@@ -157,6 +163,17 @@ export async function runCli(
     .option('--to <id>', '(required)')
     .option('--cardinality <c>', '1:1, 1:N, M:N … (required)')
     .option('--id <id>');
+
+  const TARGET = 'by ID, by name, or as Object.Attribute';
+  leaf(program, 'rename <file> <target> <name>', `rename an object, attribute, relationship or value list, found ${TARGET}`, c.rename, (file: string, target: string, name: string, o: object) => ({ file, target, name, ...o }))
+    .option('--physical', 'rename the table or column too when its name is pinned')
+    .option('--dry-run', 'report the change; write nothing');
+  leaf(program, 'set <file> <target> <field=value...>', `set fields of one element, found ${TARGET}; field= clears one`, c.set, (file: string, target: string, fields: string[], o: object) => ({
+    file,
+    target,
+    fields: Object.fromEntries(fields.map(assignment)),
+    ...o,
+  })).option('--dry-run', 'report the change; write nothing');
 
   const registry = program.command('registry').description('manage registry.json');
   leaf(registry, 'add <id> <path>', 'register a model (creates registry.json if none is found)', c.registryAdd, (id: string, path: string, o: object) => ({

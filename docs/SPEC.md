@@ -279,6 +279,8 @@ stc show <file> [--logical] [--object id] --json      # --logical: no physical/d
 stc context [--question "…"] --json
 stc apply <file> <ops.json|-> [--dry-run]                   # D57; - reads stdin (#197); over MCP ops are inline
 stc add entity|attribute|vvl|rel …
+stc rename <file> <name|id> <new name> [--physical] [--dry-run]   # --physical: a pinned table/column name follows (#225, D76)
+stc set <file> <name|id> <field=value…> [--dry-run]         # #225
 stc physicalize <file|--registry> [--check]                 # --registry: D44
 stc registry add|link|list
 stc noosphere seed|add-term|add-synonym|add-rule|add-join-path|validate …

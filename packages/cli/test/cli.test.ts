@@ -247,6 +247,115 @@ describe('stc add', () => {
   });
 });
 
+describe('stc rename and stc set', () => {
+  /** product, with a legacy table and column name pinned, a second attribute called Status, and a value list. */
+  const legacy = async () => {
+    const ops = [
+      { op: 'addAttribute', objectId: 'obj_account', name: 'Status', logicalType: 'string' },
+      { op: 'addObject', name: 'Loan', layers: ['logical'], attributes: [{ name: 'Loan id', logicalType: 'bigint', fields: { keyRole: 'primary' } }, { name: 'Status', logicalType: 'string' }, { name: 'Balance', logicalType: 'decimal', fields: { precision: 18, scale: 2 } }] },
+      { op: 'addRelationship', name: 'Funds', from: 'obj_account', to: 'obj_loan', cardinality: '1:N' },
+      { op: 'addVvl', name: 'Loan status', values: [{ code: 'OPEN' }] },
+      { op: 'setPhysicalization', target: 'obj_account', physicalization: { pattern: '1:1', params: { tableName: 'acct_mst', columns: [{ attr: 'att_status', physicalName: 'stat_cd' }] } } },
+      { op: 'setPhysicalization', target: 'rel_funds', physicalization: { params: { fkColumns: [{ end: 'from', attr: 'att_account_id', name: 'acct_no' }] } } },
+    ];
+    writeFileSync(join(dir, 'ops.json'), JSON.stringify(ops));
+    expect((await stc('apply', PRODUCT, 'ops.json')).stderr).toBe('');
+  };
+  const doc = () => JSON.parse(read(PRODUCT));
+  const table = (id: string) => doc().physical.find((t: { id: string }) => t.id === id);
+
+  it('rename: by name, by Object.Attribute and by ID, for every kind of element', async () => {
+    await legacy();
+    for (const [target, name, id] of [
+      ['Loan', 'Facility', 'obj_loan'],
+      ['Facility.Status', 'Facility state', 'att_status_2'],
+      ['rel_funds', 'Finances', 'rel_funds'],
+      ['Loan status', 'Facility status', 'vvl_loan_status'],
+    ] as const) {
+      const r = await json('rename', PRODUCT, target, name);
+      expect(r.result).toMatchObject({ exitCode: 0, writes: [PRODUCT], data: { id, applied: [{ id, set: { name } }], pinned: [] } });
+    }
+    expect(table('tbl_loan')).toMatchObject({ name: 'facility' }); // no pin: the table follows by default
+    expect((await stc('validate', PRODUCT, '--strict')).exitCode).toBe(0);
+  });
+
+  it('rename: a pinned table or column keeps its name and says so; --physical renames it too', async () => {
+    await legacy();
+    const before = read(PRODUCT);
+    const dry = await stc('rename', PRODUCT, 'Account', 'Deposit account', '--dry-run');
+    expect(dry).toMatchObject({ exitCode: 0, stdout: 'Dry run: Renamed Account to Deposit account.\nThe table keeps its pinned name acct_mst. Add --physical to rename the table too.\n' });
+    expect(read(PRODUCT)).toBe(before);
+
+    const kept = await stc('rename', PRODUCT, 'Account', 'Deposit account', '--json');
+    expectGolden(import.meta.url, 'rename-pinned.json', kept.stdout);
+    expect(table('tbl_account').name).toBe('acct_mst');
+    const again = await stc('rename', PRODUCT, 'obj_account', 'Deposit account', '--physical');
+    expect(again.stdout).toContain('The table drops its pinned name acct_mst and follows the new name.');
+    expect(table('tbl_account').name).toBe('deposit_account');
+    expect(table('tbl_account').columns.map((c: { name: string }) => c.name)).toContain('stat_cd'); // only the element's own pin
+
+    await stc('rename', PRODUCT, 'Deposit account.Status', 'Account state', '--physical');
+    expect(table('tbl_account').columns.map((c: { name: string }) => c.name)).toContain('account_state');
+    // An FK column's name does not come from the relationship's name, so that pin stays and is not mentioned.
+    expect((await stc('rename', PRODUCT, 'Funds', 'Finances', '--physical')).stdout).toBe('Renamed Funds to Finances.\n');
+    expect(table('tbl_loan').columns.map((c: { name: string }) => c.name)).toContain('acct_no');
+  });
+
+  it('rename: a taken table name, an ambiguous or unknown target and a non-model file are refused, file untouched', async () => {
+    await legacy();
+    const before = read(PRODUCT);
+    expect((await json('rename', PRODUCT, 'Account', 'Loan', '--physical')).result).toMatchObject({ exitCode: 1, diagnostics: [{ code: 'NAMING_VIOLATION' }] });
+    const many = await stc('rename', PRODUCT, 'Status', 'State');
+    expect(many.exitCode).toBe(2);
+    expect(many.stderr).toContain('att_status (attribute Account.Status), att_status_2 (attribute Loan.Status)');
+    expect((await stc('rename', PRODUCT, 'Nope', 'State')).exitCode).toBe(2);
+    expect((await stc('rename', 'registry.json', 'product', 'x')).exitCode).toBe(2);
+    expect((await stc('rename', 'none.model.json', 'a', 'b')).exitCode).toBe(3);
+    expect(read(PRODUCT)).toBe(before);
+  });
+
+  it('set: reads each value as its field type, clears with field=, and --dry-run writes nothing', async () => {
+    await legacy();
+    const before = read(PRODUCT);
+    const args = ['set', PRODUCT, 'Loan.Status', 'length=10', 'nullable=false', 'default=1', 'synonyms=State, Phase', 'vvlRef=vvl_loan_status', 'description=a = b'];
+    const dry = await stc(...args, '--dry-run', '--json');
+    expectGolden(import.meta.url, 'set-dry-run.json', dry.stdout);
+    expect(read(PRODUCT)).toBe(before);
+    expect((await stc(...args)).stdout).toBe('Updated length, nullable, default, synonyms, vvlRef, description on Loan.Status.\n');
+    await stc('set', PRODUCT, 'Loan.Status', 'description=', 'length=20');
+    const status = doc().objects.find((o: { id: string }) => o.id === 'obj_loan').attributes.find((a: { name: string }) => a.name === 'Status');
+    expect(status).toEqual({ id: 'att_status_2', name: 'Status', logicalType: 'string', length: 20, nullable: false, default: '1', synonyms: ['State', 'Phase'], vvlRef: 'vvl_loan_status' });
+
+    const applied = async (...a: string[]) => (await json('set', PRODUCT, ...a)).result.data.applied[0].set;
+    expect(await applied('Balance', 'min=-0.5', 'max=99999999999999.99')).toEqual({ min: -0.5, max: '99999999999999.99' }); // too long for a number
+    expect(await applied('Funds', 'cardinality=1:1', 'toOptional=true')).toEqual({ cardinality: '1:1', toOptional: true });
+    expect(await applied('Loan', 'volumeEstimate=5000', 'tags=lending')).toEqual({ volumeEstimate: 5000, tags: ['lending'] });
+    expect(await applied('vvl_loan_status', 'description=Where a loan stands')).toEqual({ description: 'Where a loan stands' });
+  });
+
+  it('set: an unknown field lists the settable ones, a bad value the allowed ones; the file is untouched', async () => {
+    await legacy();
+    const before = read(PRODUCT);
+    const bad = async (...fields: string[]) => {
+      const r = await json('set', PRODUCT, 'Loan.Status', ...fields);
+      expect(r.exitCode).toBe(2);
+      return r.result.diagnostics.map((d: { message: string }) => d.message);
+    };
+    expect(await bad('colour=red', '__proto__=x')).toEqual([expect.stringMatching(/^colour is not a field .*Fields: .*nullable.*stc apply/), expect.stringMatching(/^__proto__ is not a field/)]);
+    const values = await bad('keyRole=foreign', 'nullable=maybe', 'length=x', 'description=fine');
+    expect(values).toHaveLength(3);
+    expect(values.join('\n')).toMatch(/keyRole=foreign: .*primary, alternate/);
+    expect(values.join('\n')).toMatch(/nullable=maybe: .*true or false/);
+    expect(values.join('\n')).toMatch(/length=x: must be integer/);
+    expect(await bad('fkOf=rel_funds')).toEqual([expect.stringContaining('stc apply')]);
+    expect(await bad('name=x')).toEqual([expect.stringContaining('stc rename')]);
+    expect(await bad('logicalType=')).toEqual([expect.stringContaining('cannot be cleared')]);
+    expect((await stc('set', PRODUCT, 'Loan.Status', 'description')).exitCode).toBe(2);
+    expect((await stc('set', PRODUCT, 'Loan.Status', 'vvlRef=vvl_nope')).exitCode).toBe(1); // well formed, but the model refuses it
+    expect(read(PRODUCT)).toBe(before);
+  });
+});
+
 describe('stc physicalize', () => {
   const mtime = (p: string): number => statSync(join(dir, p)).mtimeMs;
 

@@ -20,6 +20,12 @@
       "$ref": "#/$defs/add"
     },
     {
+      "$ref": "#/$defs/rename"
+    },
+    {
+      "$ref": "#/$defs/set"
+    },
+    {
       "$ref": "#/$defs/physicalize"
     },
     {
@@ -361,6 +367,71 @@
           "additionalProperties": false
         }
       ]
+    },
+    "rename": {
+      "title": "RenameInput",
+      "description": "stc rename <file> <target> <name> [--physical] [--dry-run]",
+      "type": "object",
+      "properties": {
+        "file": {
+          "type": "string",
+          "minLength": 1
+        },
+        "target": {
+          "description": "An object, attribute, relationship or value list: its ID, its name, or <object name>.<attribute name>.",
+          "type": "string",
+          "minLength": 1
+        },
+        "name": {
+          "$ref": "model.schema.v1.json#/$defs/name"
+        },
+        "physical": {
+          "description": "Also drop a pinned table or column name, so it follows the new name; refused when that name is taken or not allowed.",
+          "type": "boolean"
+        },
+        "dryRun": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "file",
+        "target",
+        "name"
+      ],
+      "additionalProperties": false
+    },
+    "set": {
+      "title": "SetInput",
+      "description": "stc set <file> <target> <field=value...> [--dry-run]",
+      "type": "object",
+      "properties": {
+        "file": {
+          "type": "string",
+          "minLength": 1
+        },
+        "target": {
+          "description": "An object, attribute, relationship or value list: its ID, its name, or <object name>.<attribute name>.",
+          "type": "string",
+          "minLength": 1
+        },
+        "fields": {
+          "description": "Field name -> value as text, read as the type the field has in the update op (stc schema ops); lists are comma-separated, empty text clears the field.",
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          },
+          "minProperties": 1
+        },
+        "dryRun": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "file",
+        "target",
+        "fields"
+      ],
+      "additionalProperties": false
     },
     "physicalize": {
       "title": "PhysicalizeInput",

@@ -1,0 +1,39 @@
+{
+  "ok": true,
+  "exitCode": 0,
+  "data": {
+    "applied": [
+      {
+        "id": "obj_account",
+        "op": "updateObject",
+        "set": {
+          "name": "Deposit account"
+        }
+      }
+    ],
+    "changed": true,
+    "dryRun": false,
+    "id": "obj_account",
+    "inverse": [
+      {
+        "id": "obj_account",
+        "op": "updateObject",
+        "set": {
+          "name": "Account"
+        }
+      }
+    ],
+    "physicalChanges": [],
+    "physicalized": true,
+    "pinned": [
+      {
+        "kind": "table",
+        "name": "acct_mst"
+      }
+    ]
+  },
+  "diagnostics": [],
+  "writes": [
+    "product/product.model.json"
+  ]
+}

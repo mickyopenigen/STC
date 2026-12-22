@@ -17,7 +17,7 @@ The examples use the fictional retail-lending fixture in `test/fixtures/lending/
 - **Human diagnostics** are grouped by file: `severity CODE path (op n): message`, then an indented `fix:` line (the
   hint, else the code's generic fix).
 - **Registry:** `--registry <path>` names `registry.json`; a bare `--registry` finds it by walking up from the file
-  (or the cwd). `apply` and `add` always check a model against the `registry.json` found by walking up, if there is one.
+  (or the cwd). `apply`, `add`, `rename` and `set` always check a model against the `registry.json` found by walking up, if there is one.
 - Human output goes to stdout on success and stderr on failure.
 
 ## Commands
@@ -310,6 +310,145 @@ $ stc add attribute product/product.model.json "Opened on" --object obj_account 
   "writes": [
     "product/product.model.json"
   ]
+}
+```
+
+### `stc rename <file> <target> <name> [--physical] [--dry-run]`
+
+Renames an object, attribute, relationship or value list, without writing an op batch. The ID never changes.
+`<target>` is an ID, an exact name, or `<object name>.<attribute name>`. A name that fits several elements is a usage
+error (exit 2) that lists their IDs. Like `stc apply`, the edit re-physicalizes in the same write.
+
+The table or column follows the new name, unless its name is pinned (`stc import` pins the names of existing tables).
+Then the rename still succeeds, the output says which pinned name stays, and `data.pinned` lists it. `--physical`
+drops that pin so the table or column is renamed too; if the new name is taken or not allowed, nothing is written
+(exit 1). It drops only that element's own pin: foreign key columns in other tables keep theirs. If the table is
+already deployed, only `stc compile ddl-databricks --mode alter` renames it and keeps the data; a create script makes
+a new, empty table.
+
+```text
+$ stc rename product/product.model.json Account "Deposit account"      # its table is pinned as acct_mst
+Renamed Account to Deposit account.
+The table keeps its pinned name acct_mst. Run stc rename "product/product.model.json" obj_account "Deposit account" --physical to rename the table too.
+```
+
+```json
+$ stc rename product/product.model.json Account "Deposit account" --json
+{
+  "ok": true,
+  "exitCode": 0,
+  "data": {
+    "applied": [
+      {
+        "id": "obj_account",
+        "op": "updateObject",
+        "set": {
+          "name": "Deposit account"
+        }
+      }
+    ],
+    "changed": true,
+    "dryRun": false,
+    "id": "obj_account",
+    "inverse": [
+      {
+        "id": "obj_account",
+        "op": "updateObject",
+        "set": {
+          "name": "Account"
+        }
+      }
+    ],
+    "physicalChanges": [],
+    "physicalized": true,
+    "pinned": [
+      {
+        "kind": "table",
+        "name": "acct_mst"
+      }
+    ]
+  },
+  "diagnostics": [],
+  "writes": [
+    "product/product.model.json"
+  ]
+}
+```
+
+### `stc set <file> <target> <field=value...> [--dry-run]`
+
+Sets fields of one object, attribute, relationship or value list, found like in `stc rename`. All fields go in as one
+op, so fields that need each other work: `logicalType=decimal precision=18 scale=2`.
+
+- The fields and their types come from the update ops (`stc schema ops`). An unknown field is a usage error that lists
+  the ones you can set; a value of the wrong type names what the field takes.
+- Lists are comma-separated and replace the whole list (`synonyms=State,Phase`). References take an ID (`vvlRef=vvl_loan_status`).
+- `field=` with no value clears the field.
+- Names change with `stc rename`. Fields with several parts (`fkOf`, `rules`, `distribution`), layers, physical options
+  and edits to several elements at once need `stc apply`.
+
+In the command layer `SetInput.fields` is an object of field name to text, e.g. `{ "nullable": "false" }`.
+
+```json
+$ stc set product/product.model.json Loan.Status length=10 nullable=false default=1 "synonyms=State, Phase" vvlRef=vvl_loan_status "description=a = b" --dry-run --json
+{
+  "ok": true,
+  "exitCode": 0,
+  "data": {
+    "applied": [
+      {
+        "id": "att_status_2",
+        "op": "updateAttribute",
+        "set": {
+          "default": "1",
+          "description": "a = b",
+          "length": 10,
+          "nullable": false,
+          "synonyms": [
+            "State",
+            "Phase"
+          ],
+          "vvlRef": "vvl_loan_status"
+        }
+      }
+    ],
+    "changed": true,
+    "dryRun": true,
+    "id": "att_status_2",
+    "inverse": [
+      {
+        "id": "att_status_2",
+        "op": "updateAttribute",
+        "unset": [
+          "length",
+          "nullable",
+          "default",
+          "synonyms",
+          "vvlRef",
+          "description"
+        ]
+      }
+    ],
+    "physicalChanges": [
+      {
+        "entity": "physicalColumn",
+        "fields": [
+          {
+            "after": false,
+            "before": true,
+            "path": "/nullable"
+          }
+        ],
+        "id": "col_loan__status_2",
+        "kind": "changed",
+        "parentId": "tbl_loan",
+        "section": "physical"
+      }
+    ],
+    "physicalized": true
+  },
+  "diagnostics": [],
+  "writes": []
 }
 ```
 

@@ -6,6 +6,7 @@ import {
   applyText,
   checkCanonical,
   diff as diffDocs,
+  findTargets,
   load,
   mergeText,
   modelKind,
@@ -13,12 +14,15 @@ import {
   parseJson,
   physicalizeText,
   registryKind,
+  renameOps,
   schemaDiagnostics,
+  setFieldsOp,
   slugify,
   validateText,
   type Change,
   type CodeInfo,
   type DocumentKind,
+  type EditTarget,
   type ErrorCode,
   type RegistryView,
 } from '@stc/core';
@@ -37,7 +41,9 @@ import {
   validateRegistryAddInput,
   validateRegistryLinkInput,
   validateRegistryListInput,
+  validateRenameInput,
   validateSchemaInput,
+  validateSetInput,
   validateShowInput,
   validateValidateInput,
   type AddInput,
@@ -56,7 +62,9 @@ import {
   type RegistryDoc,
   type RegistryLinkInput,
   type RegistryListInput,
+  type RenameInput,
   type SchemaInput,
+  type SetInput,
   type ShowInput,
   type ValidateInput,
 } from '@stc/schema';
@@ -248,21 +256,21 @@ async function discoveredView({ host }: CommandContext, file: string): Promise<R
   return r.ok ? r.reg.view : undefined;
 }
 
-/** Applies `ops` to a model or registry file in one atomic write; a model edit re-physicalizes unless `physicalize` is false (D73). */
+/** Applies `ops` to a model or registry file in one atomic write; a model edit re-physicalizes unless `physicalize` is false (D73); with 'required' it is refused when that fails (D76). */
 async function applyOpsToFile(
   ctx: CommandContext,
   file: string,
   ops: unknown,
   dryRun: boolean,
   registry?: RegistryView,
-  physicalize = true,
+  physicalize: boolean | 'required' = true,
 ): Promise<CommandResult<ApplyData>> {
   const kind = kindOf(file);
   if (kind === 'ontology') return usage('Ontology files have no ops in P0.');
   const f = rel(ctx.host, file);
   const text = await ctx.host.readText(file);
   const opCtx = { registry: registry ?? (kind === 'model' ? await discoveredView(ctx, file) : undefined) };
-  const r = kind === 'model' && physicalize ? applyModelText(text, ops, opCtx) : { ...applyText(kind, text, ops, opCtx), physicalized: false, warnings: [] };
+  const r = kind === 'model' && physicalize ? applyModelText(text, ops, opCtx, physicalize === 'required' && physicalize) : { ...applyText(kind, text, ops, opCtx), physicalized: false, warnings: [] };
   if (!r.ok) return fail(r.errors.map(inFile(f)));
   const data: ApplyData = { applied: r.applied, inverse: r.inverse, changed: r.changed, dryRun };
   if (kind === 'model') data.physicalized = r.physicalized;
@@ -331,6 +339,68 @@ export const add: CommandSpec<AddInput, ApplyData & { id: string }> = {
     return r.data && id ? { ...r, data: { ...r.data, id } } : { ...r, data: undefined };
   },
   renderHuman: (r) => (r.data ? `Added ${r.data.id}.` : ''),
+};
+
+// ── rename / set ─────────────────────────────────────────────────────────────
+
+type EditData = ApplyData & { id: string };
+
+/** The model and the one element `target` names; no match or several is a usage error. */
+async function findTarget({ host }: CommandContext, input: { file: string; target: string }): Promise<{ doc: ModelDoc; target: EditTarget } | { bad: CommandResult<never> }> {
+  const file = abs(host, input.file);
+  const f = rel(host, file);
+  if (kindOf(file) !== 'model') return { bad: usage(`${f} is not a model file.`) };
+  const r = load(await host.readText(file), modelKind);
+  if (!r.ok) return { bad: fail(r.errors.map(inFile(f))) };
+  const found = findTargets(r.doc, input.target);
+  if (found.length === 1) return { doc: r.doc, target: found[0]! };
+  if (!found.length) return { bad: usage(`${f} has no object, attribute, relationship or value list named ${input.target}; stc show lists them.`) };
+  return { bad: usage(`${input.target} is ambiguous in ${f}. Use one of these IDs: ${found.map((t) => `${t.id} (${t.kind} ${t.label})`).join(', ')}.`) };
+}
+
+export const rename: CommandSpec<RenameInput, EditData & { pinned: { kind: string; name: string }[] }> = {
+  name: 'rename',
+  inputSchema: def('rename'),
+  validateInput: validateRenameInput,
+  async run(input, ctx) {
+    const hit = await findTarget(ctx, input);
+    if ('bad' in hit) return hit.bad;
+    const { doc, target } = hit;
+    const { name, physical = false, dryRun = false } = input;
+    const { ops, pinned } = renameOps(doc, target, name, physical);
+    const r = await applyOpsToFile(ctx, abs(ctx.host, input.file), ops, dryRun, undefined, physical ? 'required' : true);
+    if (!r.data) return { ...r, data: undefined };
+    const again = dryRun ? 'Add --physical' : `Run stc rename ${JSON.stringify(input.file)} ${target.id} ${JSON.stringify(name)} --physical`;
+    return {
+      ...r,
+      data: { ...r.data, id: target.id, pinned: physical ? [] : pinned.map((p) => ({ kind: p.kind, name: p.name })) },
+      report: [
+        `${dryRun ? 'Dry run: ' : ''}Renamed ${target.label} to ${name}.`,
+        ...pinned.map((p) =>
+          physical ? `The ${p.kind} drops its pinned name ${p.name} and follows the new name.` : `The ${p.kind} keeps its pinned name ${p.name}. ${again} to rename the ${p.kind} too.`,
+        ),
+      ],
+    };
+  },
+  renderHuman: (r) => (r.report ?? []).join('\n'),
+};
+
+export const set: CommandSpec<SetInput, EditData> = {
+  name: 'set',
+  inputSchema: def('set'),
+  validateInput: validateSetInput,
+  async run(input, ctx) {
+    const hit = await findTarget(ctx, input);
+    if ('bad' in hit) return hit.bad;
+    const built = setFieldsOp(hit.target, input.fields);
+    if (!built.ok) return { ...usage(''), diagnostics: built.errors.flatMap((message) => usage(message).diagnostics) };
+    const dryRun = input.dryRun ?? false;
+    const r = await applyOpsToFile(ctx, abs(ctx.host, input.file), [built.op], dryRun);
+    if (!r.data) return { ...r, data: undefined };
+    const done = `Updated ${Object.keys(input.fields).join(', ')} on ${hit.target.label}${r.data.changed ? '' : ' (no change)'}.`;
+    return { ...r, data: { ...r.data, id: hit.target.id }, report: [`${dryRun ? 'Dry run: ' : ''}${done}`] };
+  },
+  renderHuman: (r) => (r.report ?? []).join('\n'),
 };
 
 // ── registry ─────────────────────────────────────────────────────────────────
@@ -788,4 +858,4 @@ export const explain: CommandSpec<ExplainInput, ExplainData> = {
   },
 };
 
-export const commands = { init, validate, show, apply, add, physicalize, registryAdd, registryLink, registryList, diff, compile, importDdl, importUnityCatalog, merge, schema, explain };
+export const commands = { init, validate, show, apply, add, rename, set, physicalize, registryAdd, registryLink, registryList, diff, compile, importDdl, importUnityCatalog, merge, schema, explain };
