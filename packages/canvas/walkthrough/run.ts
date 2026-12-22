@@ -57,8 +57,9 @@ async function act(fn) {
   return rejected.map((d) => `${d.code}: ${d.message}`).join('; ');
 }
 
+/** Opens the Advanced section; Conceptual has none (#206). */
 async function openAdvanced() {
-  if (!(await pop().locator('.stc-advanced[open]').count())) await pop().locator('.stc-advanced > summary').click();
+  if (await pop().locator('.stc-advanced:not([open])').count()) await pop().locator('.stc-advanced > summary').click();
 }
 async function openProps(name) {
   if (await isOpen()) await pop().getByRole('button', { name: 'Close properties' }).click();
@@ -276,6 +277,7 @@ const steps = {
     );
   },
   'obj-grain': async () => {
+    await openProps('Customer');
     const rej = await setText('Grain', 'One row per customer version.');
     const v = (await obj('Customer')).grain;
     return (v === 'One row per customer version.' ? PASS : FAIL)(`grain = ${JSON.stringify(v)} ${rej}`);

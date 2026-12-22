@@ -83,34 +83,9 @@
         "e": "The box grows with the text up to a limit, then scrolls; Enter saves, Shift+Enter starts a new line."
       },
       {
-        "id": "obj-grain",
-        "t": "Grain: “One row per customer version.”"
-      },
-      {
-        "id": "obj-volume",
-        "t": "Volume estimate: 50000. Try typing “lots”.",
-        "e": "“Enter a number.”"
-      },
-      {
-        "id": "obj-temporal",
-        "t": "Keep history: choose Keep every version (SCD2).",
-        "e": "Options: Overwrite (not set), Keep every version (SCD2), Snapshot, Event log."
-      },
-      {
         "id": "obj-bk",
         "t": "Find “Key:” under the fields. It is read-only: you will set the key in step 05.",
         "e": "“Key: (none: set Key to Primary on an attribute)”. There is no business-key field; the Primary attributes are the business key."
-      },
-      {
-        "id": "obj-realizes",
-        "t": "Implements (object IDs): look at it, leave empty.",
-        "s": "Raw object IDs as comma-separated text."
-      },
-      {
-        "id": "obj-rules",
-        "t": "Rules (JSON): look at it, leave empty.",
-        "e": "The empty box shows a worked example (e.g. […]) of the JSON it takes.",
-        "s": "Free JSON textarea; invalid JSON shows “Enter valid JSON.”"
       },
       {
         "id": "obj-delete-btn",
@@ -130,13 +105,38 @@
       },
       {
         "id": "layers-box",
-        "t": "Switch back to Conceptual, open each object's panel and tick logical under Advanced → Layers.",
+        "t": "Switch back to Conceptual, open each object's panel and tick logical under Layers.",
         "e": "You can't untick both boxes."
       },
       {
         "id": "logical-shown",
         "t": "Switch to Logical again.",
         "e": "Three boxes, now with room for attribute rows."
+      },
+      {
+        "id": "obj-grain",
+        "t": "Open Customer's panel and its Advanced section, which Conceptual does not show. Grain: “One row per customer version.”"
+      },
+      {
+        "id": "obj-volume",
+        "t": "Volume estimate: 50000. Try typing “lots”.",
+        "e": "“Enter a number.”"
+      },
+      {
+        "id": "obj-temporal",
+        "t": "Keep history: choose Keep every version (SCD2).",
+        "e": "Options: Overwrite (not set), Keep every version (SCD2), Snapshot, Event log."
+      },
+      {
+        "id": "obj-realizes",
+        "t": "Implements (object IDs): look at it, leave empty.",
+        "s": "Raw object IDs as comma-separated text."
+      },
+      {
+        "id": "obj-rules",
+        "t": "Rules (JSON): look at it, leave empty.",
+        "e": "The empty box shows a worked example (e.g. […]) of the JSON it takes.",
+        "s": "Free JSON textarea; invalid JSON shows “Enter valid JSON.”"
       }
     ]
   },
