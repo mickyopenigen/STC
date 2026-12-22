@@ -217,6 +217,28 @@ describe('ghosts and views', () => {
     expect(buildState(text, 1).importedVvls).toBeUndefined();
   });
 
+  it('sends where other models use this one\'s lists, and posts again only when another model changes that (#235)', async () => {
+    let product = exampleText('product/product.model.json');
+    let reads = 0;
+    const read = (p: string) => (reads++, p.endsWith('product.model.json') ? Promise.resolve(product) : readFile(p, 'utf8').catch(() => undefined));
+    const posted: StateMessage[] = [];
+    const s = new Session(new FakeDoc(exampleText(REFERENCE)), (m) => m.type === 'state' && posted.push(m), async () => (await workspaceRegistry(join(MODELS, 'reference'), read))?.view);
+    await s.refreshUses(); // the canvas is not listening yet
+    expect([reads, posted.length]).toEqual([0, 0]);
+    await s.receive({ type: 'ready' });
+    const uses = () => posted.at(-1)!.vvlUsesElsewhere?.map((u) => `${u.vvlId}: ${u.modelName} ${u.objectName} ${u.attributeName}`);
+    expect(uses()).toEqual(['vvl_country: Customer Address Country', 'vvl_currency: Product Account Currency', 'vvl_product_type: Product Loan Product type']);
+    product = product.replace('"name": "Product"', '"name": "Product"  ');
+    await s.refreshUses();
+    expect(posted).toHaveLength(1);
+    const r = applyText('model', product, [{ op: 'updateAttribute', id: 'att_currency', set: { name: 'Money' } }]);
+    if (!r.ok) throw new Error(JSON.stringify(r.errors));
+    product = r.text;
+    await s.refreshUses();
+    expect(posted).toHaveLength(2);
+    expect(uses()).toContain('vvl_currency: Product Account Money');
+  });
+
   it('holds a landscape request until the canvas has had its first state', async () => {
     const { posted, s } = session(exampleText(REFERENCE));
     s.showLandscape();
