@@ -3,6 +3,7 @@
 // writes the result back as one minimal edit (one undo step), then posts fresh state.
 import { applyModelText, CODES, load, modelKind, validateText, type Diagnostic, type RegistryView } from '@stc/core';
 import { vvlUsesElsewhere } from '@stc/core/query';
+import { problemText } from '@stc/canvas/problems';
 import type { CanvasToHost, GhostObject, HostToCanvas, ImportedVvl, StateMessage } from '@stc/canvas';
 import type { ModelDoc } from '@stc/schema';
 
@@ -42,9 +43,17 @@ export function buildState(text: string, version: number, registry?: RegistryVie
 /** Fills each diagnostic's missing `hint` with its code's generic fix text. */
 export const withHints = (diags: Diagnostic[]): Diagnostic[] => diags.map((d) => (d.hint ? d : { ...d, hint: CODES[d.code].fix }));
 
-/** Objects of other registry models that this model's diagrams place (`<modelId>:<objectId>`), sorted by ref. */
+/** The first of `errors` for a notification, in the canvas's words: names, not ids. `text` is the model they are about. */
+export function errorText(text: string, errors: readonly Diagnostic[]): string {
+  const loaded = load(text, modelKind);
+  return loaded.ok ? problemText(loaded.doc, errors[0]!) : errors[0]!.message;
+}
+
+/** Objects of other registry models that this model's diagrams place or registry links join (the landscape names them), sorted by ref. */
 export function ghostsFor(doc: ModelDoc, registry: RegistryView): GhostObject[] {
-  const refs = [...new Set(doc.diagrams.flatMap((d) => d.nodes.map((n) => n.ref)).filter((r) => r.includes(':')))].sort();
+  const placed = doc.diagrams.flatMap((d) => d.nodes.map((n) => n.ref)).filter((r) => r.includes(':'));
+  const linked = registry.doc.links.flatMap((l) => [l.from, l.to]).filter((r) => !r.startsWith(`${doc.model.id}:`));
+  const refs = [...new Set([...placed, ...linked])].sort();
   return refs.flatMap((ref) => {
     const at = ref.indexOf(':');
     const objects = registry.model(ref.slice(0, at))?.objects ?? [];

@@ -16,9 +16,9 @@ const Cluster = memo(function Cluster({ data }: NodeProps<Node<ClusterNode['data
   );
 });
 
-const Member = memo(function Member({ data, id }: NodeProps<Node<MemberNode['data']>>) {
+const Member = memo(function Member({ data }: NodeProps<Node<MemberNode['data']>>) {
   return (
-    <div className="stc-node stc-member" title={id}>
+    <div className="stc-node stc-member" title={data.name}>
       <Anchors />
       <div className="stc-node-header">{data.name}</div>
     </div>

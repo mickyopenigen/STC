@@ -404,15 +404,24 @@ function physicalGraph(
   const edges: ViewEdge[] = tables.flatMap((t) =>
     (t.foreignKeys ?? [])
       .filter((f) => shown.has(f.references.table))
-      .map((f, i) => ({
-        id: `${t.id}#fk${i}`,
-        // Drawn from the referenced (parent) table to the FK table, as logical edges run from parent to child.
-        source: f.references.table,
-        target: t.id,
-        type: 'crowsfoot' as const,
-        // The FK side is "many" unless the realized relationship is 1:1.
-        data: { label: realized(f.realizes)?.name ?? f.realizes, fromEnd: 'one' as const, toEnd: realized(f.realizes)?.cardinality === '1:1' ? ('one' as const) : ('many' as const) },
-      })),
+      .map((f, i) => {
+        const ref = byId.get(f.references.table)!;
+        return {
+          id: `${t.id}#fk${i}`,
+          // Drawn from the referenced (parent) table to the FK table, as logical edges run from parent to child.
+          source: f.references.table,
+          target: t.id,
+          type: 'crowsfoot' as const,
+          data: {
+            // A kind's table links to its parent kind's by the key they share, not by a relationship.
+            label: realized(f.realizes)?.name ?? (f.realizes.startsWith('obj_') ? 'kind of' : `link to ${ref.name}`),
+            fromEnd: 'one' as const,
+            // The FK side is "many" unless the realized relationship is 1:1.
+            toEnd: realized(f.realizes)?.cardinality === '1:1' ? ('one' as const) : ('many' as const),
+            title: `${t.name} holds the foreign key: ${f.columns.map((c, k) => pairText(t.name, colName(t, c), ref.name, colName(ref, f.references.columns[k]!))).join('; ')}`,
+          },
+        };
+      }),
   );
   return { nodes, edges };
 }

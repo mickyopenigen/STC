@@ -1,11 +1,14 @@
 // #89: diagnostics on the canvas: badges, the Problems drawer, revealing an element and quick-fix buttons.
 import { afterEach, describe, expect, it } from 'vitest';
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
-import type { Diagnostic } from '@stc/core';
+import { readdirSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { applyOps, load, modelKind, physicalizeText, validateText, type Diagnostic } from '@stc/core';
+import type { ModelDoc } from '@stc/schema';
 import { Canvas } from '../src/components/Canvas.js';
 import type { CanvasToHost, StateMessage } from '../src/protocol.js';
 import type { ViewLayer } from '../src/view/graph.js';
-import { problemCounts, problemTarget } from '../src/view/problems.js';
+import { problemCounts, problemHint, problemTarget, problemText, fixTitle, where } from '../src/view/problems.js';
 import { exampleModel, exampleRegistry } from './examples.js';
 
 afterEach(cleanup);
@@ -14,7 +17,7 @@ const doc = exampleModel('customer');
 const d = (severity: Diagnostic['severity'], path: string, extra: Partial<Diagnostic> = {}): Diagnostic =>
   ({ code: severity === 'error' ? 'VVL_UNKNOWN' : 'NAMING_STYLE', severity, path, objectId: null, message: `${severity} at ${path}`, hint: `hint for ${path}`, ...extra }) as Diagnostic;
 
-const attrError = d('error', '/objects/0/attributes/1/vvlRef', { fixes: [{ title: 'Regenerate', ops: [], physicalize: true }] });
+const attrError = d('error', '/objects/0/attributes/1/vvlRef', { fixes: [{ title: 'Run stc physicalize', ops: [], physicalize: true }] });
 const relWarning = d('warning', '/relationships/0/name');
 const tableWarning = d('warning', '/physical/0/name');
 const modelWarning = d('warning', '/settings/naming');
@@ -51,7 +54,8 @@ describe('canvas problems', () => {
     expect(badges('obj_customer')).toEqual(['1 warning']);
     expect(drawer()?.open).toBe(true); // errors open it
     expect([...drawer()!.querySelectorAll('h3')].map((h) => h.textContent)).toEqual(['Address', 'Customer address', 'Customer', 'Model']);
-    for (const x of [modelWarning, attrError, relWarning]) expect(within(drawer()!).getByText(`Fix: ${x.hint}`)).toBeTruthy();
+    for (const at of ['Model settings › naming', 'Address › Line 1 › Code list', 'Customer address › Name']) expect(within(drawer()!).getByText(`Fix: hint for ${at}`)).toBeTruthy();
+    expect(within(drawer()!).getByTitle('Address › Line 1 › Code list')).toBeTruthy(); // not a JSON pointer
     expect(document.querySelector('.stc-banner-error')).toBeNull(); // the drawer replaces the error banner
   });
 
@@ -76,7 +80,87 @@ describe('canvas problems', () => {
 
   it('a quick-fix button posts its ops as one batch, with physicalize when the fix asks for it', () => {
     const { posted } = setup([attrError]);
-    fireEvent.click(screen.getByRole('button', { name: 'Regenerate' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Regenerate the tables' }));
     expect(posted).toEqual([{ type: 'ops', baseVersion: 7, ops: [], physicalize: true }]);
+  });
+});
+
+// #207: names, not ids, pointers or decision numbers.
+describe('problem words', () => {
+  const FIXTURES = join(import.meta.dirname, '../../core/test/fixtures/errors');
+  const INTERNAL = /\/(objects|relationships|physical|vvls|settings)\b|\(D\d+\)|\((add|update|remove|assign)[A-Z]/;
+  const ids = (doc: ModelDoc) => [...doc.objects.flatMap((o) => [o, ...o.attributes]), ...doc.relationships, ...doc.vvls, ...doc.physical.flatMap((t) => [t, ...t.columns])].map((x) => x.id);
+
+  /** Fixtures often use an element's id as its name; give each a name that cannot be mistaken for one. */
+  const renamed = (doc: ModelDoc): ModelDoc => {
+    const m = structuredClone(doc);
+    [...m.objects.flatMap((o) => [o, ...o.attributes]), ...m.relationships, ...m.vvls, ...m.physical.flatMap((t) => [t, ...t.columns])].forEach((x, i) => (x.name = `Name ${i}`));
+    return m;
+  };
+
+  // Every core fixture that loads: whatever code comes later is covered by the fallback too.
+  const cases = readdirSync(FIXTURES).flatMap((code) => {
+    const files = readdirSync(join(FIXTURES, code));
+    if (!files.includes('input.json') || files.includes('base.json')) return [];
+    const input = readFileSync(join(FIXTURES, code, 'input.json'), 'utf8');
+    const model = load(input, modelKind);
+    if (!model.ok) return [];
+    const applied = files.includes('ops.json') && applyOps(model.doc, JSON.parse(readFileSync(join(FIXTURES, code, 'ops.json'), 'utf8')), modelKind);
+    const found = applied ? (applied.ok ? [] : applied.errors) : validateText('model', input, { gate: 'validate' });
+    return found.length ? [{ code, model: renamed(model.doc), found }] : [];
+  });
+
+  it('covers most codes', () => expect(cases.length).toBeGreaterThan(20));
+
+  it.each(cases)('$code: no id of the model, JSON pointer, op name or decision number', ({ model, found }) => {
+    for (const x of found)
+      for (const text of [problemText(model, x), problemHint(model, x) ?? '', where(model, x.path), ...(x.fixes ?? []).map((f) => fixTitle(model, f))]) {
+        expect(text).not.toMatch(INTERNAL);
+        for (const id of ids(model)) expect(text.split(/[^\w]+/)).not.toContain(id);
+      }
+  });
+
+  const product = exampleModel('product');
+  const edited = (change: (m: ModelDoc) => void): ModelDoc => {
+    const m = structuredClone(product);
+    change(m);
+    return m;
+  };
+  const obj = (m: ModelDoc, id: string) => m.objects.find((o) => o.id === id)!;
+  const noKeys = (m: ModelDoc, id: string) => obj(m, id).attributes.forEach((a) => delete a.keyRole);
+  const refusal = (m: ModelDoc) => {
+    const r = physicalizeText(JSON.stringify(m), {});
+    return r.ok ? [] : r.errors.map((e) => problemText(m, e));
+  };
+
+  it('says which panel field to change when Physicalize is refused', () => {
+    expect(refusal(edited((m) => (noKeys(m, 'obj_account'), delete obj(m, 'obj_account').physicalization)))).toContain(
+      '"Account loans" points to Account, which has no key. On Account, set Key to Primary on an attribute, or set Surrogate key › Key kind under Physicalization.',
+    );
+    expect(
+      refusal(edited((m) => (noKeys(m, 'obj_loan'), (obj(m, 'obj_loan').physicalization = { pattern: '1:1', history: 'scd2', params: { surrogateKey: { strategy: 'none' } } })))),
+    ).toContain('Loan keeps history but has no key, so its versions cannot be told apart. Set Key to Primary on an attribute, or set Surrogate key › Key kind to a generated number or UUID.');
+  });
+
+  it('says which table is out of date, and to fix errors first while Physicalize would refuse', () => {
+    const drift = (m: ModelDoc) => validateText('model', JSON.stringify(m), { gate: 'validate' }).filter((x) => x.code === 'PHYSICAL_DRIFT').map((x) => problemText(m, x));
+    const missing = edited((m) => (m.physical = m.physical.filter((t) => t.id !== 'tbl_loan')));
+    expect(drift(missing)).toContain('There is no table for Loan yet. Run STC: Physicalize to regenerate the tables.');
+    const old = edited((m) => (m.physical.find((t) => t.id === 'tbl_loan')!.name = 'old_loan'));
+    expect(drift(old)).toEqual(['Table old_loan does not match the logical model. Run STC: Physicalize to regenerate the tables.']);
+    const blocked = edited((m) => (noKeys(m, 'obj_account'), delete obj(m, 'obj_account').physicalization));
+    expect(drift(blocked).every((t) => t.endsWith("Fix this model's errors first, then run STC: Physicalize."))).toBe(true);
+  });
+
+  it('leaves refs to other models and unknown ids readable as they are, so nothing is hidden', () => {
+    const say = (message: string) => problemText(product, { code: 'FUTURE_CODE', severity: 'error', path: '', objectId: null, message } as unknown as Diagnostic);
+    expect(say('obj_loan and customer:obj_loan and obj_nope at /objects/0/attributes/0 (D23).')).toBe(
+      `Loan and customer:obj_loan and obj_nope at ${product.objects[0]!.name} › ${product.objects[0]!.attributes[0]!.name}.`,
+    );
+  });
+
+  it('names the panel field of a reference that points at nothing', () => {
+    const m = edited((x) => (x.relationships.find((r) => r.id === 'rel_account_loans')!.from = 'obj_gone'));
+    expect(validateText('model', JSON.stringify(m), { gate: 'validate' }).map((e) => problemText(m, e))).toContain('"Account loans": the object in From does not exist. Pick another in From, or delete the relationship.');
   });
 });

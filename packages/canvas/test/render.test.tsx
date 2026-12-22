@@ -101,9 +101,9 @@ describe('physical layer', () => {
     const { host, posted } = fakeHost();
     render(<Canvas state={stateFor(exampleModel('customer'))} layer="physical" onLayerChange={() => {}} host={host} />);
     fireEvent.focusIn(screen.getByText('customer_number').closest('li')!);
-    const note = byLabel('note', 'What drives col_customer__customer_number');
+    const note = byLabel('note', 'What drives customer.customer_number');
     expect(note.textContent).toContain('scd2');
-    fireEvent.click(byLabel('button', 'Go to source: Customer number (att_customer_number)'));
+    fireEvent.click(byLabel('button', 'Go to source: Customer › Customer number'));
     expect(posted).toEqual([{ type: 'goToSource', location: { file: 'model', modelId: 'customer', id: 'att_customer_number', path: '/objects/1/attributes/0' } }]);
   });
 
@@ -111,7 +111,7 @@ describe('physical layer', () => {
     const { host, posted } = fakeHost();
     render(<Canvas state={stateFor(exampleModel('customer'))} layer="physical" onLayerChange={() => {}} host={host} />);
     fireEvent.mouseEnter(screen.getByText('holds', { exact: false, selector: '.stc-node-header' }));
-    fireEvent.click(byLabel('button', 'Go to source: holds (lnk_holds)'));
+    fireEvent.click(byLabel('button', 'Go to source: holds'));
     expect(posted[0]).toMatchObject({ type: 'goToSource', location: { file: 'registry', id: 'lnk_holds' } });
   });
 

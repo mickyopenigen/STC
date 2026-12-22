@@ -179,7 +179,7 @@ describe('landscapeGraph', () => {
       ['product:obj_account', 'obj_account'],
     ]);
     expect(g.edges).toEqual([
-      { id: 'lnk_holds', source: 'customer:obj_customer', target: 'product:obj_account', type: 'crowsfoot', data: { title: 'Each Customer has many obj_account; each obj_account belongs to many Customer.', label: 'holds', fromEnd: 'many', toEnd: 'many' } },
+      { id: 'lnk_holds', source: 'customer:obj_customer', target: 'product:obj_account', type: 'crowsfoot', ariaLabel: 'holds. Each Customer has many obj_account; each obj_account belongs to many Customer.', data: { title: 'Each Customer has many obj_account; each obj_account belongs to many Customer.', label: 'holds', fromEnd: 'many', toEnd: 'many' } },
     ]);
     for (const n of g.nodes) expect([n.position.x % GRID, n.position.y % GRID]).toEqual([0, 0]);
   });

@@ -119,7 +119,7 @@ export function AttrList({
             <button
               type="button"
               className={cls}
-              title={a.id}
+              title={a.name}
               data-attr={a.id}
               aria-pressed={selectedId === a.id}
               onClick={(e) => {
@@ -133,7 +133,7 @@ export function AttrList({
             {connectable && <RowHandles id={a.id} isKey={!!a.key} />}
           </li>
         ) : (
-          <li key={a.id} className={cls} title={a.id}>
+          <li key={a.id} className={cls} title={a.name}>
             {cells}
           </li>
         );
@@ -150,7 +150,7 @@ export const ObjectNode = memo(function ObjectNode({ data, isConnectable }: Node
     <div className="stc-node" role="group" aria-label={`Object ${data.name}`}>
       <Anchors connectable={isConnectable} />
       <div className="stc-node-bar">
-        <button type="button" className="stc-node-header" title={data.id} onClick={() => select({ kind: 'object', id: data.id })}>
+        <button type="button" className="stc-node-header" title={data.name} onClick={() => select({ kind: 'object', id: data.id })}>
           {data.name}
           <ProblemBadge counts={data.problems as ProblemCounts | undefined} />
         </button>

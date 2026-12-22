@@ -1,8 +1,9 @@
 // Pure mapping of diagnostics onto canvas elements, for node/edge badges and the Problems drawer. Reads only.
-import type { Diagnostic } from '@stc/core';
+import type { Diagnostic, Fix } from '@stc/core';
 import { rootOf } from '@stc/core/query';
-import type { ModelDoc } from '@stc/schema';
+import type { ModelDoc, ModelObject, Relationship } from '@stc/schema';
 import type { Selection } from '../components/context.js';
+import { FIELD_LABELS, objectParams, relationshipParams } from './fields.js';
 
 export interface ProblemCounts {
   errors: number;
@@ -42,17 +43,146 @@ export function problemTarget(doc: ModelDoc, d: Diagnostic): ProblemTarget {
   return { element: null, group: 'Model', selection: null };
 }
 
+/** The name behind a local id, or undefined: `Email (in Customer)` for an attribute, `customer.email` for a column. */
+export function nameOf(doc: ModelDoc, id: string): string | undefined {
+  const named = [...doc.objects, ...doc.vvls, ...doc.diagrams, ...doc.physical].find((x) => x.id === id);
+  if (named) return named.name;
+  const rel = doc.relationships.find((x) => x.id === id);
+  if (rel) return `"${rel.name}"`; // quoted: a relationship's name often reads like part of the sentence
+  for (const o of doc.objects) for (const a of o.attributes) if (a.id === id) return `${a.name} (in ${o.name})`;
+  for (const t of doc.physical) for (const c of t.columns) if (c.id === id) return `${t.name}.${c.name}`;
+  return undefined;
+}
+
+const PARAM_LABELS: Readonly<Record<string, string>> = Object.fromEntries(
+  [relationshipParams, objectParams].flatMap((m) => Object.entries(m).flatMap(([k, p]) => [...Object.entries(p.fields ?? {}).map(([f, x]) => [f, x.title]), [k, p.title]])),
+);
+/** Sections whose key says nothing beside the name of the item in them. */
+const UNNAMED: ReadonlySet<string> = new Set(['objects', 'relationships', 'vvls', 'diagrams', 'physical', 'attributes', 'params']);
+
+/** Where a JSON pointer lands, in the panel's words: `Loan › Physicalization › Table name`. */
+export function where(doc: ModelDoc, pointer: string): string {
+  const keys = pointer.split('/').slice(1);
+  const inParams = keys.includes('params');
+  const label = (k: string): string => {
+    if (k === 'settings') return 'Model settings';
+    if (k === 'physicalization') return 'Physicalization';
+    if (k === 'pattern' && keys.includes('physicalization')) return 'Pattern';
+    return (inParams ? PARAM_LABELS[k] : FIELD_LABELS[k]) ?? k;
+  };
+  const out: string[] = [];
+  let node: unknown = doc;
+  for (const k of keys) {
+    node = (node as Record<string, unknown> | undefined)?.[k];
+    if (/^\d+$/.test(k)) {
+      const name = (node as { name?: unknown } | undefined)?.name;
+      if (typeof name === 'string' && !inParams) out.push(name);
+    } else if (!UNNAMED.has(k)) out.push(label(k));
+  }
+  return out.join(' › ') || 'Model';
+}
+
+const ID = /(?<![\w:/])(?:([a-z][\w-]*):)?((?:obj|att|rel|vvl|dgm|tbl|col)_[a-z0-9_]+)/g;
+const POINTER = /(?<![\w/])\/(?:objects|relationships|vvls|diagrams|physical|settings|imports)(?:\/\w+)*/g;
+/** `(D23)` and `(updateObject with ...)`: decision and op names mean nothing on the canvas. */
+const JARGON = / \((?:D\d+|(?:add|update|remove|assign|set)[A-Z][^)]*)\)/g;
+
+/** Core's words with names for this model's ids and field names for JSON pointers. An id with no name here stays, so nothing is hidden. */
+export function withNames(doc: ModelDoc, text: string): string {
+  return text
+    .replace(JARGON, '')
+    .replace(POINTER, (p) => where(doc, p))
+    .replace(ID, (ref: string, model: string | undefined, id: string) => (model === undefined || model === doc.model.id ? nameOf(doc, id) : undefined) ?? ref);
+}
+
+/** A quick fix's button: names for ids, the panel's labels for physicalization params. */
+export const fixTitle = (doc: ModelDoc, f: Fix): string =>
+  f.physicalize && !f.ops.length ? 'Regenerate the tables' : withNames(doc, f.title).replace(/\b[a-z]+[A-Z]\w*\b/g, (k) => PARAM_LABELS[k] ?? k);
+
+/** What a diagnostic says on the canvas: its own words when there are any, else core's with names. */
+export const problemText = (doc: ModelDoc, d: Diagnostic): string => plainText(doc, d) ?? withNames(doc, d.message);
+
+/** The remedy to show under problemText; undefined when the text already says it. */
+export function problemHint(doc: ModelDoc, d: Diagnostic): string | undefined {
+  if (plainText(doc, d)) return undefined;
+  const { selection, group } = problemTarget(doc, d);
+  // The logical name breaks the naming standard (a pinned name's hint already says what to pin).
+  if ((d.code === 'NAMING_VIOLATION' || d.code === 'NAMING_STYLE') && !d.path.includes('/physicalization')) {
+    if (selection?.kind === 'attribute') return `Rename the attribute, or set its column name in ${group} › Physicalization › ${objectParams.columns.title}.`;
+    if (selection?.kind === 'object') return `Rename ${group}, or set ${group} › Physicalization › ${objectParams.tableName.title}.`;
+  }
+  return d.hint && withNames(doc, d.hint);
+}
+
+const KEY_KIND = `${objectParams.surrogateKey.title} › ${objectParams.surrogateKey.fields!.strategy!.title}`;
+
+function relationshipText(doc: ModelDoc, d: Diagnostic, r: Relationship): string | undefined {
+  const name = `"${r.name}"`;
+  if (d.code === 'REL_ENDPOINT_MISSING') {
+    const end = d.path.endsWith('/from') ? 'From' : 'To';
+    return `${name}: the object in ${end} does not exist. Pick another in ${end}, or delete the relationship.`;
+  }
+  /** The parent that fits. Core gives no field for the end it means, so a link table's is named only when one end alone fits. */
+  const only = (fits: (root: ModelObject) => boolean): string | undefined => {
+    const ends = (r.cardinality === 'M:N' || r.physicalization?.pattern === 'bridge' ? [r.from, r.to] : [r.from]).flatMap((id) => doc.objects.filter((o) => o.id === id && fits(rootOf(o, doc.objects))));
+    return ends.length === 1 ? ends[0]!.name : undefined;
+  };
+  if (d.code === 'PHYS_PARAM_INVALID' && /^\/relationships\/\d+$/.test(d.path)) {
+    const parent = only((o) => !o.attributes.some((a) => a.keyRole === 'primary'));
+    return parent && `${name} points to ${parent}, which has no key. On ${parent}, set Key to Primary on an attribute, or set ${KEY_KIND} under Physicalization.`;
+  }
+  if (d.code === 'SCD2_FK_BUSINESS_KEY') {
+    const parent = only((o) => o.physicalization?.history === 'scd2');
+    return (
+      parent &&
+      `${name} points to ${parent} by its business key, but ${parent} keeps history, so that key repeats on every version. ` +
+        `Set ${relationshipParams.fkReferences.title} to Surrogate key and check that ${parent} has one (${KEY_KIND}), or filter on the version dates when you join.`
+    );
+  }
+  if (d.code !== 'PHYS_PARAM_IGNORED') return undefined;
+  if (d.path.endsWith('/params/tableName')) return `${name}: ${relationshipParams.tableName.title} only applies to a relationship with its own link table, so it is ignored. Clear it.`;
+  if (d.path.endsWith('/params/auditColumns')) return `${name}: ${relationshipParams.auditColumns.title} only apply to a relationship with its own link table, so they are ignored. Clear them.`;
+  return undefined;
+}
+
+/** Diagnostics about the generated tables: which one is out of date, and what to run. */
+function physicalText(doc: ModelDoc, d: Diagnostic): string {
+  // Core offers the regenerate fix only when nothing blocks it (#117).
+  const run = d.fixes?.length ? 'Run STC: Physicalize to regenerate the tables.' : "Fix this model's errors first, then run STC: Physicalize.";
+  if (d.code === 'PHYSICAL_ENGINE_VERSION') return `Some tables were generated by another version of STC. ${run}`;
+  const id = d.objectId ?? '';
+  const known = nameOf(doc, id);
+  if (known) return `${id.startsWith('col_') ? 'Column' : 'Table'} ${known} does not match the logical model. ${run}`;
+  // Not stored yet, so there is no name to read; the id is made from one.
+  const table = doc.physical[Number(d.path.split('/')[2])];
+  if (table && id.startsWith('col_')) return `Table ${table.name} has no column ${id.slice(id.indexOf('__') + 2)} yet. ${run}`;
+  const slug = id.replace(/^tbl_/, '');
+  return `There is no table for ${nameOf(doc, `obj_${slug}`) ?? nameOf(doc, `rel_${slug}`) ?? slug} yet. ${run}`;
+}
+
 /**
- * Core's subtype diagnostics in the canvas's plain words (#152): "kind" for subtype, the "Store kinds as" names for
- * the subtype.* patterns, names for ids. The codes are unchanged; anything else returns undefined (use core's message).
+ * Diagnostics in the canvas's plain words (#152, #207): "kind" for subtype, the "Store kinds as" names for the
+ * subtype.* patterns, names for ids, and the panel field to change. Picked by code and path, never by core's wording.
+ * The codes are unchanged; anything else returns undefined (problemText then uses core's message, with names).
  */
 export function plainText(doc: ModelDoc, d: Diagnostic): string | undefined {
+  if (d.code === 'PHYSICAL_DRIFT' || d.code === 'PHYSICAL_ENGINE_VERSION') return physicalText(doc, d);
+  const r = doc.relationships.find((x) => x.id === d.objectId);
+  if (r) return relationshipText(doc, d, r);
+  if (d.code === 'VVL_UNKNOWN') {
+    const attr = nameOf(doc, d.objectId ?? '');
+    return attr && `${attr}: its code list does not exist. Pick another in Code list, or (none).`;
+  }
   const o = doc.objects.find((x) => x.id === d.objectId);
   if (!o) return undefined;
   if (d.code === 'TAG_UNDECLARED') {
     const tag = o.tags?.[Number(d.path.split('/').pop())] ?? '';
     return `${o.name}: the tag "${tag}" is not in this model's list of tags. Check its spelling, or add it to the list in the model's settings.`;
   }
+  const realized = o.realizes?.[Number(d.path.split('/').pop())];
+  if (d.code === 'REALIZES_LAYER_INVALID' && realized)
+    return `${o.name} implements ${nameOf(doc, realized) ?? realized}, but usually a logical object implements a conceptual one. Check Implements on ${o.name}.`;
+  if (d.code === 'REALIZES_CYCLE' && realized) return `${o.name} implements itself through ${nameOf(doc, realized) ?? realized}. Remove one of them from Implements.`;
   if (d.code === 'SUPERTYPE_INVALID') return `${o.name}: "Is a kind of" must name an existing object, and kinds cannot loop back to themselves. Pick another object, or Nothing (standalone).`;
   const supOf = doc.objects.find((x) => x.id === o.supertype);
   // D70: the root of the kind tree decides how every level is stored.
@@ -64,12 +194,19 @@ export function plainText(doc: ModelDoc, d: Diagnostic): string | undefined {
       ? `${o.name} is a kind of ${supOf.name}, so ${decides}; it cannot have its own pattern. Reset it to stored with ${root.name}.`
       : `${o.name} is a kind of ${supOf.name}, so ${decides}; it cannot have its own pattern. Reset it, and choose how kinds are stored on ${root.name}.`;
   }
-  // The one PHYS_PARAM_INVALID at the object itself while it keeps history under split: no business key to link kinds by (D68).
-  if (d.code === 'PHYS_PARAM_INVALID' && d.path === `/objects/${doc.objects.indexOf(o)}` && o.physicalization?.pattern === 'subtype.split' && o.physicalization.history === 'scd2')
-    return `${o.name} keeps history, so each of its kinds links to it by its key, and it has none. Set Key to Primary on an attribute, or set History to None.`;
+  // The one PHYS_PARAM_INVALID at the object itself: a table per kind, and no key to link the kinds by. With history only a business key will do (D68).
+  if (d.code === 'PHYS_PARAM_INVALID' && d.path === `/objects/${doc.objects.indexOf(o)}` && root.physicalization?.pattern === 'subtype.split')
+    return o.physicalization?.history === 'scd2'
+      ? `${o.name} keeps history, so each of its kinds links to it by its key, and it has none. Set Key to Primary on an attribute, or set History to None.`
+      : `Each kind of ${o.name} links to it by its key, and it has none. Set Key to Primary on an attribute, or set ${KEY_KIND} under Physicalization.`;
+  if (d.path.endsWith('surrogateKey/strategy')) {
+    if (d.code === 'PHYS_PARAM_INVALID') return `${o.name} keeps history but has no key, so its versions cannot be told apart. Set Key to Primary on an attribute, or set ${KEY_KIND} to a generated number or UUID.`;
+    if (d.code === 'SCD2_NO_SURROGATE') return `${o.name} keeps history without a surrogate key, so its key repeats on every version. To give each version its own key, set ${KEY_KIND} to a generated number or UUID.`;
+  }
   if (d.code !== 'PHYS_PARAM_IGNORED') return undefined;
   if (d.path.endsWith('/physicalization/pattern')) return `${o.name} has no kinds, so its "Store kinds as" setting is ignored and it is stored in its own table. Reset it, or make another object a kind of ${o.name}.`;
   if (d.path.endsWith('/params/discriminatorColumn')) return `${o.name}: Kind column name only applies when kinds are stored as one table for all kinds, so it is ignored. Clear it.`;
+  if (d.path.endsWith('/params/scd2')) return `${o.name}: ${objectParams.scd2.title} only apply when it keeps history, so they are ignored. Clear them, or set History to Keep every version.`;
   if (root === o) return undefined;
   const sup = root.name;
   const rolled = `${o.name} is stored in ${sup}'s table (one table for all kinds)`;

@@ -6,11 +6,12 @@ import type { DiagramNode, ModelDoc, ModelOp } from '@stc/schema';
 import { addAttribute, addDiagram, addObject, connect, editDiagram, newAttributeName, newObjectId, newObjectName, parseTags, removeAttribute, removeObject } from '../edit/ops.js';
 import type { HostPort, StateMessage } from '../protocol.js';
 import { buildGraph, connectEnd, GRID, modelTags, neighbourhood, pickDiagram, VIEW_LAYERS, type ViewEdge, type ViewLayer } from '../view/graph.js';
-import { plainText, problemCounts, problemTarget, type ProblemCounts, type ProblemTarget } from '../view/problems.js';
+import { plainText, problemCounts, problemTarget, where, withNames, type ProblemCounts, type ProblemTarget } from '../view/problems.js';
 import { autoLayoutNodes, movedNodes, nodeBoxes, onView, shownNodes, withNewNode } from '../view/layout.js';
 import { routeEdges } from '../view/route.js';
 import { AddAttributeContext, CanvasEnvContext, RevealContext, ShowObjectContext, SelectContext, ShowVvlContext, type CanvasEnv, type Selection } from './context.js';
-import { FIELD_LABELS, PropertiesPanel } from './PropertiesPanel.js';
+import { FIELD_LABELS } from '../view/fields.js';
+import { PropertiesPanel } from './PropertiesPanel.js';
 import { ProblemsDrawer } from './Problems.js';
 import { pinnedRename, RenamePrompt, type RenameOp } from './RenamePrompt.js';
 import { CrowsFootEdge, CrowsFootMarkers, GeneralisationEdge } from './CrowsFootEdge.js';
@@ -31,7 +32,7 @@ export const edgeInteraction = (e: ViewEdge): Partial<Edge> => ({
   reconnectable: false,
   selectable: e.type === 'crowsfoot',
   focusable: e.type === 'crowsfoot',
-  ...(e.type === 'generalisation' ? { ariaLabel: e.data.label } : e.data.title ? { ariaLabel: `${e.data.label}. ${e.data.title}` } : {}),
+  ...(e.type === 'generalisation' ? { ariaLabel: e.data.label } : { ariaLabel: e.data.title ? `${e.data.label}. ${e.data.title}` : e.data.label }),
 });
 
 export const CONNECT_HINT = 'Drop on the many side: it holds the foreign key, and the object you start from is the one side. To pick the FK column, start from its attribute row.';
@@ -92,7 +93,7 @@ export function DiagnosticsBanner({ title, diagnostics, doc }: { title: string; 
       <ul>
         {diagnostics.map((d, i) => (
           <li key={i}>
-            <code>{d.code}</code> {(doc && plainText(doc, d)) ?? <>{(doc && schemaFixText(doc, d)) ?? (d.path && <code>{d.path}</code>)} {d.message}</>}
+            <code>{d.code}</code> {doc ? (plainText(doc, d) ?? `${schemaFixText(doc, d) ?? `${where(doc, d.path)}:`} ${withNames(doc, d.message)}`) : <>{d.path && <code>{d.path}</code>} {d.message}</>}
           </li>
         ))}
       </ul>

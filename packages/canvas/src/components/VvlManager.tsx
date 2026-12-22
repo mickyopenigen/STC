@@ -170,8 +170,7 @@ export function VvlManager({ doc, editable, emit, goTo, imported = [], usesElsew
             />
           ) : (
             v.name
-          )}{' '}
-          <code className="stc-muted">{ref}</code>
+          )}
         </h3>
         {v.description && <p>{v.description}</p>}
         {source && (

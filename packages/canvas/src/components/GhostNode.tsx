@@ -17,7 +17,7 @@ export const GhostNode = memo(function GhostNode({ data }: NodeProps<Node<GhostN
       title="Not a drop target: a relationship to another model's object is a registry link."
     >
       <Anchors />
-      <div className="stc-node-header" title={data.id}>
+      <div className="stc-node-header" title={data.name}>
         {data.name} <span className="stc-chip">{data.modelId}</span>
       </div>
       {data.attributes && <AttrList rows={data.attributes} />}
