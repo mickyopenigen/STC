@@ -1,0 +1,62 @@
+# Keys
+
+A key says which attributes identify one row. You choose the business key. STC can add a generated key, the `_sk` column, when a table needs one.
+
+## Business key
+
+The business key (primary key) is the attribute, or set of attributes, that identifies the thing in real life: a loan number, a customer number.
+
+On the canvas, open the attribute and set **Key** to **Primary (business key)**, or type a `*` after the name when you add it. In a terminal:
+
+<!-- run: sample -->
+```console
+$ stc add entity product/product.model.json Fee
+Added obj_fee.
+$ stc add attribute product/product.model.json "Fee code" --object obj_fee --logical-type string
+Added att_fee_code.
+$ stc set product/product.model.json "Fee.Fee code" keyRole=primary nullable=false
+Updated keyRole, nullable on Fee.Fee code.
+```
+
+There is no separate "business key" setting. The attributes marked primary are the business key. Unless the table has a surrogate key, they are also the table's `PRIMARY KEY`.
+
+### More than one key attribute
+
+Mark every attribute that is needed (a composite key). For example, a repayment may be identified by its loan and an instalment number. A foreign key to that table then gets one column for each key attribute.
+
+If part of the key comes from another object, do not add that attribute yourself. Link the objects and tick [**Part of the child's key**](relationships.md#part-of-the-childs-key).
+
+### Alternate key
+
+Use **Alternate** for another attribute that also identifies the row, such as a customer's tax number. It is recorded in the model, and `deploy.sql` lists it as a rule the tables do not enforce. It does not change the table's primary key or its foreign keys.
+
+## Surrogate key
+
+A surrogate key is a generated column named after the object, such as `customer_sk`. It has no meaning outside the platform.
+
+STC adds one in two cases:
+
+- The object [keeps history](history.md). The table then has several rows for each customer number, so the customer number alone no longer identifies a row.
+- You ask for one, on the object or in the [model settings](models-and-layers.md#model-settings). See [Add a surrogate key](../how-to/add-a-surrogate-key.md).
+
+When a table has a surrogate key, it is the `PRIMARY KEY`. The business key stays as ordinary columns, and foreign keys point to the surrogate key.
+
+STC creates the column. It does not fill it: your load has to write the value.
+
+## Why does this table have an _sk column nothing uses?
+
+Because the table keeps history, or the model asks for surrogate keys, and no other table references it yet. On **Physical**, point at the column's **PK** tag: it says **Not referenced by any table yet**.
+
+It is still the table's primary key. If you do not want it, open the object, then **Advanced**, then **Physicalization**, and set the surrogate key's **Key kind** to **None**. A table that keeps history is then keyed by the business key plus `valid_from`, and STC warns you with [SCD2_NO_SURROGATE](../reference/problem-codes.md#scd2_no_surrogate).
+
+The other way to get an unused `_sk` column is a relationship set to use the [business key](../how-to/join-on-the-business-key.md).
+
+## Which key does a foreign key use?
+
+| The parent table has | The child gets |
+| --- | --- |
+| A business key only | A column for each business key attribute |
+| A surrogate key | The `_sk` column |
+| A surrogate key, but the relationship is set to **Business key** | A column for each business key attribute |
+
+To see it, open the relationship and read **Keys**, or look at the **FK** tags on **Physical**.

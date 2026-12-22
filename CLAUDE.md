@@ -70,6 +70,7 @@ Node >= 22.12 and pnpm (version pinned in root `package.json` `packageManager`; 
 - One test file: `pnpm --filter @stc/core exec vitest run test/golden.test.ts` (add `-t "<name>"` for one test)
 - Update golden files deliberately: `STC_UPDATE_GOLDEN=1 pnpm --filter @stc/core exec vitest run <test file>`, then review `git diff` on the `__golden__/` files before committing. CI never sets this.
 - Golden helper: `expectGolden(import.meta.url, '<name>', text)` from `tools/golden.ts`; files live in `__golden__/` next to the test and are compared byte-for-byte.
+- User guide (`docs/guide/`), after a build: `node tools/guide-reference.mjs` regenerates `reference/`; `STC_UPDATE_GOLDEN=1 pnpm --filter @stc/cli exec vitest run test/guide.test.ts` rewrites the printed command output
 - Purity: `packages/{schema,core}` compile with `lib: ES2022, types: []` (no `process`/`Buffer`), and `eslint.config.js` bans `Date.now`, `new Date()`, `Math.random`, `Intl`, `localeCompare`, `toLocale*`, timers and `crypto` in their `src/`.
 
 ## Naming
