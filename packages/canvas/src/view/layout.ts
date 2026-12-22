@@ -2,7 +2,8 @@
 import ELK from 'elkjs/lib/elk.bundled.js';
 import type { DiagramView } from '@stc/core/query';
 import type { DiagramNode, ModelOp } from '@stc/schema';
-import { GRID, NODE_W, nodeHeight, rowCount as rows, snap, type ViewGraph } from './graph.js';
+import { GAP, GRID, HANDLE_Y, LINK_GAP, NODE_W, nodeHeight, nodeWidth, rowCount as rows, snap, type ViewGraph } from './graph.js';
+import { grow, labelWidth, overlaps, span, type Box } from './route.js';
 
 type Pos = { x: number; y: number };
 
@@ -41,9 +42,35 @@ export const shownNodes = (existing: readonly DiagramNode[], graph: ViewGraph): 
 
 type Size = { width: number; height: number };
 
+/** Every shown node's box: its measured size, or an estimate until it is measured. */
+export const nodeBoxes = (graph: ViewGraph, sizes: ReadonlyMap<string, Size> = new Map()): Map<string, Box> =>
+  new Map(graph.nodes.map((n) => [n.id, { ...n.position, ...(sizes.get(n.id) ?? { width: nodeWidth(n), height: nodeHeight(rows(n)) }) }]));
+
+/** The diagram's nodes plus a new object `ref` in the free place beside a shown box that is nearest to the box `near`. */
+export function withNewNode(existing: readonly DiagramNode[], graph: ViewGraph, boxes: ReadonlyMap<string, Box>, ref: string, near: string | undefined): DiagramNode[] {
+  const all = [...boxes.values()];
+  const from = (near === undefined ? undefined : boxes.get(near)) ?? all.at(-1);
+  // Room for a few attributes, so a box can fill up before it reaches the next one.
+  const size = { width: NODE_W, height: nodeHeight(6) };
+  const free = all
+    .flatMap((b) => [
+      { x: b.x + b.width + LINK_GAP, y: b.y },
+      { x: b.x, y: b.y + Math.max(b.height, size.height) + GAP },
+      { x: b.x - NODE_W - LINK_GAP, y: b.y },
+      { x: b.x, y: b.y - size.height - GAP },
+    ])
+    .map((p) => ({ x: snap(p.x), y: snap(p.y) }))
+    .filter((p) => !all.some((b) => overlaps(b, grow({ ...p, ...size }, GRID))));
+  // Near `near`, but also growing the diagram least, measured on a 16:10 screen: a run of additions fills a block, not a column.
+  const far = (p: Pos) => {
+    const around = span([...all, { ...p, ...size }].flatMap((b) => [b, { x: b.x + b.width, y: b.y + b.height }]));
+    return Math.abs(p.x - from!.x) + 2 * Math.abs(p.y - from!.y) + Math.max(around.width / 1.6, around.height);
+  };
+  const spot = free.reduce<Pos | undefined>((best, p) => (best && far(best) <= far(p) ? best : p), undefined) ?? { x: 0, y: 0 };
+  return merged(existing, new Map([...graph.nodes.map((n) => [n.id, n.position] as const), [ref, spot]]));
+}
+
 const elk = new ELK();
-// Header handles sit 15px down each side (theme.css `.stc-node > .react-flow__handle`); edges attach only there.
-const HANDLE_Y = 15;
 // Fixed options (randomSeed included) so the same graph always lays out the same.
 const OPTIONS = {
   'elk.algorithm': 'layered',
@@ -52,8 +79,6 @@ const OPTIONS = {
   'elk.randomSeed': '1',
   'elk.padding': `[top=${GRID},left=${GRID},bottom=${GRID},right=${GRID}]`,
   'elk.spacing.nodeNode': String(2 * GRID),
-  // Room for an edge label between the crow's-foot markers.
-  'elk.layered.spacing.nodeNodeBetweenLayers': String(6 * GRID),
   // One layered graph, not packed components: a new unconnected object then joins a layer instead of reshuffling the packing.
   'elk.separateConnectedComponents': 'false',
   // Keep the drawn top-to-bottom order within each layer, so a re-run after adding an object barely moves the rest.
@@ -61,28 +86,69 @@ const OPTIONS = {
   'elk.layered.nodePlacement.favorStraightEdges': 'true',
 };
 
+type Placed = Box & { id: string };
+
+/** Wraps a layout that is over 1600 wide and more than twice as wide as tall into rows, each layer whole and in order; the row count nearest a 16:10 screen wins. */
+function wrap(placed: readonly Placed[]): readonly Placed[] {
+  const layers: Placed[][] = [];
+  let right = -Infinity;
+  for (const n of [...placed].sort((a, b) => a.x - b.x)) {
+    if (n.x >= right) layers.push([]);
+    layers.at(-1)!.push(n);
+    right = Math.max(right, n.x + n.width);
+  }
+  const inRows = (count: number) => {
+    const per = Math.ceil(layers.length / count);
+    const out: Placed[] = [];
+    let [width, bottom] = [0, GRID - 2 * GAP];
+    for (let i = 0; i < layers.length; i += per) {
+      const row = layers.slice(i, i + per).flat();
+      const [left, top] = [Math.min(...row.map((n) => n.x)), Math.min(...row.map((n) => n.y))];
+      const moved = row.map((n) => ({ ...n, x: n.x - left + GRID, y: n.y - top + bottom + 2 * GAP }));
+      out.push(...moved);
+      width = Math.max(width, ...moved.map((n) => n.x + n.width));
+      bottom = Math.max(...moved.map((n) => n.y + n.height));
+    }
+    return { out, width, ratio: width / bottom };
+  };
+  let best = inRows(1);
+  if (best.width <= 1600 || best.ratio <= 2) return placed;
+  const off = (r: { ratio: number }) => Math.abs(Math.log(r.ratio / 1.6));
+  for (let count = 2; count <= layers.length; count++) {
+    const next = inRows(count);
+    if (off(next) >= off(best)) break;
+    best = next;
+  }
+  return best.out;
+}
+
 /**
- * Grid-snapped, deterministic positions for every shown node (ELK layered, left to right). Edges run parent
+ * Grid-snapped, deterministic positions for every shown node (ELK layered, left to right, wide layouts wrapped). Edges run parent
  * (source) to child, so parents rank first. `sizes` are measured node sizes; estimates stand in for the rest.
  */
 export async function autoLayout(graph: ViewGraph, sizes: ReadonlyMap<string, Size> = new Map()): Promise<Map<string, Pos>> {
   const byId = <T extends { id: string }>(xs: readonly T[]): T[] => [...xs].sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
-  const size = (n: ViewGraph['nodes'][number]): Size => sizes.get(n.id) ?? { width: NODE_W, height: nodeHeight(rows(n)) };
+  const boxes = nodeBoxes(graph, sizes);
+  // Room between layers for the longest edge label, up to 12 grid steps.
+  const label = Math.max(0, ...graph.edges.map((e) => (e.type === 'crowsfoot' ? labelWidth(e.data.label) : 0)));
+  const between = GRID * Math.min(12, Math.max(6, Math.ceil(label / GRID) + 1));
   const out = await elk.layout({
     id: 'root',
-    layoutOptions: OPTIONS,
+    layoutOptions: { ...OPTIONS, 'elk.layered.spacing.nodeNodeBetweenLayers': String(between) },
     children: byId(graph.nodes).map((n) => ({
       id: n.id,
-      ...size(n),
+      width: boxes.get(n.id)!.width,
+      height: boxes.get(n.id)!.height,
       layoutOptions: { 'elk.portConstraints': 'FIXED_POS', 'elk.position': `(${n.position.x}, ${n.position.y})` },
       ports: [
         { id: `${n.id}#in`, x: 0, y: HANDLE_Y, width: 0, height: 0, layoutOptions: { 'elk.port.side': 'WEST' } },
-        { id: `${n.id}#out`, x: size(n).width, y: HANDLE_Y, width: 0, height: 0, layoutOptions: { 'elk.port.side': 'EAST' } },
+        { id: `${n.id}#out`, x: boxes.get(n.id)!.width, y: HANDLE_Y, width: 0, height: 0, layoutOptions: { 'elk.port.side': 'EAST' } },
       ],
     })),
     edges: byId(graph.edges).map((e) => ({ id: e.id, sources: [`${e.source}#out`], targets: [`${e.target}#in`] })),
   });
-  const at = new Map((out.children ?? []).map((c) => [c.id, { x: snap(c.x ?? 0), y: snap(c.y ?? 0) }]));
+  const placed = (out.children ?? []).map((c) => ({ ...boxes.get(c.id)!, id: c.id, x: c.x ?? 0, y: c.y ?? 0 }));
+  const at = new Map(wrap(placed).map((c) => [c.id, { x: snap(c.x), y: snap(c.y) }]));
   return new Map(graph.nodes.map((n) => [n.id, at.get(n.id)!]));
 }
 

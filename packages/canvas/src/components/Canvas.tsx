@@ -3,11 +3,12 @@ import { Background, Controls, Panel, ReactFlow, useConnection, useOptionsStore,
 import type { Diagnostic } from '@stc/core';
 import { diagramView } from '@stc/core/query';
 import type { DiagramNode, ModelDoc, ModelOp } from '@stc/schema';
-import { addAttribute, addDiagram, addObject, connect, editDiagram, newAttributeName, newObjectName, parseTags, removeAttribute, removeObject } from '../edit/ops.js';
+import { addAttribute, addDiagram, addObject, connect, editDiagram, newAttributeName, newObjectId, newObjectName, parseTags, removeAttribute, removeObject } from '../edit/ops.js';
 import type { HostPort, StateMessage } from '../protocol.js';
 import { buildGraph, connectEnd, GRID, modelTags, neighbourhood, pickDiagram, VIEW_LAYERS, type ViewEdge, type ViewLayer } from '../view/graph.js';
 import { plainText, problemCounts, problemTarget, type ProblemCounts, type ProblemTarget } from '../view/problems.js';
-import { autoLayoutNodes, movedNodes, onView, shownNodes } from '../view/layout.js';
+import { autoLayoutNodes, movedNodes, nodeBoxes, onView, shownNodes, withNewNode } from '../view/layout.js';
+import { routeEdges } from '../view/route.js';
 import { AddAttributeContext, CanvasEnvContext, RevealContext, ShowObjectContext, SelectContext, ShowVvlContext, type CanvasEnv, type Selection } from './context.js';
 import { FIELD_LABELS, PropertiesPanel } from './PropertiesPanel.js';
 import { ProblemsDrawer } from './Problems.js';
@@ -258,6 +259,8 @@ export function Canvas({ state, layer, onLayerChange, host, rejected, landscapeR
   // Measured node sizes, handed back with the dragged node: a node object without them is re-measured on every move,
   // which at zoom other than 1 sets off a ResizeObserver loop error (#119).
   const sizes = useRef(new Map<string, { width: number; height: number }>());
+  // Counts changes to `sizes`, so edges are routed round the boxes as measured.
+  const [measured, setMeasured] = useState(0);
   // An object or diagram id being renamed.
   const [renaming, setRenaming] = useState<string | null>(null);
   // A rename waiting for the user to say whether the pinned table or column name follows; `cancels` resets the panel's Name field.
@@ -265,6 +268,8 @@ export function Canvas({ state, layer, onLayerChange, host, rejected, landscapeR
   const [cancels, setCancels] = useState(0);
   // Positions for a diagram the user is naming: from "New diagram", or a drag or auto-layout on a model without one.
   const [seed, setSeed] = useState<DiagramNode[] | null>(null);
+  // Without a diagram, where the boxes stood when an object was added, so adding one moves none of the others. Never saved.
+  const [draft, setDraft] = useState<DiagramNode[]>([]);
   // Diagram ids before an addDiagram was posted, to switch to the one core adds (it assigns the id).
   const createdFrom = useRef<Set<string> | null>(null);
   // Object (or, after A, attribute) ids before an add was posted, to select the one core adds; any next state or rejection clears it.
@@ -345,14 +350,24 @@ export function Canvas({ state, layer, onLayerChange, host, rejected, landscapeR
     () =>
       doc
         ? // Without a diagram, the seed being named is the layout shown, so unsaved moves and auto-layout stay drawn (#140).
-          buildGraph(diagram ? doc : { ...doc, diagrams: seed ? [{ id: 'dgm_unsaved', name: '', nodes: seed }] : [] }, layer, {
+          buildGraph(diagram ? doc : { ...doc, diagrams: [{ id: 'dgm_unsaved', name: '', nodes: seed ?? draft }] }, layer, {
             ...(diagram ? { diagramId: diagram.id } : {}),
             ...(registry ? { registry } : {}),
             ...(ghosts ? { ghosts } : {}),
             ...(importedVvls ? { importedVvls } : {}),
           })
         : null,
-    [doc, layer, diagram, seed, registry, ghosts, importedVvls],
+    [doc, layer, diagram, seed, draft, registry, ghosts, importedVvls],
+  );
+  const routes = useMemo(
+    () =>
+      graph
+        ? routeEdges(
+            nodeBoxes(graph, sizes.current),
+            graph.edges.map((e) => ({ id: e.id, source: e.source, target: e.target, ...(e.type === 'crowsfoot' ? { label: e.data.label } : {}) })),
+          )
+        : undefined,
+    [graph, measured],
   );
   const editable = doc !== null && layer !== 'physical';
   // Diagram and layout actions work on every layer.
@@ -363,7 +378,7 @@ export function Canvas({ state, layer, onLayerChange, host, rejected, landscapeR
     layoutRun.current++;
   }, [state?.version, diagram?.id, layer, seed]);
   // The diagram's nodes (or, without one, the unsaved seed), less objects its tags no longer select and tables re-physicalization removed: the next layout save drops them (D65, D66).
-  const kept = useMemo(() => (doc ? onView(diagram?.nodes ?? seed ?? [], diagramView(doc, diagram)) : []), [diagram, seed, doc]);
+  const kept = useMemo(() => (doc ? onView(diagram?.nodes ?? seed ?? draft, diagramView(doc, diagram)) : []), [diagram, seed, draft, doc]);
   // A stub click: show the object on another diagram whose tags select it, or among all objects. Behind a ref so nodes see one stable function.
   const [revealing, setRevealing] = useState<string>();
   const showObjectNow = useRef<(id: string) => void>(() => {});
@@ -390,6 +405,9 @@ export function Canvas({ state, layer, onLayerChange, host, rejected, landscapeR
     () => (selectedAttr ? (doc?.objects.find((o) => o.attributes.some((a) => a.id === selectedAttr))?.id ?? null) : selection?.kind === 'object' ? selection.id : null),
     [doc, selection, selectedAttr],
   );
+  // The box a new object goes beside: the selected one, or the last that was (a new object is selected when it arrives).
+  const lastSelected = useRef<string>(undefined);
+  if (selected) lastSelected.current = selected;
   const focus = useMemo(() => (graph && selected ? neighbourhood(graph.edges, selected, depth) : null), [graph, selected, depth]);
   // A selection that is not on this layer (switched layers, or the element went away) would dim every node: drop it.
   useEffect(() => {
@@ -421,16 +439,19 @@ export function Canvas({ state, layer, onLayerChange, host, rejected, landscapeR
       [graph, drag, editable, layoutable, selected, selectedAttr, focus, counts],
     ),
   );
+  // A box away from its place (being dragged) takes its edges along, unrouted.
+  const home = drag && graph?.nodes.find((n) => n.id === drag.id)?.position;
+  const moving = home && (home.x !== drag.position.x || home.y !== drag.position.y) ? drag.id : undefined;
   const edges = useMemo<Edge[]>(
     () =>
       (graph?.edges ?? []).map((e) => ({
         ...e,
-        ...(counts.has(e.id) ? { data: { ...e.data, problems: counts.get(e.id) } } : {}),
+        data: { ...e.data, ...(counts.has(e.id) ? { problems: counts.get(e.id) } : {}), ...(e.source !== moving && e.target !== moving ? { route: routes?.get(e.id) } : {}), ...(focus && !focus.edges.has(e.id) ? { dim: true } : {}) },
         className: focusClass(focus?.edges, e.id),
         ...edgeInteraction(e),
         selected: selection?.kind === 'relationship' && selection.id === e.id,
       })),
-    [graph, selection, focus, counts],
+    [graph, selection, focus, counts, routes, moving],
   );
   // What the panel edits: the selected object, or a selected relationship's source object.
   const anchor = selected ?? (selection?.kind === 'relationship' ? graph?.edges.find((e) => e.id === selection.id)?.source : undefined);
@@ -474,6 +495,12 @@ export function Canvas({ state, layer, onLayerChange, host, rejected, landscapeR
     setOpen(false);
     if (anchor) document.querySelector<HTMLElement>(`.react-flow__node[data-id="${anchor}"]`)?.focus();
   };
+  // Whether focus mode fades any box, which the canvas then says.
+  const dimmed = focus !== null && focus.nodes.size < graph!.nodes.length;
+  const showAll = () => {
+    document.querySelector<HTMLElement>(`.react-flow__node[data-id="${selected}"]`)?.focus();
+    select(null);
+  };
   /** Selects and opens the properties of a local object, or of the attribute row the event came from. */
   const openFor = (target: EventTarget, id: string) => {
     const attr = (target as HTMLElement).closest<HTMLElement>('[data-attr]')?.dataset.attr;
@@ -502,11 +529,17 @@ export function Canvas({ state, layer, onLayerChange, host, rejected, landscapeR
   };
 
   const onNodesChange = (changes: Iterable<NodeChange>) => {
+    let resized = false;
     for (const c of changes) {
       if (c.type === 'position' && c.position) setDrag({ id: c.id, position: c.position });
-      if (c.type === 'dimensions' && c.dimensions) sizes.current.set(c.id, c.dimensions);
+      if (c.type === 'dimensions' && c.dimensions) {
+        const old = sizes.current.get(c.id);
+        resized ||= old?.width !== c.dimensions.width || old.height !== c.dimensions.height;
+        sizes.current.set(c.id, c.dimensions);
+      }
       if (c.type === 'select') select((s) => (c.selected ? { kind: 'object', id: c.id } : s?.kind === 'object' && s.id === c.id ? null : s));
     }
+    if (resized) setMeasured((n) => n + 1);
   };
 
   const jump = () => {
@@ -630,7 +663,9 @@ export function Canvas({ state, layer, onLayerChange, host, rejected, landscapeR
           onCancel={() => setAdding(false)}
           onSubmit={(name) => {
             addedFrom.current = new Set(doc!.objects.map((o) => o.id));
-            emit(addObject(name, layer, diagram?.tags?.[0]));
+            const nodes = withNewNode(kept, graph!, nodeBoxes(graph!, sizes.current), newObjectId(doc!, name), lastSelected.current);
+            emit([...addObject(name, layer, diagram?.tags?.[0]), ...(diagram ? [{ op: 'setLayout' as const, diagramId: diagram.id, nodes }] : [])]);
+            if (!diagram) setDraft(nodes);
             setAdding(false);
           }}
         />
@@ -786,6 +821,16 @@ export function Canvas({ state, layer, onLayerChange, host, rejected, landscapeR
                 {/* On the canvas, not the toolbar, so the toolbar does not shift as the selection comes and goes. */}
                 {selected && (
                   <Panel position="top-right" className="stc-depth">
+                    {dimmed && (
+                      <div className="stc-focus-note">
+                        <span>
+                          Showing {graph!.nodes.find((n) => n.id === selected)?.data.name} and its neighbours.
+                        </span>{' '}
+                        <button type="button" className="stc-link" onClick={showAll}>
+                          Show all
+                        </button>
+                      </div>
+                    )}
                     <label title="How many hops of connections stay highlighted">
                       Connection depth{' '}
                       <input type="number" min={1} max={9} value={depth} onChange={(e) => setDepth(Math.max(1, Math.trunc(Number(e.target.value)) || 1))} />

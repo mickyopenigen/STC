@@ -106,7 +106,7 @@ body { background: var(--stc-bg); color: var(--stc-fg); font-family: var(--stc-f
 .stc-marker { fill: none; stroke: var(--stc-edge); stroke-width: 1.5; }
 .stc-marker-hollow { fill: var(--stc-bg); }
 .stc-markers { position: absolute; }
-.stc-edge-label { position: absolute; padding: 0 4px; font-size: 11px; color: var(--stc-muted); background: var(--stc-bg); }
+.stc-edge-label { position: absolute; padding: 0 4px; white-space: nowrap; font-size: 11px; color: var(--stc-muted); background: var(--stc-bg); }
 
 /* Editing: node header and rows are buttons (selection), so reset button chrome. */
 .stc-node-header, .stc-row { width: 100%; box-sizing: border-box; border: 0; color: inherit; font: inherit; text-align: left; cursor: pointer; }
@@ -163,6 +163,7 @@ body { background: var(--stc-bg); color: var(--stc-fg); font-family: var(--stc-f
 .stc-toolbar > .stc-title { flex-shrink: 10; }
 .stc-depth { padding: 4px 8px; background: var(--stc-node-bg); border: 1px solid var(--stc-border); border-radius: 4px; }
 .stc-depth input { width: 3em; }
+.stc-focus-note { max-width: 320px; margin-bottom: 4px; }
 .stc-toolbar button[aria-pressed='true'] { background: var(--stc-accent); color: var(--vscode-button-foreground, #fff); }
 .stc-notice, .stc-muted { color: var(--stc-muted); }
 .stc-inline-form { display: flex; gap: 6px; align-items: center; margin: 6px 0; }
@@ -181,7 +182,7 @@ body { background: var(--stc-bg); color: var(--stc-fg); font-family: var(--stc-f
 .stc-node-add:focus-visible, .stc-node-props:focus-visible { outline: 2px solid var(--stc-accent); outline-offset: -2px; }
 
 /* Focus mode: the selected node's neighbourhood stays opaque with its keys and edges emphasised; the rest dims. */
-.react-flow__node.stc-dim, .react-flow__edge.stc-dim { opacity: 0.25; }
+.react-flow__node.stc-dim, .react-flow__edge.stc-dim, .stc-edge-label.stc-dim { opacity: 0.25; }
 .react-flow__node.stc-focus .stc-row-iskey { background: var(--stc-key-highlight); }
 .react-flow__edge.stc-focus .stc-edge { stroke: var(--stc-accent); stroke-width: 2; }
 
