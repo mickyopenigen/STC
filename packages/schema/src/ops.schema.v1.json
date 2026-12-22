@@ -80,6 +80,7 @@
               "realizes",
               "rules",
               "supertype",
+              "tags",
               "temporalPattern",
               "volumeEstimate"
             ]
@@ -794,6 +795,9 @@
           "items": {
             "$ref": "model.schema.v1.json#/$defs/diagramNode"
           }
+        },
+        "tags": {
+          "$ref": "model.schema.v1.json#/$defs/tags"
         }
       },
       "required": [
@@ -818,18 +822,28 @@
           "properties": {
             "name": {
               "$ref": "model.schema.v1.json#/$defs/name"
+            },
+            "tags": {
+              "$ref": "model.schema.v1.json#/$defs/tags"
             }
           },
-          "required": [
-            "name"
-          ],
+          "minProperties": 1,
           "additionalProperties": false
+        },
+        "unset": {
+          "type": "array",
+          "items": {
+            "enum": [
+              "tags"
+            ]
+          },
+          "uniqueItems": true,
+          "minItems": 1
         }
       },
       "required": [
         "op",
-        "id",
-        "set"
+        "id"
       ],
       "additionalProperties": false
     },

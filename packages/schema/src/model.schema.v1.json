@@ -101,6 +101,15 @@
       "type": "string",
       "pattern": "^[a-z0-9]+(_[a-z0-9]+)*$"
     },
+    "tags": {
+      "description": "Free-form tags, sorted by core, no duplicates, no leading or trailing whitespace. Additive: model formatVersion 1.11 (D66).",
+      "type": "array",
+      "items": {
+        "type": "string",
+        "pattern": "^\\S(.*\\S)?$"
+      },
+      "uniqueItems": true
+    },
     "modelId": {
       "title": "ModelId",
       "type": "string",
@@ -308,6 +317,10 @@
               "minLength": 1
             }
           }
+        },
+        "tags": {
+          "description": "Declared object tags. When present, an object tag outside this list is TAG_UNDECLARED, a warning (D66).",
+          "$ref": "#/$defs/tags"
         },
         "layout": {
           "title": "LayoutSettings",
@@ -937,6 +950,10 @@
           "items": {
             "$ref": "#/$defs/rule"
           }
+        },
+        "tags": {
+          "description": "Subject-area tags: a diagram with a tag filter shows the objects carrying any of its tags (D66).",
+          "$ref": "#/$defs/tags"
         }
       }
     },
@@ -1404,6 +1421,10 @@
           "items": {
             "$ref": "#/$defs/diagramNode"
           }
+        },
+        "tags": {
+          "description": "Tag filter: the diagram shows the local objects carrying any of these tags; absent or empty shows every object (D66).",
+          "$ref": "#/$defs/tags"
         }
       },
       "required": [

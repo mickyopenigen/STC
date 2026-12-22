@@ -149,6 +149,7 @@ function checkModel(doc: ModelDoc, ctx: OpContext): Diagnostic[] {
     });
   });
 
+  const declared = doc.settings.tags && new Set(doc.settings.tags);
   doc.objects.forEach((o, i) => {
     const p = `/objects/${i}`;
     const own = new Map(o.attributes.map((a) => [a.id, a]));
@@ -178,6 +179,11 @@ function checkModel(doc: ModelDoc, ctx: OpContext): Diagnostic[] {
       }
       if (s?.id === o.id) out.push(diag('SUPERTYPE_INVALID', `${p}/supertype`, o.id, `${o.id} is its own supertype through ${[...seen].join(' -> ')}.`, `Unset supertype on one object in the loop (updateObject with unset supertype).`));
     }
+    o.tags?.forEach((t, k) => {
+      if (declared && !declared.has(t)) {
+        out.push(diag('TAG_UNDECLARED', `${p}/tags/${k}`, o.id, `Tag ${JSON.stringify(t)} on ${o.id} is not in settings.tags.`, `Add ${JSON.stringify(t)} to settings.tags, or change the tag on ${o.id} (updateObject).`));
+      }
+    });
     const params = o.physicalization?.params;
     params?.partitionBy?.forEach((a, k) => ref(a, `${p}/physicalization/params/partitionBy/${k}`, o.id, own, 'REF_DANGLING'));
     params?.clusterBy?.forEach((a, k) => ref(a, `${p}/physicalization/params/clusterBy/${k}`, o.id, own, 'REF_DANGLING'));

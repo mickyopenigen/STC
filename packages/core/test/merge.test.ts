@@ -77,6 +77,15 @@ describe('mergeDocs / mergeText matrix', () => {
     expect(m.conflicts).toEqual([]);
   });
 
+  it('object tags (D66) merge like any field: one-sided edits apply, different edits conflict', () => {
+    const tag = (tags: string[]) => ({ op: 'updateObject', id: 'obj_customer', set: { tags } });
+    const m = merge([tag(['core'])], [rename('obj_customer', 'Client')]);
+    expect([obj(m.doc, 'obj_customer')?.tags, obj(m.doc, 'obj_customer')?.name, m.conflicts]).toEqual([['core'], 'Client', []]);
+    const c = merge([tag(['core'])], [tag(['party'])]);
+    expect(c.conflicts).toEqual([[expect.stringMatching(/^\/objects\/\d+\/tags$/), 'obj_customer']]);
+    expect(obj(c.doc, 'obj_customer')?.tags).toEqual(['core']);
+  });
+
   it('3. a change on theirs only is taken', () => {
     const m = merge([], [addObj('Loan')]);
     expect(obj(m.doc, 'obj_loan')).toBeDefined();
