@@ -8,9 +8,8 @@ import type { HostPort, StateMessage } from '../protocol.js';
 import { buildGraph, connectEnd, GRID, modelTags, neighbourhood, pickDiagram, VIEW_LAYERS, type ViewEdge, type ViewLayer } from '../view/graph.js';
 import { plainText, problemCounts, problemTarget, type ProblemCounts, type ProblemTarget } from '../view/problems.js';
 import { autoLayoutNodes, movedNodes, onView, shownNodes } from '../view/layout.js';
-import { CanvasEnvContext, RevealContext, ShowObjectContext, SelectContext, ShowVvlContext, type CanvasEnv, type Selection } from './context.js';
+import { AddAttributeContext, CanvasEnvContext, RevealContext, ShowObjectContext, SelectContext, ShowVvlContext, type CanvasEnv, type Selection } from './context.js';
 import { FIELD_LABELS, PropertiesPanel } from './PropertiesPanel.js';
-import { PropertiesPopover } from './Popover.js';
 import { ProblemsDrawer } from './Problems.js';
 import { CrowsFootEdge, CrowsFootMarkers, GeneralisationEdge } from './CrowsFootEdge.js';
 import { GhostNode } from './GhostNode.js';
@@ -183,7 +182,7 @@ function NameForm(props: {
       }}
       onKeyDown={(e) => {
         if (e.key !== 'Escape') return;
-        e.stopPropagation(); // cancels this bar only, not the properties popover
+        e.stopPropagation(); // cancels this bar only, not the properties panel
         props.onCancel();
       }}
     >
@@ -213,7 +212,7 @@ function NameForm(props: {
 const ALL = '';
 
 const SHORTCUTS =
-  'Selecting an object highlights its connections. Shortcuts on a selected object: Enter opens its properties (Escape closes them), A adds an attribute, F2 renames, Delete removes. / or Ctrl+F searches.';
+  'Clicking an object opens its properties and highlights its connections. Shortcuts on a selected object: Enter opens its properties (Escape closes them), A adds an attribute, F2 renames, Delete removes. / or Ctrl+F searches.';
 
 /**
  * Renders host state for one layer and turns user actions into op batches for the host. Holds no model
@@ -235,16 +234,25 @@ export function Canvas({ state, layer, onLayerChange, host, rejected, landscapeR
     setShowVvls(true);
     setVvlFocus({ ref });
   }, []);
-  // What the properties popover shows; the highlighted node is the selected object or the selected attribute's object.
+  // What the properties panel shows; the highlighted node is the selected object or the selected attribute's object.
   const [selection, select] = useState<Selection>(null);
-  // Whether the properties popover is open; it follows the selection and closes when the selection clears.
+  // Whether the properties panel is open; it follows the selection and closes when the selection clears.
   const [open, setOpen] = useState(false);
   // Focus mode: hops from the selected node that stay at full opacity.
   const [depth, setDepth] = useState(1);
-  const choose = useCallback((s: Selection, openIt?: boolean) => {
+  const dock = useRef<HTMLDivElement>(null);
+  // Set when the panel should take focus once shown. A plain click leaves it on the node, so A, F2 and Delete keep working.
+  const focusDock = useRef(false);
+  const choose = useCallback((s: Selection, how?: 'open' | 'focus') => {
     select(s);
-    if (openIt) setOpen(true);
+    if (how) setOpen(true);
+    if (how === 'focus') focusDock.current = true;
   }, []);
+  useEffect(() => {
+    if (!focusDock.current || !dock.current) return;
+    focusDock.current = false;
+    dock.current.focus();
+  });
   const [drag, setDrag] = useState<{ id: string; position: { x: number; y: number } } | null>(null);
   // Measured node sizes, handed back with the dragged node: a node object without them is re-measured on every move,
   // which at zoom other than 1 sets off a ResizeObserver loop error (#119).
@@ -314,7 +322,7 @@ export function Canvas({ state, layer, onLayerChange, host, rejected, landscapeR
   useEffect(() => {
     const onKey = (e: globalThis.KeyboardEvent) => {
       if (!(e.key === '/' || ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'f'))) return;
-      if (!(e.target instanceof Element) || e.target.closest('input, textarea, select, .stc-panel, .stc-popover') || !searchRef.current) return;
+      if (!(e.target instanceof Element) || e.target.closest('input, textarea, select, .stc-panel, .stc-dock') || !searchRef.current) return;
       e.preventDefault();
       searchRef.current.focus();
     };
@@ -365,6 +373,9 @@ export function Canvas({ state, layer, onLayerChange, host, rejected, landscapeR
     setNotice(target ? `Showing ${name} on diagram ${target.name}.` : `Showing ${name} among all objects: no diagram's tags include it.`);
   };
   const showObject = useCallback((id: string) => showObjectNow.current(id), []);
+  // The + button in a node, and A: core names the id; the state that brings the new attribute selects it for renaming.
+  const addAttributeNow = useRef<(objectId: string) => void>(() => {});
+  const addAttributeTo = useCallback((objectId: string) => addAttributeNow.current(objectId), []);
   useEffect(() => {
     if (!revealing || !flow || !graph?.nodes.some((n) => n.id === revealing)) return;
     void flow.fitView({ nodes: [{ id: revealing }], maxZoom: 1, duration: 200 });
@@ -417,6 +428,19 @@ export function Canvas({ state, layer, onLayerChange, host, rejected, landscapeR
       })),
     [graph, selection, focus, counts],
   );
+  // What the panel edits: the selected object, or a selected relationship's source object.
+  const anchor = selected ?? (selection?.kind === 'relationship' ? graph?.edges.find((e) => e.id === selection.id)?.source : undefined);
+  const docked = open && editable && anchor !== undefined;
+  // Opening the panel narrows the diagram: shift it just enough that the box being edited is not cut off.
+  // Only when it opens, not as the selection moves.
+  useEffect(() => {
+    const box = docked && document.querySelector(`.react-flow__node[data-id="${anchor}"]`)?.getBoundingClientRect();
+    const view = document.querySelector('.stc-flow')?.getBoundingClientRect();
+    if (!box || !view || !flow) return;
+    const over = { x: Math.max(0, box.right + GRID - view.right), y: Math.max(0, box.bottom + GRID - view.bottom) };
+    const v = flow.getViewport();
+    if (over.x || over.y) void flow.setViewport({ ...v, x: v.x - over.x, y: v.y - over.y });
+  }, [docked]);
   const env = useMemo<CanvasEnv | null>(() => (doc ? { doc, host, ...(registry ? { registry } : {}) } : null), [doc, host, registry]);
 
   if (!state) return <div className="stc-canvas stc-empty">Waiting for the model…</div>;
@@ -433,16 +457,20 @@ export function Canvas({ state, layer, onLayerChange, host, rejected, landscapeR
     else if (diagram) emit([{ op: 'setLayout', diagramId: diagram.id, nodes }]);
     else setSeed(nodes);
   };
-  // The popover sits beside the selected object, or a selected relationship's source object.
-  const anchor = selected ?? (selection?.kind === 'relationship' ? graph?.edges.find((e) => e.id === selection.id)?.source : undefined);
-  const closePopover = () => {
+  const closePanel = () => {
     setOpen(false);
     if (anchor) document.querySelector<HTMLElement>(`.react-flow__node[data-id="${anchor}"]`)?.focus();
   };
   /** Selects and opens the properties of a local object, or of the attribute row the event came from. */
   const openFor = (target: EventTarget, id: string) => {
     const attr = (target as HTMLElement).closest<HTMLElement>('[data-attr]')?.dataset.attr;
-    if (localObject(id)) choose(attr ? { kind: 'attribute', id: attr } : { kind: 'object', id }, true);
+    if (localObject(id)) choose(attr ? { kind: 'attribute', id: attr } : { kind: 'object', id }, 'focus');
+  };
+  addAttributeNow.current = (id) => {
+    const obj = localObject(id);
+    if (!obj || layer !== 'logical') return;
+    attrFrom.current = { objectId: obj.id, ids: new Set(obj.attributes.map((a) => a.id)) };
+    emit(addAttribute(obj.id, newAttributeName(obj), 'string'));
   };
 
   /** A connect gesture: the source end gets the FK (#81); a row end is an attribute. Posts nothing after Escape. */
@@ -454,7 +482,7 @@ export function Canvas({ state, layer, onLayerChange, host, rejected, landscapeR
   /** From the Problems drawer: shows the diagram, selects the element (focus mode), opens its properties and centres it. */
   const reveal = (t: ProblemTarget) => {
     setMode('diagram');
-    if (t.selection) choose(t.selection, editable);
+    if (t.selection) choose(t.selection, editable ? 'focus' : undefined);
     const edge = graph?.edges.find((e) => e.id === t.element);
     const ids = edge ? [edge.source, edge.target] : t.element ? [t.element] : [];
     if (ids.length) void flow?.fitView({ nodes: ids.map((id) => ({ id })), maxZoom: 1, duration: 200 });
@@ -483,10 +511,10 @@ export function Canvas({ state, layer, onLayerChange, host, rejected, landscapeR
     const target = e.target as HTMLElement;
     if (e.key === 'Escape' && open) {
       e.preventDefault();
-      return closePopover();
+      return closePanel();
     }
-    // The VVL pill is its own button: Enter and Space press it, not the node's shortcuts.
-    if (target.closest('input, textarea, select, .stc-panel, .stc-popover, .stc-vvl-pill')) return;
+    // The VVL pill and + Add attribute are buttons of their own: Enter and Space press them, not the node's shortcuts.
+    if (target.closest('input, textarea, select, .stc-panel, .stc-dock, .stc-vvl-pill, .stc-node-add')) return;
     if (e.ctrlKey || e.metaKey || e.altKey) return;
     const obj = localObject(target.closest<HTMLElement>('.react-flow__node')?.dataset.id ?? selected);
     if (!obj) return;
@@ -496,10 +524,7 @@ export function Canvas({ state, layer, onLayerChange, host, rejected, landscapeR
     else if (e.key === 'F2') setRenaming(obj.id);
     // preventDefault below stops Enter from also clicking the focused header button.
     else if (e.key === 'Enter' && target.closest('.react-flow__node')) openFor(target, obj.id);
-    else if (e.key.toLowerCase() === 'a' && layer === 'logical') {
-      attrFrom.current = { objectId: obj.id, ids: new Set(obj.attributes.map((a) => a.id)) };
-      emit(addAttribute(obj.id, newAttributeName(obj), 'string'));
-    }
+    else if (e.key.toLowerCase() === 'a' && layer === 'logical') addAttributeTo(obj.id);
     else return;
     e.preventDefault();
   };
@@ -642,7 +667,8 @@ export function Canvas({ state, layer, onLayerChange, host, rejected, landscapeR
         </NameForm>
       )}
       {!doc && <DiagnosticsBanner title="The model cannot be shown until these problems are fixed." diagnostics={state.diagnostics} />}
-      <div className="stc-body">
+      {/* While the panel appears (theme.css stc-dock-arm) presses land here: a double-click must not take focus off the node. */}
+      <div className="stc-body" onMouseDown={(e) => e.target === e.currentTarget && e.preventDefault()}>
         <div className="stc-overlays">
           {doc && (
             <ProblemsDrawer
@@ -673,6 +699,7 @@ export function Canvas({ state, layer, onLayerChange, host, rejected, landscapeR
             <ShowVvlContext.Provider value={showVvl}>
             <RevealContext.Provider value={revealNode}>
             <ShowObjectContext.Provider value={showObject}>
+            <AddAttributeContext.Provider value={addAttributeTo}>
             <CrowsFootMarkers />
             {nodes.length === 0 && (
               <div className="stc-empty">
@@ -708,10 +735,10 @@ export function Canvas({ state, layer, onLayerChange, host, rejected, landscapeR
                   const from = s.fromHandle.id ?? null;
                   link(s.fromHandle.type === 'source' ? { source: s.fromNode.id, sourceHandle: from, target: to, targetHandle: null } : { source: to, sourceHandle: null, target: s.fromNode.id, targetHandle: from });
                 }}
-                onNodeClick={(_e, n) => n.type === 'object' && select({ kind: 'object', id: n.id })}
+                onNodeClick={(_e, n) => n.type === 'object' && choose({ kind: 'object', id: n.id }, 'open')}
                 onNodeDoubleClick={(e, n) => openFor(e.target, n.id)}
                 onEdgeClick={(_e, ed) => editable && doc!.relationships.some((r) => r.id === ed.id) && select({ kind: 'relationship', id: ed.id })}
-                onEdgeDoubleClick={(_e, ed) => editable && doc!.relationships.some((r) => r.id === ed.id) && choose({ kind: 'relationship', id: ed.id }, true)}
+                onEdgeDoubleClick={(_e, ed) => editable && doc!.relationships.some((r) => r.id === ed.id) && choose({ kind: 'relationship', id: ed.id }, 'focus')}
                 onPaneClick={() => select(null)}
                 edgesReconnectable={false}
                 deleteKeyCode={null}
@@ -720,6 +747,8 @@ export function Canvas({ state, layer, onLayerChange, host, rejected, landscapeR
                 fitView
                 minZoom={0.1}
                 onlyRenderVisibleElements
+                // Lifted edges run over the other boxes and take the clicks meant for them (#216).
+                elevateEdgesOnSelect={false}
                 proOptions={{ hideAttribution: true }}
               >
                 <Background gap={GRID} />
@@ -735,13 +764,18 @@ export function Canvas({ state, layer, onLayerChange, host, rejected, landscapeR
                     </label>
                   </Panel>
                 )}
-                {open && editable && anchor && (
-                  <PropertiesPopover anchor={anchor} onClose={closePopover}>
-                    <PropertiesPanel doc={doc!} selection={selection} select={select} emit={emit} diagnostics={state.diagnostics} />
-                  </PropertiesPopover>
-                )}
               </ReactFlow>
             </div>
+            {docked && (
+              <div ref={dock} className="stc-dock" role="dialog" aria-label="Properties" tabIndex={-1}>
+                <button type="button" className="stc-link stc-dock-close" aria-label="Close properties" onClick={closePanel}>
+                  Close
+                </button>
+                {/* A link inside the panel replaces its content, so focus goes back to the panel rather than being lost. */}
+                <PropertiesPanel doc={doc!} selection={selection} select={(s) => choose(s, s ? 'focus' : undefined)} emit={emit} diagnostics={state.diagnostics} />
+              </div>
+            )}
+            </AddAttributeContext.Provider>
             </ShowObjectContext.Provider>
             </RevealContext.Provider>
             </ShowVvlContext.Provider>

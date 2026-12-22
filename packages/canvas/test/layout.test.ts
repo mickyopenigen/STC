@@ -81,7 +81,7 @@ describe('autoLayout', () => {
     for (const p of b) for (const q of b) if (p.id < q.id) expect(p.x < q.x + q.w && q.x < p.x + p.w && p.y < q.y + q.h && q.y < p.y + p.h, `${p.id} / ${q.id}`).toBe(false);
   });
 
-  it('moves laid-out nodes at most four grid steps when one object is added and auto-layout runs again', async () => {
+  it('moves laid-out nodes at most six grid steps when one object is added and auto-layout runs again', async () => {
     const before = synthetic();
     const first = await autoLayout(buildGraph(before, 'logical'));
     const after = synthetic(['h_new']);
@@ -90,8 +90,8 @@ describe('autoLayout', () => {
     after.diagrams[0]!.nodes = [...first].map(([ref, p]) => ({ ref, ...p }));
     const second = await autoLayout(buildGraph(after, 'logical'));
     const moved = [...first].map(([id, p]) => Math.max(Math.abs(second.get(id)!.x - p.x), Math.abs(second.get(id)!.y - p.y)) / GRID);
-    // A parent recentring over its new child is the most that moves.
-    expect(Math.max(...moved)).toBeLessThanOrEqual(4);
+    // A parent recentring over its new child is the most that moves (the + Add attribute row makes each child a row taller).
+    expect(Math.max(...moved)).toBeLessThanOrEqual(6);
     // Run again with nothing added: nothing moves.
     after.diagrams[0]!.nodes = [...second].map(([ref, p]) => ({ ref, ...p }));
     expect(await autoLayout(buildGraph(after, 'logical'))).toEqual(second);

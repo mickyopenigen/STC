@@ -54,12 +54,12 @@
       {
         "id": "node-header",
         "t": "Click the name bar of Customer.",
-        "e": "The box is selected."
+        "e": "The box is selected and its properties panel opens beside the diagram."
       },
       {
         "id": "node-dots",
         "t": "Press the ⋯ button on the right of the name bar.",
-        "e": "The properties popover opens beside the box."
+        "e": "The properties panel opens beside the diagram, never over it, with the add-attribute box visible without scrolling."
       },
       {
         "id": "pop-close",
@@ -114,7 +114,7 @@
       },
       {
         "id": "obj-delete-btn",
-        "t": "Notice Delete object at the top of the popover (don't press it).",
+        "t": "Notice Delete object at the top of the panel (don't press it).",
         "s": "Deletes immediately with no confirmation, together with the object's relationships. Undo is VS Code's Ctrl+Z."
       }
     ]
@@ -130,7 +130,7 @@
       },
       {
         "id": "layers-box",
-        "t": "Switch back to Conceptual, open each object's popover and tick logical under Layers.",
+        "t": "Switch back to Conceptual, open each object's panel and tick logical under Advanced → Layers.",
         "e": "You can't untick both boxes."
       },
       {
@@ -146,7 +146,7 @@
     "items": [
       {
         "id": "attr-form",
-        "t": "In Customer's popover, under Attributes, type Customer Number, pick string from the type dropdown, press Add attribute. Add Full Name (string) and Date Of Birth (date).",
+        "t": "In Customer's panel, under Attributes, type Customer Number, pick string from the type dropdown, press Add attribute. Add Full Name (string) and Date Of Birth (date).",
         "e": "Rows appear on the box with name and type."
       },
       {
@@ -156,18 +156,18 @@
       },
       {
         "id": "attr-a-key",
-        "t": "Close the popover, select Loan, press A. Press Esc in the rename bar, then press A again.",
+        "t": "Click Loan, press A. Press Esc in the rename bar, then press A again.",
         "e": "A row “New attribute” (string) is added, selected, and the rename bar opens on it (Esc keeps the name). The second A adds “New attribute 2”, so no naming problem.",
         "s": "Only on the Logical layer."
       },
       {
         "id": "attr-row-click",
         "t": "Click the “New attribute” row.",
-        "e": "The row is highlighted (and the popover shows the attribute if it is open)."
+        "e": "The row is highlighted and the panel shows the attribute."
       },
       {
         "id": "attr-up-down",
-        "t": "In Loan's popover add Loan Number, Principal (decimal) and Opened On (date). Use Up / Down to put Loan Number first."
+        "t": "In Loan's panel add Loan Number, Principal (decimal) and Opened On (date). Use Up / Down to put Loan Number first."
       },
       {
         "id": "attr-delete",
@@ -191,8 +191,8 @@
     "items": [
       {
         "id": "a-back",
-        "t": "At the top of the attribute panel there are two buttons: Back to Loan returns the popover to the Loan object, and Delete attribute removes Principal. Press Back to Loan, then click Principal again to return.",
-        "e": "The popover switches between the object and the attribute without closing."
+        "t": "The attribute panel starts with where you are, “Loan > attribute Principal”. Press Loan to go back to the object, then click Principal again to return.",
+        "e": "The panel switches between the object and the attribute without closing."
       },
       {
         "id": "a-name",
@@ -364,14 +364,14 @@
       },
       {
         "id": "rel-form",
-        "t": "In Loan's popover, under Relationships, pick Customer in the dropdown and press Add relationship.",
+        "t": "In Loan's panel, under Relationships, pick Customer in the dropdown and press Add relationship.",
         "e": "“Loan Customer”, 1:N.",
         "s": "The dropdown is labelled for screen readers as “Object Loan references”, but visually has no label, and lists the object itself too."
       },
       {
         "id": "rel-list",
-        "t": "Click a relationship name in the popover's Relationships list.",
-        "e": "Switches the popover to that relationship."
+        "t": "Click a relationship name in the panel's Relationships list.",
+        "e": "Switches the panel to that relationship."
       },
       {
         "id": "edge-label",
@@ -426,7 +426,7 @@
     "items": [
       {
         "id": "o-phys-pattern",
-        "t": "Customer popover → Physicalization → Pattern: 1:1, then set History to Keep every version (SCD2).",
+        "t": "Customer panel → Advanced → Physicalization → Pattern: 1:1, then set History to Keep every version (SCD2).",
         "e": "Options (none), 1:1. History says Keep every version (SCD2).",
         "s": "“1:1” here means one table per object, which reads like a cardinality."
       },
@@ -691,27 +691,27 @@
       },
       {
         "id": "sub-set",
-        "t": "Loan Account popover → Is a kind of: Account. Then open Account's popover.",
+        "t": "Loan Account panel → Is a kind of: Account. Then open Account's panel.",
         "e": "Loan Account's Is a kind of list has Nothing (standalone) and the other objects, never Loan Account itself. A notice says Account now stores its kinds as a table per kind. A line with a hollow triangle at Account runs to Loan Account; hovering it reads Loan Account is a kind of Account. Account's Is a kind of list no longer offers Loan Account (that would be a loop)."
       },
       {
         "id": "sub-edge",
         "t": "Click, then double-click, the triangle line.",
-        "e": "Nothing is selected and no relationship popover opens: a subtype link is not a relationship."
+        "e": "Nothing is selected and no relationship panel opens: a subtype link is not a relationship."
       },
       {
         "id": "sub-split",
-        "t": "Account popover → Physicalization. Open Loan Account's popover, then switch to Physical.",
+        "t": "Account panel → Physicalization. Open Loan Account's panel, then switch to Physical.",
         "e": "Account's Pattern already reads Store kinds as: a table per kind, and also offers Store kinds as: one table for all kinds. Loan Account has no Pattern picker and says Stored with Account (a table per kind), with Account as a link. Physical shows tables account and loan_account, both marked subtype.split, loan_account keyed by Account's key."
       },
       {
         "id": "sub-history",
-        "t": "Account popover → Physicalization → History: Keep every version (SCD2). Then the same on Loan Account, and switch to Physical.",
-        "e": "Both popovers offer History (None / Keep every version (SCD2)). Physical shows account and loan_account each with valid_from, valid_to and is_current; loan_account has its own loan_account_sk key."
+        "t": "Account panel → Physicalization → History: Keep every version (SCD2). Then the same on Loan Account, and switch to Physical.",
+        "e": "Both panels offer History (None / Keep every version (SCD2)). Physical shows account and loan_account each with valid_from, valid_to and is_current; loan_account has its own loan_account_sk key."
       },
       {
         "id": "sub-tree",
-        "t": "Add Term Loan (attribute Term Months, integer). Term Loan popover → Is a kind of: Loan Account. Then open Account's popover, and switch to Physical.",
+        "t": "Add Term Loan (attribute Term Months, integer). Term Loan panel → Is a kind of: Loan Account. Then open Account's panel, and switch to Physical.",
         "e": "Term Loan says Stored with Account (a table per kind). Its table links to Loan Account's., and offers History. Account's settings are unchanged (still a table per kind), and its Is a kind of list offers neither Loan Account nor Term Loan. Physical shows a term_loan table keyed by account_number, with a foreign key to loan_account."
       }
     ]
@@ -743,7 +743,7 @@
     "items": [
       {
         "id": "fk-keys",
-        "t": "Open the product example (live.html?model=product). On Logical, open Account's popover and press the relationship Account loans.",
+        "t": "Open the product example (live.html?model=product). On Logical, open Account's panel and press the relationship Account loans.",
         "e": "A Keys section says “Loan holds the foreign key.” and lists “loan.account_number → account.account_number (Account's business key)”, with Change Account's key or surrogate key and Swap direction."
       },
       {

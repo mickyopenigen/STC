@@ -12,16 +12,20 @@ export interface CanvasEnv {
 export const CanvasEnvContext = createContext<CanvasEnv | null>(null);
 
 /** What the properties panel shows. View state only. */
-export type Selection = { kind: 'object' | 'attribute' | 'relationship'; id: string } | null;
+/** `via`: the object whose panel linked here, for the way back. */
+export type Selection = { kind: 'object' | 'attribute' | 'relationship'; id: string; via?: string } | null;
 
-/** Stable selection setter for nodes, kept apart from CanvasEnv so selecting does not re-render every node. `open` also opens the properties popover. */
-export const SelectContext = createContext<(s: Selection, open?: boolean) => void>(() => {});
+/** Stable selection setter for nodes, kept apart from CanvasEnv so selecting does not re-render every node. `how` also opens the properties panel, and `focus` moves focus into it. */
+export const SelectContext = createContext<(s: Selection, how?: 'open' | 'focus') => void>(() => {});
 
 /** Selects a node (e.g. the table an FK tag references) and centres it. Stable, like SelectContext. */
 export const RevealContext = createContext<(nodeId: string) => void>(() => {});
 
 /** Shows an object that is off this diagram (a relationship stub's far end): switches to a diagram that has it. Stable. */
 export const ShowObjectContext = createContext<(objectId: string) => void>(() => {});
+
+/** Adds an attribute to a local object and starts renaming it. Stable, like SelectContext. */
+export const AddAttributeContext = createContext<(objectId: string) => void>(() => {});
 
 /** Opens the VVL panel at a vvlRef (local id or `<modelId>:<vvlId>`). Stable, like SelectContext. */
 export const ShowVvlContext = createContext<(vvlRef: string) => void>(() => {});
