@@ -1,0 +1,59 @@
+{
+  "ok": true,
+  "exitCode": 0,
+  "data": {
+    "applied": [
+      {
+        "id": "att_status_2",
+        "op": "updateAttribute",
+        "set": {
+          "default": "1",
+          "description": "a = b",
+          "length": 10,
+          "nullable": false,
+          "synonyms": [
+            "State",
+            "Phase"
+          ],
+          "vvlRef": "vvl_loan_status"
+        }
+      }
+    ],
+    "changed": true,
+    "dryRun": true,
+    "id": "att_status_2",
+    "inverse": [
+      {
+        "id": "att_status_2",
+        "op": "updateAttribute",
+        "unset": [
+          "length",
+          "nullable",
+          "default",
+          "synonyms",
+          "vvlRef",
+          "description"
+        ]
+      }
+    ],
+    "physicalChanges": [
+      {
+        "entity": "physicalColumn",
+        "fields": [
+          {
+            "after": false,
+            "before": true,
+            "path": "/nullable"
+          }
+        ],
+        "id": "col_loan__status_2",
+        "kind": "changed",
+        "parentId": "tbl_loan",
+        "section": "physical"
+      }
+    ],
+    "physicalized": true
+  },
+  "diagnostics": [],
+  "writes": []
+}
