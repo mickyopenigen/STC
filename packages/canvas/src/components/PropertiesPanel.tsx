@@ -591,22 +591,46 @@ function Breadcrumb({ object, kind, name, select }: { object: ModelObject; kind:
   );
 }
 
-/** Name and type of a new attribute. Its draft is its own, so it never carries over to another object. */
-function AddAttributeForm({ onAdd }: { onAdd(name: string, type: LogicalType, size?: { precision: number; scale: number }): void }) {
+/** Names (one per line, with the #215 shorthand) and type of new attributes. The draft is its own, so it never carries over to another object. */
+function AddAttributeForm({ objectId, emit }: { objectId: string; emit(ops: ModelOpBatch): void }) {
+  const helpId = useId();
+  const [problems, setProblems] = useState<string[]>([]);
   const [name, setName] = useState('');
   const [type, setType] = useState<LogicalType>('string');
   const [precision, setPrecision] = useState(String(edit.DECIMAL_DEFAULT.precision));
   const [scale, setScale] = useState(String(edit.DECIMAL_DEFAULT.scale));
   const add = (e: FormEvent) => {
     e.preventDefault();
-    if (!name.trim()) return;
-    // Bad numbers go through as-is: core rejects them and the banner names the field.
-    onAdd(name.trim(), type, type === 'decimal' ? { precision: Number(precision), scale: Number(scale) } : undefined);
+    const typed = edit.parseAttributes(name);
+    setProblems(typed.problems);
+    if (typed.problems.length || !typed.attributes.length) return; // keep the text to correct
+    // The dropdown's type and size are for the lines that give no type.
+    const size = type === 'decimal' ? { precision: Number(precision), scale: Number(scale) } : {};
+    emit(typed.attributes.flatMap((a) => edit.addAttribute(objectId, a.name, a.logicalType ?? type, a.logicalType ? a.fields : { ...size, ...a.fields })) as ModelOpBatch);
     setName('');
+    setType('string');
+    setPrecision(String(edit.DECIMAL_DEFAULT.precision));
+    setScale(String(edit.DECIMAL_DEFAULT.scale));
   };
   return (
     <form className="stc-inline-form stc-add-attribute" onSubmit={add}>
-      <input aria-label="New attribute name" placeholder="Attribute name" value={name} onChange={(e) => setName(e.target.value)} />
+      <textarea
+        aria-label="New attribute name"
+        aria-describedby={helpId}
+        aria-invalid={problems.length > 0}
+        placeholder="Attribute name (Shift+Enter: another line)"
+        rows={1}
+        value={name}
+        onChange={(e) => {
+          setName(e.target.value);
+          setProblems([]);
+        }}
+        onKeyDown={(e) => {
+          if (e.key !== 'Enter' || e.shiftKey || e.nativeEvent.isComposing) return;
+          e.preventDefault();
+          e.currentTarget.form!.requestSubmit();
+        }}
+      />
       <select aria-label="New attribute type" value={type} onChange={(e) => setType(e.target.value as LogicalType)}>
         {edit.LOGICAL_TYPES.map((t) => (
           <option key={t}>{t}</option>
@@ -614,11 +638,21 @@ function AddAttributeForm({ onAdd }: { onAdd(name: string, type: LogicalType, si
       </select>
       {type === 'decimal' && (
         <>
-          <input aria-label="New attribute precision" type="number" min={1} value={precision} onChange={(e) => setPrecision(e.target.value)} />
-          <input aria-label="New attribute scale" type="number" min={0} value={scale} onChange={(e) => setScale(e.target.value)} />
+          <input aria-label="New attribute precision" type="number" min={1} required value={precision} onChange={(e) => setPrecision(e.target.value)} />
+          <input aria-label="New attribute scale" type="number" min={0} required value={scale} onChange={(e) => setScale(e.target.value)} />
         </>
       )}
       <button type="submit">Add attribute</button>
+      <p id={helpId} className="stc-muted">
+        <code>due_date: date</code> sets the type, <code>loan_number*</code> a key.
+      </p>
+      {problems.length > 0 && (
+        <div className="stc-field-error" role="alert">
+          {problems.map((p) => (
+            <p key={p}>{p}</p>
+          ))}
+        </div>
+      )}
     </form>
   );
 }
@@ -735,7 +769,7 @@ export function PropertiesPanel({ doc, selection, select, emit, diagnostics = []
         <section className="stc-panel-section" aria-label="Attributes">
           <h3>Attributes</h3>
           {/* Above the list, so it stays in view however many attributes there are. */}
-          <AddAttributeForm onAdd={(...a) => emit(edit.addAttribute(object.id, ...a))} />
+          <AddAttributeForm objectId={object.id} emit={emit} />
           {/* Read-only: the key is set per attribute (Key: Primary), D67. */}
           <p className="stc-field">
             Key: {object.attributes.filter((a) => a.keyRole === 'primary').map((a) => a.name).join(', ') || '(none: set Key to Primary on an attribute)'}

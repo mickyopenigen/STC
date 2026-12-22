@@ -354,6 +354,27 @@ const steps = {
     const rows = await node('Customer').locator('.stc-row').allInnerTexts();
     return (rows.length === 3 && !rej ? PASS : FAIL)(`Rows on Customer: ${rows.map((r) => r.replace(/\s+/g, ' ')).join(' | ')}${rej ? `; rejected: ${rej}` : ''}${await popCovers('Customer')}`);
   },
+  'attr-typed': async () => {
+    const before = (await obj('Customer')).attributes.length;
+    const box = pop().getByLabel('New attribute name');
+    await box.fill('Full Address: money');
+    await box.press('Enter');
+    await settle();
+    const said = (await pop().getByRole('alert').allInnerTexts()).join(' ');
+    const nothing = (await obj('Customer')).attributes.length === before && (await box.inputValue()) === 'Full Address: money';
+    const rej = await act(async () => {
+      await box.fill('Email*: string(254)');
+      await box.press('Shift+Enter');
+      await page.keyboard.type('Joined On: date');
+      await box.press('Enter');
+    });
+    const added = (await obj('Customer')).attributes.slice(before).map((a) => `${a.name}:${a.logicalType}:${a.length ?? ''}:${a.keyRole ?? ''}`).join(', ');
+    await pop().getByRole('button', { name: 'Add attribute', exact: true }).focus(); // Ctrl+Z in a text field undoes typing
+    await act(() => page.keyboard.press('Control+z'));
+    const left = (await obj('Customer')).attributes.length;
+    const ok = !rej && nothing && said.includes('"money" is not a type') && added === 'Email:string:254:primary, Joined On:date::' && left === before;
+    return (ok ? PASS : FAIL)(`Wrong type: "${said}". Added: ${added}. After one undo ${left} attributes, as before (${before})${rej ? `; rejected ${rej}` : ''}.`);
+  },
   'attr-types': async () => {
     const o = await pop().getByLabel('New attribute type').locator('option').allInnerTexts();
     const ok = o.join() === 'string,integer,bigint,decimal,boolean,date,timestamp,timestamp_tz,binary,uuid';

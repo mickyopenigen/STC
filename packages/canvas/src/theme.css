@@ -213,6 +213,8 @@ body { background: var(--stc-bg); color: var(--stc-fg); font-family: var(--stc-f
 .stc-advanced > summary { cursor: pointer; font-weight: 600; }
 .stc-add-attribute { flex-wrap: wrap; }
 .stc-add-attribute > input { flex: 1; min-width: 60px; }
+.stc-add-attribute > textarea { flex: 1 1 100%; box-sizing: border-box; field-sizing: content; max-height: 12lh; resize: none; }
+.stc-add-attribute > p, .stc-add-attribute > .stc-field-error, .stc-add-attribute > .stc-field-error > p { flex-basis: 100%; margin: 0; }
 @media (max-width: 700px) {
   .stc-body:has(> .stc-dock) { flex-direction: column; }
   .stc-dock { width: auto; height: 50%; border-left: 0; border-top: 1px solid var(--stc-border); }
