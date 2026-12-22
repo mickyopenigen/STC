@@ -173,7 +173,7 @@
     },
     "apply": {
       "title": "ApplyInput",
-      "description": "stc apply <file> <ops.json|-> [--dry-run]",
+      "description": "stc apply <file> <ops.json|-> [--dry-run] [--no-physicalize]",
       "type": "object",
       "properties": {
         "file": {
@@ -193,6 +193,10 @@
           ]
         },
         "dryRun": {
+          "type": "boolean"
+        },
+        "physicalize": {
+          "description": "Model files: re-physicalize in the same write (default true, D73); false leaves the physical section as it was.",
           "type": "boolean"
         }
       },

@@ -22,6 +22,26 @@
         "kind": "added",
         "parentId": "obj_customer",
         "section": "objects"
+      },
+      {
+        "entity": "physicalObject",
+        "fields": [
+          {
+            "after": "postal_address",
+            "before": "address",
+            "path": "/name"
+          }
+        ],
+        "id": "tbl_address",
+        "kind": "changed",
+        "section": "physical"
+      },
+      {
+        "entity": "physicalColumn",
+        "id": "col_customer__phone",
+        "kind": "added",
+        "parentId": "tbl_customer",
+        "section": "physical"
       }
     ]
   },

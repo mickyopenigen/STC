@@ -175,11 +175,18 @@ $ stc show product/product.model.json --object obj_account --json
 }
 ```
 
-### `stc apply <file> <ops.json|-> [--dry-run]`
+### `stc apply <file> <ops.json|-> [--dry-run] [--no-physicalize]`
 
 Applies a JSON op batch (`stc schema ops`) to a model or registry, all or nothing. On success `data` has the
 ops as applied (with assigned IDs) and their exact `inverse`. On failure nothing is written and each
 diagnostic names the failing op's `opIndex`. `--dry-run` does everything except the write.
+On a model file the edit also re-physicalizes in the same write (D73), like the VS Code editor: owned cross-model
+links come from the `registry.json` found by walking up, and batches of only diagram ops or tag-only `updateObject`s
+skip it. `data.physicalized` says whether the physical section was regenerated and `data.physicalChanges` lists
+its changes (also under `--dry-run`). If physicalization refuses (e.g. `FK_ATTRIBUTE_INVALID` mid-refactor), the
+logical edit is still written, the previous physical section stays, the refusal comes back as warnings with
+`physicalized: false`, and the exit code is 0; `stc validate` then reports the drift. `--no-physicalize` leaves the
+physical section untouched. `stc add` re-physicalizes the same way.
 `-` reads the batch from stdin (no temp file); a JSON parse error then has `file: "<stdin>"`. In the command layer
 `ApplyInput.ops` may also be the op array itself; that is how `stc mcp` passes it, and `-` there is a usage error
 (exit 2), since stdin is the protocol channel.
@@ -216,7 +223,16 @@ EOF
         "id": "obj_branch",
         "op": "removeObject"
       }
-    ]
+    ],
+    "physicalChanges": [
+      {
+        "entity": "physicalObject",
+        "id": "tbl_branch",
+        "kind": "added",
+        "section": "physical"
+      }
+    ],
+    "physicalized": true
   },
   "diagnostics": [],
   "writes": []
@@ -276,7 +292,17 @@ $ stc add attribute product/product.model.json "Opened on" --object obj_account 
         "id": "att_opened_on",
         "op": "removeAttribute"
       }
-    ]
+    ],
+    "physicalChanges": [
+      {
+        "entity": "physicalColumn",
+        "id": "col_account__opened_on",
+        "kind": "added",
+        "parentId": "tbl_account",
+        "section": "physical"
+      }
+    ],
+    "physicalized": true
   },
   "diagnostics": [],
   "writes": [

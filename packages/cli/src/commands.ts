@@ -2,6 +2,7 @@ import { dirname, join, resolve } from 'node:path';
 import { Ajv2020 } from 'ajv/dist/2020.js';
 import {
   CODES,
+  applyModelText,
   applyText,
   checkCanonical,
   diff as diffDocs,
@@ -232,6 +233,10 @@ interface ApplyData {
   inverse: unknown[];
   changed: boolean;
   dryRun: boolean;
+  /** Model files only: whether the physical section was regenerated in the same write (D73). */
+  physicalized?: boolean;
+  /** When physicalized: semantic diff of the physical section, before -> after. */
+  physicalChanges?: Change[];
 }
 
 /** The registry a model edit is checked against: registry.json found by walking up, if any (ARCHITECTURE §8). */
@@ -243,22 +248,32 @@ async function discoveredView({ host }: CommandContext, file: string): Promise<R
   return r.ok ? r.reg.view : undefined;
 }
 
+/** Applies `ops` to a model or registry file in one atomic write; a model edit re-physicalizes unless `physicalize` is false (D73). */
 async function applyOpsToFile(
   ctx: CommandContext,
   file: string,
   ops: unknown,
   dryRun: boolean,
   registry?: RegistryView,
+  physicalize = true,
 ): Promise<CommandResult<ApplyData>> {
   const kind = kindOf(file);
   if (kind === 'ontology') return usage('Ontology files have no ops in P0.');
-  const r = applyText(kind, await ctx.host.readText(file), ops, {
-    registry: registry ?? (kind === 'model' ? await discoveredView(ctx, file) : undefined),
-  });
-  if (!r.ok) return fail(r.errors.map(inFile(rel(ctx.host, file))));
+  const f = rel(ctx.host, file);
+  const text = await ctx.host.readText(file);
+  const opCtx = { registry: registry ?? (kind === 'model' ? await discoveredView(ctx, file) : undefined) };
+  const r = kind === 'model' && physicalize ? applyModelText(text, ops, opCtx) : { ...applyText(kind, text, ops, opCtx), physicalized: false, warnings: [] };
+  if (!r.ok) return fail(r.errors.map(inFile(f)));
+  const data: ApplyData = { applied: r.applied, inverse: r.inverse, changed: r.changed, dryRun };
+  if (kind === 'model') data.physicalized = r.physicalized;
+  if (data.physicalized) {
+    // Both texts loaded in applyModelText, so these loads cannot fail.
+    const [a, b] = [text, r.text].map((t) => (load(t, modelKind) as { doc: ModelDoc }).doc);
+    data.physicalChanges = diffDocs(a!, b!, modelKind).filter((c) => c.section === 'physical');
+  }
   const write = r.changed && !dryRun;
   if (write) await ctx.host.writeTextAtomic(file, r.text);
-  return finish({ applied: r.applied, inverse: r.inverse, changed: r.changed, dryRun }, [], write ? [rel(ctx.host, file)] : []);
+  return finish(data, r.warnings.map(inFile(f)), write ? [f] : []);
 }
 
 const renderApplied = (r: CommandResult<ApplyData>): string =>
@@ -279,7 +294,7 @@ export const apply: CommandSpec<ApplyInput, ApplyData> = {
       if (!parsed.ok) return fail(parsed.errors.map(inFile(stdin ? STDIN : rel(host, source))));
       ops = parsed.value;
     }
-    return applyOpsToFile(ctx, abs(host, input.file), ops, input.dryRun ?? false);
+    return applyOpsToFile(ctx, abs(host, input.file), ops, input.dryRun ?? false, undefined, input.physicalize ?? true);
   },
   renderHuman: renderApplied,
 };
