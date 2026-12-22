@@ -364,9 +364,9 @@
       },
       {
         "id": "rel-form",
-        "t": "In Loan's panel, under Relationships, pick Customer in the dropdown and press Add relationship.",
-        "e": "“Loan Customer”, 1:N.",
-        "s": "The dropdown is labelled for screen readers as “Object Loan references”, but visually has no label, and lists the object itself too."
+        "t": "In Loan's panel, under Relationships, type Customer in “Loan references”, press Enter and then Add relationship.",
+        "e": "“Loan Customer”, 1:N, with its sentence and Swap direction under the form. The button is off until a parent is chosen.",
+        "s": "The list has Loan itself too; choosing it asks first, as does a second relationship between the same two objects."
       },
       {
         "id": "rel-list",
