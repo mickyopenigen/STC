@@ -16,6 +16,7 @@ import { pinnedRename, RenamePrompt, type RenameOp } from './RenamePrompt.js';
 import { CrowsFootEdge, CrowsFootMarkers, GeneralisationEdge } from './CrowsFootEdge.js';
 import { DrawnLink } from './DrawnLink.js';
 import { GhostNode } from './GhostNode.js';
+import { LinkPrompt, linkQuestion } from './LinkPrompt.js';
 import { Landscape } from './Landscape.js';
 import { ObjectNode } from './ObjectNode.js';
 import { TableNode } from './TableNode.js';
@@ -270,6 +271,8 @@ export function Canvas({ state, layer, onLayerChange, host, rejected, landscapeR
   // A rename waiting for the user to say whether the pinned table or column name follows; `cancels` resets the panel's Name field.
   const [asking, setAsking] = useState<RenameOp | null>(null);
   const [cancels, setCancels] = useState(0);
+  // A batch that adds a second link between two objects, or one to itself, waiting for the user's yes.
+  const [linking, setLinking] = useState<ModelOp[] | null>(null);
   // Positions for a diagram the user is naming: from "New diagram", or a drag or auto-layout on a model without one.
   const [seed, setSeed] = useState<DiagramNode[] | null>(null);
   // Without a diagram, where the boxes stood when an object was added, so adding one moves none of the others. Never saved.
@@ -487,8 +490,12 @@ export function Canvas({ state, layer, onLayerChange, host, rejected, landscapeR
   const drawnRel = drawn ? doc?.relationships.find((r) => r.id === drawn.id) : undefined;
   const errors = state.diagnostics.filter((d) => d.severity === 'error');
   const post = (ops: ModelOp[], physicalize?: 'required') => host.post({ type: 'ops', baseVersion: state.version, ops, ...(physicalize ? { physicalize } : {}) });
-  /** Posts a batch, asking first when it renames something whose table or column name is pinned (F2 and the panel alike). */
+  /**
+   * Posts a batch, asking first when it renames something whose table or column name is pinned (F2 and the panel alike),
+   * or adds a relationship that repeats one or links an object to itself (drag and the panel alike).
+   */
   const emit = (ops: ModelOp[]) => {
+    if (linkQuestion(doc, ops)) return setLinking(ops);
     const rename = pinnedRename(doc, ops);
     if (!rename) return post(ops);
     // A question left open for another element is answered by moving on: that rename goes through, its pin stays.
@@ -496,6 +503,7 @@ export function Canvas({ state, layer, onLayerChange, host, rejected, landscapeR
     setAsking(rename.op);
   };
   const pending = asking && editable ? pinnedRename(doc, [asking]) : undefined;
+  const linkAsk = linking && linkQuestion(doc, linking);
   // Ghost (qualified) and physical ids never match: only this model's objects can be edited.
   const localObject = (id: string | null | undefined) => (editable && id ? doc!.objects.find((o) => o.id === id) : undefined);
   const renamingObject = localObject(renaming);
@@ -730,6 +738,19 @@ export function Canvas({ state, layer, onLayerChange, host, rejected, landscapeR
           onCancel={() => {
             setAsking(null);
             setCancels(cancels + 1);
+          }}
+        />
+      )}
+      {linking && linkAsk && (
+        <LinkPrompt
+          ask={linkAsk}
+          onYes={() => {
+            setLinking(null);
+            post(linking);
+          }}
+          onCancel={() => {
+            setLinking(null);
+            setDrawn(null);
           }}
         />
       )}

@@ -175,6 +175,16 @@ body { background: var(--stc-bg); color: var(--stc-fg); font-family: var(--stc-f
 .stc-rename-prompt { flex-wrap: wrap; }
 .stc-rename-prompt p { flex-basis: 100%; margin: 0; }
 
+.stc-add-relationship { flex-wrap: wrap; position: relative; }
+.stc-add-relationship > label { flex-basis: 100%; }
+.stc-add-relationship > input { flex: 1; min-width: 60px; }
+.stc-add-relationship > button:disabled { opacity: 0.5; }
+.stc-add-relationship > p { flex-basis: 100%; margin: 0; }
+.stc-add-relationship > ul { position: absolute; top: 100%; left: 0; right: 0; z-index: 1; max-height: 220px; overflow: auto; margin: 0; padding: 0; list-style: none; background: var(--stc-node-bg); border: 1px solid var(--stc-border); box-shadow: 0 2px 8px var(--stc-shadow); }
+.stc-add-relationship li { padding: 3px 8px; cursor: pointer; }
+.stc-add-relationship li:hover { background: var(--stc-header-bg); }
+.stc-add-relationship li[aria-selected='true'] { background: var(--stc-key-highlight); }
+
 .stc-node-ghost { border-style: dotted; opacity: 0.85; }
 .stc-ghost-open { padding: 2px 8px 6px; }
 

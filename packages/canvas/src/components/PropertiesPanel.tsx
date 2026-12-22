@@ -9,6 +9,7 @@ import * as edit from '../edit/ops.js';
 import { holderText, objectName, pairLine, pairText } from '../view/keys.js';
 import { modelTags } from '../view/graph.js';
 import { plainText } from '../view/problems.js';
+import { AddRelationship } from './AddRelationship.js';
 import type { Selection } from './context.js';
 import { SentenceEditor } from './SentenceEditor.js';
 
@@ -735,10 +736,13 @@ export function PropertiesPanel({ doc, selection, select, emit, diagnostics = []
   // Subtype pattern the "Is a kind of" gesture gave each root, so leaving can take it back (#224).
   // shortcut: lost when the panel closes, and then a pattern with params counts as the user's own; lift it to Canvas if that bites.
   const gave = useRef(new Map<string, string>());
+  // The relationship last added from this object's panel: its sentence shows once the model has it, so never for a refused or cancelled one.
+  const [added, setAdded] = useState<{ on: string; id: string } | null>(null);
   const object = selection?.kind === 'object' ? doc.objects.find((o) => o.id === selection.id) : undefined;
   const owner = selection?.kind === 'attribute' ? doc.objects.find((o) => o.attributes.some((a) => a.id === selection.id)) : undefined;
   const attribute = owner?.attributes.find((a) => a.id === selection!.id);
   const rel = selection?.kind === 'relationship' ? doc.relationships.find((r) => r.id === selection.id) : undefined;
+  const addedRel = added && added.on === object?.id ? doc.relationships.find((r) => r.id === added.id) : undefined;
   const cameFrom = rel && doc.objects.find((o) => o.id === selection!.via);
   // A physicalize run: only per model or relationship change, not per render (drags re-render the panel).
   const fk = useMemo(() => (rel ? fkMappings(doc).get(rel.id) : undefined), [doc, rel]);
@@ -847,24 +851,24 @@ export function PropertiesPanel({ doc, selection, select, emit, diagnostics = []
                 </li>
               ))}
           </ul>
-          {/* The keyboard path for drag-to-connect: same ops as dragging this object onto the chosen one. */}
-          <form
-            className="stc-inline-form"
-            onSubmit={(e) => {
-              e.preventDefault();
-              const parent = String(new FormData(e.currentTarget).get('parent') ?? '');
-              if (parent) emit(edit.connect(doc, { object: object.id }, { object: parent }));
+          <AddRelationship
+            doc={doc}
+            object={object}
+            onAdd={(parent) => {
+              const ops = edit.connect(doc, { object: object.id }, { object: parent });
+              setAdded({ on: object.id, id: (ops[0] as { id: string }).id });
+              emit(ops);
             }}
-          >
-            <select name="parent" aria-label={`Object ${object.name} references`}>
-              {doc.objects.map((o) => (
-                <option key={o.id} value={o.id}>
-                  {o.name}
-                </option>
-              ))}
-            </select>
-            <button type="submit">Add relationship</button>
-          </form>
+          />
+          {addedRel && (
+            <div role="group" aria-label="New relationship">
+              <p className="stc-muted" role="status">
+                Added {addedRel.name}.
+              </p>
+              <SentenceEditor rel={addedRel} from={objectName(doc, addedRel.from)} to={objectName(doc, addedRel.to)} emit={emit} />
+              <SwapButton doc={doc} rel={addedRel} onSwap={() => emit(edit.redrawReversed(addedRel))} />
+            </div>
+          )}
         </section>
         {/* A problem inside is never left folded away. */}
         <details className="stc-advanced" open={advanced || physProblems.length > 0 || ownPattern !== undefined} onToggle={(e) => setAdvanced(e.currentTarget.open)}>
