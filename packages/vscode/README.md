@@ -19,6 +19,8 @@ The VS Code extension (P1). It opens `*.model.json` in the STC canvas (`@stc/can
 | `STC: Validate` | Validates the active model against the workspace registry and puts the results in the Problems panel. |
 | `STC: Physicalize` | Regenerates the physical section (`physicalizeText`) as one undoable edit and saves it. A refusal goes to the Problems panel. |
 | `STC: Open Registry Landscape` | Opens the active model's canvas (or, with none active, the first model in the workspace registry) in the landscape view: registry models as clusters with the links between them. |
+| `STC: Import Databricks DDL…` | Also on the Explorer right-click menu for `*.sql` files. Reads the DDL, asks where to save the new `.model.json` (it never replaces an existing file), and opens it on the canvas. Anything that could not be carried over exactly is listed in the **STC** output channel, with a notification. It runs the same steps as `stc import ddl` (`@stc/generators`, in-process). Adding to an existing model (`--into`) stays CLI-only. |
+| `STC: Compile Databricks DDL…` | Also on the editor title bar of a `*.model.json`. Asks for a folder, writes `deploy.sql` and `tables/*.sql` into it (replacing files of the same name), and opens `deploy.sql`, like `stc compile ddl-databricks --mode create`. A model with errors is refused and the errors go to the Problems panel. Alter mode stays CLI-only. |
 | `STC: Reopen as Text` | Reopens the canvas tab in the JSON text editor. It is also on the editor title bar. |
 
 ## Build and run
@@ -52,4 +54,5 @@ Unit tests:
 
 - `test/session.test.ts` covers the protocol: stale `baseVersion`, rejected batches, one edit and one undo entry per batch, byte parity with `applyText`, echo skipping and batch ordering. It also checks that diagnostic ranges land on the right lines.
 - `test/registry.test.ts` covers registry discovery and dirty-document overrides.
+- `test/ddl.test.ts` checks that the Import and Compile Databricks DDL commands produce the same model, unmapped items and SQL files as `stc import ddl` and `stc compile ddl-databricks --mode create`, and that compile refuses a model with errors.
 - `test/perf.test.ts` times a generated 500-object / 10,000-attribute model: host open (< 3 s), op batch to state (< 500 ms), canvas first render (< 3 s), canvas re-render after an edit (< 500 ms) and a pan step (< 50 ms).

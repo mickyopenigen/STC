@@ -46,6 +46,16 @@
         "category": "STC"
       },
       {
+        "command": "stc.importDdl",
+        "title": "Import Databricks DDL…",
+        "category": "STC"
+      },
+      {
+        "command": "stc.compileDdl",
+        "title": "Compile Databricks DDL…",
+        "category": "STC"
+      },
+      {
         "command": "stc.reopenAsText",
         "title": "Reopen as Text",
         "category": "STC"
@@ -56,6 +66,17 @@
         {
           "command": "stc.reopenAsText",
           "when": "activeCustomEditorId == stc.modelEditor"
+        },
+        {
+          "command": "stc.compileDdl",
+          "when": "resourceFilename =~ /\\.model\\.json$/"
+        }
+      ],
+      "explorer/context": [
+        {
+          "command": "stc.importDdl",
+          "when": "resourceExtname == .sql",
+          "group": "stc"
         }
       ]
     }
@@ -69,6 +90,7 @@
   "dependencies": {
     "@stc/canvas": "workspace:*",
     "@stc/core": "workspace:*",
+    "@stc/generators": "workspace:*",
     "@stc/schema": "workspace:*"
   },
   "devDependencies": {
