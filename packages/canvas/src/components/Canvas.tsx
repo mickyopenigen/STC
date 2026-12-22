@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
-import { Background, Controls, Panel, ReactFlow, useConnection, useOptionsStore, type ColorMode, type Connection, type Edge, type Node, type NodeChange, type ReactFlowInstance } from '@xyflow/react';
+import { Background, Controls, Panel, ReactFlow, useConnection, useOptionsStore, type ColorMode, type Connection, type Edge, type Node, type NodeChange, type OnConnectStartParams, type ReactFlowInstance } from '@xyflow/react';
 import type { Diagnostic } from '@stc/core';
 import { diagramView } from '@stc/core/query';
 import type { DiagramNode, ModelDoc, ModelOp } from '@stc/schema';
@@ -14,6 +14,7 @@ import { FIELD_LABELS, PropertiesPanel } from './PropertiesPanel.js';
 import { ProblemsDrawer } from './Problems.js';
 import { pinnedRename, RenamePrompt, type RenameOp } from './RenamePrompt.js';
 import { CrowsFootEdge, CrowsFootMarkers, GeneralisationEdge } from './CrowsFootEdge.js';
+import { DrawnLink } from './DrawnLink.js';
 import { GhostNode } from './GhostNode.js';
 import { Landscape } from './Landscape.js';
 import { ObjectNode } from './ObjectNode.js';
@@ -32,14 +33,17 @@ export const edgeInteraction = (e: ViewEdge): Partial<Edge> => ({
   ...(e.type === 'generalisation' ? { ariaLabel: e.data.label } : e.data.title ? { ariaLabel: `${e.data.label}. ${e.data.title}` } : {}),
 });
 
-export const CONNECT_HINT = 'Drop on the parent (the one side): the object you start from holds the foreign key. Start from an attribute row to use it as the FK column.';
+export const CONNECT_HINT = 'Drop on the many side: it holds the foreign key, and the object you start from is the one side. To pick the FK column, start from its attribute row.';
+export const ROW_HINT = 'Drop on the parent (the one side): the attribute you start from becomes the FK column.';
 
 /** While a connect drag is in progress, says which end becomes what (#145). */
 export function ConnectHint() {
   const inProgress = useConnection((c) => c.inProgress);
+  // A key row's left handle takes FK columns, so a drag from it ends on the many side too.
+  const fromRow = useConnection((c) => !!c.fromHandle?.id && c.fromHandle.type === 'source');
   return inProgress ? (
     <Panel position="bottom-center" className="stc-connect-hint" role="status">
-      {CONNECT_HINT}
+      {fromRow ? ROW_HINT : CONNECT_HINT}
     </Panel>
   ) : null;
 }
@@ -292,6 +296,16 @@ export function Canvas({ state, layer, onLayerChange, host, rejected, landscapeR
   // Set by Escape during a connect drag, so the drop that ends it posts nothing.
   const connectCancelled = useRef(false);
   const cancelConnect = useCallback(() => void (connectCancelled.current = true), []);
+  // Where the connect gesture in progress started, and the id of the relationship it posted.
+  const connectFrom = useRef<OnConnectStartParams | null>(null);
+  const posted = useRef<string | undefined>(undefined);
+  const startConnect = (_: unknown, from: OnConnectStartParams) => {
+    connectCancelled.current = false;
+    connectFrom.current = from;
+    posted.current = undefined;
+  };
+  // The relationship just drawn and where it was dropped: its sentence shows there once the host's state has it.
+  const [drawn, setDrawn] = useState<{ id: string; at: { x: number; y: number } } | null>(null);
   // The Problems drawer starts open while the model has errors, until the user toggles it.
   const [drawerOpen, setDrawerOpen] = useState<boolean>();
 
@@ -326,6 +340,7 @@ export function Canvas({ state, layer, onLayerChange, host, rejected, landscapeR
   useEffect(() => {
     addedFrom.current = null;
     attrFrom.current = null;
+    if (rejected?.length) setDrawn(null);
   }, [rejected]);
   // / and Ctrl+F reach search from anywhere, including the body after a click on empty canvas; typing in a field keeps them.
   useEffect(() => {
@@ -469,6 +484,7 @@ export function Canvas({ state, layer, onLayerChange, host, rejected, landscapeR
   const env = useMemo<CanvasEnv | null>(() => (doc ? { doc, host, ...(registry ? { registry } : {}) } : null), [doc, host, registry]);
 
   if (!state) return <div className="stc-canvas stc-empty">Waiting for the model…</div>;
+  const drawnRel = drawn ? doc?.relationships.find((r) => r.id === drawn.id) : undefined;
   const errors = state.diagnostics.filter((d) => d.severity === 'error');
   const post = (ops: ModelOp[], physicalize?: 'required') => host.post({ type: 'ops', baseVersion: state.version, ops, ...(physicalize ? { physicalize } : {}) });
   /** Posts a batch, asking first when it renames something whose table or column name is pinned (F2 and the panel alike). */
@@ -513,10 +529,25 @@ export function Canvas({ state, layer, onLayerChange, host, rejected, landscapeR
     emit(addAttribute(obj.id, newAttributeName(obj), 'string'));
   };
 
-  /** A connect gesture: the source end gets the FK (#81); a row end is an attribute. Posts nothing after Escape. */
+  /**
+   * A connect gesture. From an object, that object is the one side (#210), wherever on the other box it is dropped.
+   * From an attribute row, the source end gets the FK (#81). Posts nothing after Escape.
+   */
   const link = (c: Connection) => {
-    const [child, parent] = [connectEnd(graph!, c.source, c.sourceHandle), connectEnd(graph!, c.target, c.targetHandle)];
-    if (!connectCancelled.current && child && parent) emit(connect(doc!, child, parent));
+    let [child, parent] = [connectEnd(graph!, c.source, c.sourceHandle), connectEnd(graph!, c.target, c.targetHandle)];
+    if (connectCancelled.current || !child || !parent) return;
+    const from = connectFrom.current;
+    if (from && !from.handleId) [child, parent] = from.handleType === 'source' ? [{ object: parent.object }, child] : [{ object: child.object }, parent];
+    const ops = connect(doc!, child, parent);
+    posted.current = (ops[0] as { id: string }).id;
+    emit(ops);
+  };
+  /** After a connect gesture that posted a link: opens its sentence where it was dropped. */
+  const showDrawn = (e: globalThis.MouseEvent | TouchEvent) => {
+    const p = 'changedTouches' in e ? e.changedTouches[0] : e;
+    const view = document.querySelector('.stc-flow')?.getBoundingClientRect();
+    if (posted.current && p && view) setDrawn({ id: posted.current, at: { x: p.clientX - view.left, y: p.clientY - view.top } });
+    posted.current = undefined;
   };
 
   /** From the Problems drawer: shows the diagram, selects the element (focus mode), opens its properties and centres it. */
@@ -786,17 +817,21 @@ export function Canvas({ state, layer, onLayerChange, host, rejected, landscapeR
                 onNodeDragStop={(_, node) => place(graph && movedNodes(kept, graph, node.id, node.position))}
                 nodesDraggable={layoutable}
                 nodesConnectable
-                onConnectStart={() => void (connectCancelled.current = false)}
+                onConnectStart={startConnect}
+                onClickConnectStart={startConnect}
+                onClickConnectEnd={showDrawn}
                 onConnect={link}
                 onConnectEnd={(e, s) => {
                   // A drop on a handle went through onConnect; otherwise the node under the pointer is an object-level end.
-                  if (s.isValid || !s.fromNode || !s.fromHandle) return;
+                  if (s.isValid) return showDrawn(e);
+                  if (!s.fromNode || !s.fromHandle) return;
                   const p = 'changedTouches' in e ? e.changedTouches[0] : e;
                   const to = p && document.elementFromPoint(p.clientX, p.clientY)?.closest<HTMLElement>('.react-flow__node')?.dataset.id;
                   // A drop back on the start node is a slip, not a self-relationship (use the handles or the form for that).
                   if (!to || to === s.fromNode.id) return;
                   const from = s.fromHandle.id ?? null;
                   link(s.fromHandle.type === 'source' ? { source: s.fromNode.id, sourceHandle: from, target: to, targetHandle: null } : { source: to, sourceHandle: null, target: s.fromNode.id, targetHandle: from });
+                  showDrawn(e);
                 }}
                 onNodeClick={(_e, n) => n.type === 'object' && choose({ kind: 'object', id: n.id }, 'open')}
                 onNodeDoubleClick={(e, n) => openFor(e.target, n.id)}
@@ -838,6 +873,7 @@ export function Canvas({ state, layer, onLayerChange, host, rejected, landscapeR
                   </Panel>
                 )}
               </ReactFlow>
+              {drawnRel && <DrawnLink key={drawnRel.id} doc={doc!} rel={drawnRel} at={drawn!.at} emit={emit} onClose={() => setDrawn(null)} />}
             </div>
             {docked && (
               <div ref={dock} className="stc-dock" role="dialog" aria-label="Properties" tabIndex={-1}>

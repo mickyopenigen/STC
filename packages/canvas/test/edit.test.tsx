@@ -251,10 +251,12 @@ describe('op builders', () => {
     d.diagrams = [{ id: 'dgm_main', name: 'Main', nodes: [{ ref: 'obj_customer', x: 400, y: 200 }] }];
     return d;
   };
-  it('connecting two objects adds a 1:N relationship that core accepts, the drop target on the one side', () => {
+  it('connecting two objects adds a 1:N relationship that core accepts, the parent on the one side and required', () => {
     const d = exampleModel('customer');
     const ops = edit.connect(d, { object: 'obj_address' }, { object: 'obj_customer' });
-    expect(ops).toEqual([{ op: 'addRelationship', name: 'Address Customer', from: 'obj_customer', to: 'obj_address', cardinality: '1:N' }]);
+    expect(ops).toEqual([
+      { op: 'addRelationship', id: 'rel_address_customer', name: 'Address Customer', from: 'obj_customer', to: 'obj_address', cardinality: '1:N', fromOptional: true, toOptional: false },
+    ]);
     expect(apply(d, ops).relationships).toHaveLength(d.relationships.length + 1);
   });
 
