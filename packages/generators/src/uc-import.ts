@@ -41,7 +41,7 @@ export function irFromUnityCatalog(catalog: string, schema: string, rows: UcRows
   const ir: ImportIR = {
     tables: [],
     views: [],
-    unmapped: [{ item: 'information_schema', message: 'CHECK constraints, CLUSTER BY and table properties are not in information_schema; not imported.' }],
+    unmapped: [{ category: 'lost', item: 'information_schema', message: 'CHECK constraints, CLUSTER BY and table properties are not in information_schema; not imported.' }],
   };
   for (const t of rows.tables) {
     const name = t.table_name!;
@@ -50,7 +50,7 @@ export function irFromUnityCatalog(catalog: string, schema: string, rows: UcRows
       ir.views.push({ ...base, query: '' });
       continue;
     }
-    if (t.data_source_format != null && t.data_source_format !== 'DELTA') ir.unmapped.push({ table: name, item: `USING ${t.data_source_format}`, message: 'Only Delta tables are generated.' });
+    if (t.data_source_format != null && t.data_source_format !== 'DELTA') ir.unmapped.push({ category: 'changed', table: name, item: `USING ${t.data_source_format}`, message: 'Only Delta tables are generated.' });
     const cols = rows.columns.filter((c) => c.table_name === name);
     const pk = rows.primaryKeys.filter((k) => k.table_name === name);
     const partitionBy = cols
@@ -60,7 +60,7 @@ export function irFromUnityCatalog(catalog: string, schema: string, rows: UcRows
     const foreignKeys: IrForeignKey[] = [];
     for (const k of rows.foreignKeys.filter((r) => r.table_name === name)) {
       if (k.ref_table == null) {
-        if (!ir.unmapped.some((u) => u.table === name && u.item === k.constraint_name)) ir.unmapped.push({ table: name, item: k.constraint_name!, message: 'References a table outside this catalog; not imported.' });
+        if (!ir.unmapped.some((u) => u.table === name && u.item === k.constraint_name)) ir.unmapped.push({ category: 'lost', table: name, item: k.constraint_name!, message: 'References a table outside this catalog; not imported.' });
         continue;
       }
       let fk = foreignKeys.find((f) => f.name === k.constraint_name);

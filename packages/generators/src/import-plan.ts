@@ -59,6 +59,14 @@ interface Target {
   attrOf: Map<string, string | undefined>;
   /** Column name -> its physical type. */
   typeOf: Map<string, string>;
+  /** Its primary key holds a relationship's FK column, which physicalize cannot reference (#217). */
+  fkInKey: () => boolean;
+}
+
+/** The referenced table and the FK column for each of its key columns. */
+interface FkMap {
+  to: Target;
+  colFor: Map<string, string>;
 }
 
 /**
@@ -74,8 +82,8 @@ export function planImport(ir: ImportIR, existing?: ModelDoc, options: PlanImpor
   const settings = existing?.settings ?? {};
   const ns = settings.namingStandard;
   const modelId = existing?.model.id ?? options.modelId ?? slugify(ir.tables[0]?.schema ?? 'imported');
-  const unmapped: ImportReportItem[] = [...ir.unmapped, ...ir.views.map((v) => ({ table: v.name, item: 'CREATE VIEW', message: 'Views are not imported: physicalization has no view pattern.' }))];
-  const note = (table: string, item: string, message: string): void => void unmapped.push({ table, item, message });
+  const unmapped: ImportReportItem[] = [...ir.unmapped, ...ir.views.map((v) => ({ category: 'lost' as const, table: v.name, item: 'CREATE VIEW', message: 'Views are not imported: physicalization has no view pattern.' }))];
+  const note = (category: ImportReportItem['category'], table: string, item: string, message: string): void => void unmapped.push({ category, table, item, message });
   const taken = {
     obj: new Set(existing?.objects.map((o) => o.id)),
     att: new Set(existing?.objects.flatMap((o) => o.attributes.map((a) => a.id))),
@@ -92,20 +100,25 @@ export function planImport(ir: ImportIR, existing?: ModelDoc, options: PlanImpor
     const objectId = t.realizes[0];
     if (!objectId?.startsWith('obj_')) return [];
     const col = (id: string) => t.columns.find((c) => c.id === id)!;
-    return [{ name: t.name, objectId, keys: (t.primaryKey ?? []).map((id) => col(id).name), attrOf: new Map(t.columns.map((c) => [c.name, c.realizes])), typeOf: new Map(t.columns.map((c) => [c.name, c.physicalType])) }];
+    const fkInKey = (t.foreignKeys ?? []).some((f) => f.realizes.startsWith('rel_') && f.columns.some((id) => t.primaryKey?.includes(id)));
+    return [{ name: t.name, objectId, fkInKey: () => fkInKey, keys: (t.primaryKey ?? []).map((id) => col(id).name), attrOf: new Map(t.columns.map((c) => [c.name, c.realizes])), typeOf: new Map(t.columns.map((c) => [c.name, c.physicalType])) }];
   });
   const fresh = ir.tables.filter((t) => {
     const known = targets.find((x) => x.name === t.name);
-    if (known) note(t.name, 'CREATE TABLE', `Already in the model as ${known.objectId}; left unchanged.`);
+    if (known) note('changed', t.name, 'CREATE TABLE', `Already in the model as ${known.objectId}; left unchanged.`);
     return !known;
   });
   const pkCols = (t: IrTable): Set<string> => new Set(t.primaryKey?.columns ?? []);
+  const overlapsKey = (t: IrTable, fk: IrForeignKey): boolean => fk.columns.some((c) => pkCols(t).has(c));
+  const mayHaveFkInKey = (ref: IrName): boolean =>
+    fresh.some((x) => sameTable(x, ref) && x.foreignKeys.some((f) => overlapsKey(x, f))) || targets.some((x) => x.name === ref.name && x.fkInKey());
   // All columns are FK columns (each in exactly one of two FKs), all NOT NULL, and they are the primary key.
   const isBridge = (t: IrTable): boolean =>
     t.foreignKeys.length === 2 &&
     !t.partitionBy && !t.clusterBy && !t.tableProperties &&
     t.columns.every((c) => c.notNull && pkCols(t).has(c.name) && t.foreignKeys.filter((f) => f.columns.includes(c.name)).length === 1) &&
-    pkCols(t).size === t.columns.length;
+    pkCols(t).size === t.columns.length &&
+    !t.foreignKeys.some((f) => mayHaveFkInKey(f.references)); // imported as an object instead, so its columns survive
   const bridges = fresh.filter(isBridge);
   const tables = fresh.filter((t) => !isBridge(t));
 
@@ -115,24 +128,45 @@ export function planImport(ir: ImportIR, existing?: ModelDoc, options: PlanImpor
   const objectOf = new Map<IrTable, Target>();
   for (const t of tables) {
     const keys = t.columns.filter((c) => pkCols(t).has(c.name)).map((c) => c.name);
-    objectOf.set(t, { name: t.name, objectId: newId('obj', humanize(t.name)), keys, attrOf: new Map(), typeOf: new Map(t.columns.map((c) => [c.name, typed(c.type, settings).physical])) });
+    objectOf.set(t, { name: t.name, objectId: newId('obj', humanize(t.name)), fkInKey: () => fkInKey(t), keys, attrOf: new Map(), typeOf: new Map(t.columns.map((c) => [c.name, typed(c.type, settings).physical])) });
   }
   const resolve = (ref: IrName): Target | undefined =>
     [...objectOf].find(([t]) => sameTable(t, ref))?.[1] ?? (ref.schema === undefined || ref.schema === modelId ? targets.find((x) => x.name === ref.name) : undefined);
-  /** FK column for each referenced key column, or why the FK cannot be a relationship. */
   /** FK columns kept as attributes declaring fkOf (D43): those the primary key, CLUSTER BY or PARTITIONED BY name. */
   const declares = (t: IrTable): Set<string> => new Set([...pkCols(t), ...(t.clusterBy ?? []), ...(t.partitionBy ?? [])]);
-  const fkMap = (t: IrTable, fk: IrForeignKey): { to: Target; colFor: Map<string, string> } | string => {
+  /** FK column for each referenced key column, or why the FK cannot be a relationship. */
+  const fkMap = (t: IrTable, fk: IrForeignKey): FkMap | string => {
     const to = resolve(fk.references);
     if (!to) return `References ${fk.references.name}, which is not an object table in this import or model (cross-model FKs need a registry link: stc registry link).`;
     const refs = fk.references.columns.length ? fk.references.columns : to.keys;
     if (!to.keys.length || refs.length !== fk.columns.length || refs.length !== to.keys.length || !to.keys.every((k) => refs.includes(k)))
       return `References columns of ${to.name} other than its primary key; kept as plain columns.`;
+    if (to.fkInKey()) return `The primary key of ${to.name} contains a foreign key column, which a relationship cannot reference yet; kept as plain columns.`;
     if (!isBridge(t) && refs.some((r, k) => declares(t).has(fk.columns[k]!) && !sameType(t.columns.find((c) => c.name === fk.columns[k])?.type ?? '', to.typeOf.get(r) ?? '')))
       return `A column in the primary key, CLUSTER BY or PARTITIONED BY has a different type from the ${to.name} key it references; kept as plain columns.`;
     return { to, colFor: new Map(refs.map((r, k) => [r, fk.columns[k]!])) };
   };
-  const pins = (end: 'from' | 'to', m: { to: Target; colFor: Map<string, string> }, skip = new Set<string>()): FkColumnPin[] =>
+  /** Each FK of `t` with its map or why it is not a relationship; memoized, as fkInKey of one table depends on the FKs of others. */
+  const links = new Map<IrTable, { fk: IrForeignKey; m: FkMap | string }[]>();
+  const resolving = new Set<IrTable>();
+  const linksOf = (t: IrTable): { fk: IrForeignKey; m: FkMap | string }[] => {
+    const known = links.get(t);
+    if (known) return known;
+    resolving.add(t);
+    const claimed = new Set<string>();
+    const out = t.foreignKeys.map((fk) => {
+      let m = fkMap(t, fk);
+      if (typeof m !== 'string' && fk.columns.some((c) => claimed.has(c))) m = 'Shares columns with another FK; kept as plain columns.';
+      if (typeof m !== 'string') fk.columns.forEach((c) => claimed.add(c));
+      return { fk, m };
+    });
+    resolving.delete(t);
+    links.set(t, out);
+    return out;
+  };
+  // In a cycle of FKs (including a self-reference) any FK in the key counts, so the outcome never depends on itself.
+  const fkInKey = (t: IrTable): boolean => (resolving.has(t) ? t.foreignKeys.some((f) => overlapsKey(t, f)) : linksOf(t).some(({ fk, m }) => typeof m !== 'string' && overlapsKey(t, fk)));
+  const pins = (end: 'from' | 'to', m: FkMap, skip = new Set<string>()): FkColumnPin[] =>
     m.to.keys.flatMap((k) => {
       const name = m.colFor.get(k)!;
       const attr = m.to.attrOf.get(k);
@@ -143,12 +177,11 @@ export function planImport(ir: ImportIR, existing?: ModelDoc, options: PlanImpor
   // Pass 1 assigns every attribute ID first, so an fkOf or pin can name a key attribute of a table planned later.
   const planned = tables.map((t) => {
     const self = objectOf.get(t)!;
-    const fks: { fk: IrForeignKey; m: { to: Target; colFor: Map<string, string> }; id: string; relName: string }[] = [];
+    const fks: { fk: IrForeignKey; m: FkMap; id: string; relName: string }[] = [];
     const claimed = new Set<string>();
-    for (const fk of t.foreignKeys) {
-      const m = fkMap(t, fk);
-      if (typeof m === 'string' || fk.columns.some((c) => claimed.has(c))) {
-        note(t.name, `FOREIGN KEY (${fk.columns.join(', ')})`, typeof m === 'string' ? m : 'Shares columns with another FK; kept as plain columns.');
+    for (const { fk, m } of linksOf(t)) {
+      if (typeof m === 'string') {
+        note('lost', t.name, `FOREIGN KEY (${fk.columns.join(', ')})`, m);
         continue;
       }
       const relName = humanize(`${m.to.name}_${t.name}`);
@@ -179,7 +212,7 @@ export function planImport(ir: ImportIR, existing?: ModelDoc, options: PlanImpor
       const id = self.attrOf.get(c.name)!;
       const fk = fkOf.get(c.name);
       const { base, logicalType, sizes, physical } = typed(c.type, settings);
-      if (!TYPES[base] || APPROXIMATE.has(base)) note(t.name, `${c.name} ${c.type}`, `No exact logical type; imported as ${logicalType} with a physicalType override.`);
+      if (!TYPES[base] || APPROXIMATE.has(base)) note('changed', t.name, `${c.name} ${c.type}`, `No exact logical type; imported as ${logicalType} with a physicalType override.`);
       const pk = pkCols(t).has(c.name);
       const fields: Record<string, unknown> = {
         ...sizes,
@@ -191,14 +224,14 @@ export function planImport(ir: ImportIR, existing?: ModelDoc, options: PlanImpor
       for (const ck of t.checks.filter((x) => x.column === c.name)) {
         if (ck.in) {
           if (new Set(ck.in).size !== ck.in.length) {
-            note(t.name, `CHECK (${ck.expr})`, 'The IN list repeats a value; no VVL proposed.');
+            note('lost', t.name, `CHECK (${ck.expr})`, 'The IN list repeats a value; no VVL proposed.');
           } else {
             const key = JSON.stringify([name, ck.in]);
             if (!vvls.has(key)) {
               const vvl = newId('vvl', name);
               vvls.set(key, vvl);
               vvlOps.push({ op: 'addVvl', id: vvl, name, values: ck.in.map((code) => ({ code })) });
-              note(t.name, `CHECK (${ck.expr})`, `Proposed VVL ${vvl}; review its labels.`);
+              note('proposed', t.name, `CHECK (${ck.expr})`, `Proposed VVL ${vvl}; review its labels.`);
             }
             fields.vvlRef = vvls.get(key);
           }
@@ -216,12 +249,12 @@ export function planImport(ir: ImportIR, existing?: ModelDoc, options: PlanImpor
       if (Object.keys(o).length) columns.push({ attr: id, ...o });
     }
     for (const ck of t.checks) {
-      if (ck.column === undefined || !self.attrOf.has(ck.column)) note(t.name, `CHECK (${ck.expr})`, 'Only IN lists and >=/<= bounds on a non-FK column are imported.');
+      if (ck.column === undefined || !self.attrOf.has(ck.column)) note('lost', t.name, `CHECK (${ck.expr})`, 'Only IN lists and >=/<= bounds on a non-FK column are imported.');
     }
     const attrs = (what: string, cols: string[] | undefined): string[] | undefined => {
       if (!cols) return undefined;
       if (cols.every((c) => self.attrOf.has(c))) return cols.map((c) => self.attrOf.get(c)!);
-      note(t.name, `${what} (${cols.join(', ')})`, 'Names a column the table does not have; not imported.');
+      note('lost', t.name, `${what} (${cols.join(', ')})`, 'Names a column the table does not have; not imported.');
       return undefined;
     };
     const [partitionBy, clusterBy] = [attrs('PARTITIONED BY', t.partitionBy), attrs('CLUSTER BY', t.clusterBy)];
@@ -246,7 +279,7 @@ export function planImport(ir: ImportIR, existing?: ModelDoc, options: PlanImpor
   for (const t of bridges) {
     const [a, b] = t.foreignKeys.map((fk) => fkMap(t, fk));
     if (typeof a === 'string' || typeof b === 'string') {
-      note(t.name, 'bridge table', `Not imported: ${typeof a === 'string' ? a : b}`);
+      note('lost', t.name, 'bridge table', `Not imported: ${typeof a === 'string' ? a : b}`);
       continue;
     }
     const name = humanize(t.name);
@@ -267,37 +300,39 @@ export function verifyImport(ir: ImportIR, model: ModelDoc, registry?: RegistryV
   const first = ir.tables[0];
   const options = { catalog: first?.catalog ?? 'main', schema: first?.schema ?? model.model.id, checks: ir.tables.some((t) => t.checks.length > 0) };
   const refused = (ddlDatabricks.check?.(model, registry, options) ?? []).find((d) => d.severity === 'error');
-  if (refused) return [{ item: 'verification', message: `Not verified: ${refused.message}` }];
+  if (refused) return [{ category: 'lost', item: 'verification', message: `Not verified: ${refused.message}` }];
   const out = parseDatabricksDdl(ddlDatabricks.compile(model, registry, options)[0]!.content);
   const items: ImportReportItem[] = [];
   const json = (v: unknown): string => JSON.stringify(v) ?? 'none';
   const sorted = (xs: unknown[]): unknown[] => xs.map((x) => [json(x), x] as const).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)).map(([, x]) => x);
   for (const src of ir.tables) {
     const gen = out.tables.find((x) => x.name === src.name);
-    const differs = (item: string, a: unknown, b: unknown): void => {
-      if (json(a) !== json(b)) items.push({ table: src.name, item, message: `Source ${json(a)}; regenerated ${json(b)}.` });
+    const differs = (item: string, a: unknown, b: unknown, lost = b === undefined): void => {
+      if (json(a) !== json(b)) items.push({ category: lost ? 'lost' : 'changed', table: src.name, item, message: `Source ${json(a)}; regenerated ${json(b)}.` });
     };
     if (!gen) {
-      items.push({ table: src.name, item: 'table', message: 'Not regenerated by the model.' });
+      items.push({ category: 'lost', table: src.name, item: 'table', message: 'Not regenerated by the model.' });
       continue;
     }
     differs('schema', [src.catalog ?? gen.catalog, src.schema ?? gen.schema], [gen.catalog, gen.schema]);
     for (const c of src.columns) {
       const g = gen.columns.find((x) => x.name === c.name);
-      differs(`column ${c.name}`, { ...c, type: c.type.replace(/\s+/g, '').toUpperCase() }, g && { ...g, type: g.type.replace(/\s+/g, '').toUpperCase() });
+      differs(`column ${c.name}`, { ...c, type: c.type.replace(/\s+/g, '').toUpperCase() }, g && { ...g, type: g.type.replace(/\s+/g, '').toUpperCase() }, !g || (c.comment !== undefined && g.comment === undefined));
     }
     for (const g of gen.columns) if (!src.columns.some((c) => c.name === g.name)) differs(`column ${g.name}`, undefined, g);
+    /** Some source entry has no regenerated counterpart, whatever the constraint names and order. */
+    const missing = <T>(a: readonly T[], b: readonly T[], same: (x: T) => unknown): boolean => a.some((x) => !b.some((y) => json(same(x)) === json(same(y))));
     const order = (cols: { name: string }[], other: { name: string }[]): string[] => cols.map((c) => c.name).filter((n) => other.some((o) => o.name === n));
     differs('column order', order(src.columns, gen.columns), order(gen.columns, src.columns));
-    differs('primary key', src.primaryKey, gen.primaryKey);
+    differs('primary key', src.primaryKey, gen.primaryKey, missing(src.primaryKey?.columns ?? [], gen.primaryKey?.columns ?? [], (c) => c));
     const fk = (f: IrForeignKey) => ({ ...f, references: { name: f.references.name, columns: f.references.columns } });
-    differs('foreign keys', sorted(src.foreignKeys.map(fk)), sorted(gen.foreignKeys.map(fk)));
+    differs('foreign keys', sorted(src.foreignKeys.map(fk)), sorted(gen.foreignKeys.map(fk)), missing(src.foreignKeys, gen.foreignKeys, (f) => [f.references.name, sorted(f.columns)]));
     const ck = (c: IrTable['checks'][number]) => (c.column !== undefined ? { ...c, expr: undefined } : { name: c.name, expr: c.expr.replace(/\s+/g, ' ') });
-    differs('checks', sorted(src.checks.map(ck)), sorted(gen.checks.map(ck)));
+    differs('checks', sorted(src.checks.map(ck)), sorted(gen.checks.map(ck)), missing(src.checks, gen.checks, (c) => ({ ...ck(c), name: undefined })));
     differs('partitioned by', src.partitionBy, gen.partitionBy);
     differs('cluster by', src.clusterBy, gen.clusterBy);
     differs('comment', src.comment, gen.comment);
-    differs('table properties', src.tableProperties, gen.tableProperties);
+    differs('table properties', src.tableProperties, gen.tableProperties, missing(src.tableProperties ?? [], gen.tableProperties ?? [], (p) => p.key));
   }
   return items;
 }

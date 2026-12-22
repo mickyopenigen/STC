@@ -726,9 +726,24 @@ physicalize → validate), so nothing is written unless the result is valid and 
   table's schema) and refuses to overwrite one. `--into` adds only the tables its physical layer does not already
   have.
 
-`unmapped` lists what could not be carried: views, cross-model FKs (they need `stc registry link`), an FK whose key or clustering column has
-a different type from the key it references, other CHECKs, `LOCATION` and other clauses, and approximate types. `residuals` compares the source with
+`unmapped` lists what could not be carried as written: views, cross-model FKs (they need `stc registry link`), an FK whose key or clustering column has
+a different type from the key it references, an FK to a table whose own primary key contains an FK column (its columns stay plain attributes), other CHECKs, `LOCATION` and other clauses, and approximate types. `residuals` compares the source with
 the DDL the imported model compiles to; an empty list means `stc compile ddl-databricks` reproduces it exactly.
+
+Every item in both lists has a `category`:
+
+- `lost`: not carried over (a column, FK, view, clause or comment). A source column missing from the model always has a `lost` item, for its table if the whole table is missing.
+- `changed`: carried over differently (a renamed constraint, reordered columns, an approximate type, a table the model already has).
+- `proposed`: derived from the source for you to review (a VVL from a `CHECK` list).
+
+```json
+{
+  "category": "lost",
+  "item": "FOREIGN KEY (ACCT_NO, LINE_NO)",
+  "message": "The primary key of LOAN_SCHED contains a foreign key column, which a relationship cannot reference yet; kept as plain columns.",
+  "table": "PAYMENT"
+}
+```
 
 ```console
 $ stc import ddl build/deploy.sql --out product/product.model.json --id product --json
@@ -775,6 +790,7 @@ $ stc import unity-catalog --warehouse 0000000000000000 --catalog main --schema 
     "residuals": [],
     "unmapped": [
       {
+        "category": "lost",
         "item": "information_schema",
         "message": "CHECK constraints, CLUSTER BY and table properties are not in information_schema; not imported."
       }
