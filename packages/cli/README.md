@@ -343,19 +343,46 @@ $ stc physicalize customer/customer.model.json --check --json      # a physical 
 }
 ```
 
-### `stc diff <a> <b> [--include-layout] [--format json|markdown|html]`
+### `stc diff <a> <b>` / `stc diff <file> [--from <ref>]` `[--include-layout] [--format json|markdown|html]`
 
 Semantic diff of two model files (or two registry files), reported by ID: VVL values by code, diagram nodes by
 ref. A rename is `changed` with a `/name` field, never remove plus add. Non-canonical ordering is not a change;
 diagram layout is left out unless `--include-layout`. Exit 0 whether or not there are changes; exit 2 for any
 other `--format`.
 
-`--format json` (the default) returns the change list only, and the human output is one line per change.
-`--format markdown` and `--format html` render a report for PR comments and review (D32): grouped by section
+**One file** compares the file on disk with its committed version at Git revision `--from` (default `HEAD`), so
+you can see what you changed on the canvas, which saves in place, without keeping a copy. Two files plus `--from`
+is a usage error (exit 2). Exit 3, with a message that never includes an absolute path, when the file is not in a
+Git repository, when the revision does not exist, or when the file is not committed at that revision (for
+example right after `stc import ddl`). Those three come with a hint: commit the baseline first
+(`git add`, then `git commit`), or compare two files.
+
+```json
+$ stc diff loans.model.json --json      # imported into a repo with earlier commits, not committed yet
+{
+  "ok": false,
+  "exitCode": 3,
+  "diagnostics": [
+    {
+      "code": "CLI_IO",
+      "file": "loans.model.json",
+      "hint": "Commit the baseline first (git add, then git commit), or compare two files with stc diff <before> <after>.",
+      "message": "loans.model.json is not in Git revision 'HEAD'",
+      "objectId": null,
+      "path": "",
+      "severity": "error"
+    }
+  ],
+  "writes": []
+}
+```
+
+**Output.** Without `--json`, `stc diff` prints a report (the same as `--format markdown`): grouped by section
 and then by object (attributes under their object, VVL values under their VVL, columns under their table), with
 field-level before/after, generated physical changes in their own section after the logical ones, and layout
-changes collapsed. The human output is the report itself (the HTML is a standalone page with no scripts or
-network requests); with `--json` it is also returned as `data.text`, next to `data.changes`.
+changes collapsed. `--format html` prints the report as a standalone page with no scripts or network requests,
+for PR review (D32); `--format json` prints one line per change. With `--json`, `data.changes` is the change list;
+`--format markdown|html` adds the report as `data.text`.
 
 ```markdown
 $ stc diff customer/customer.model.json v2.model.json --format markdown

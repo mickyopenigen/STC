@@ -23,15 +23,36 @@ export interface Host {
   fetch: typeof fetch;
 }
 
+/** Why `gitShow` failed, so a command can add its own hint. */
+export type GitShowFailure = 'noGit' | 'notRepo' | 'unknownRef' | 'notInRef';
+
 /** `message` never repeats the absolute path (output stays machine-independent); the shell adds a relative `file`. */
 export class HostError extends Error {
+  /** Becomes the diagnostic's `hint` (an actionable next step). */
+  hint?: string;
   constructor(
     readonly path: string,
     cause: unknown,
+    readonly gitFailure?: GitShowFailure,
   ) {
     const code = (cause as { code?: unknown } | null)?.code;
     super(typeof code === 'string' ? `I/O error ${code}` : String(cause), { cause });
   }
+}
+
+/**
+ * A path-free message for a failed `git show <ref>:<file>`, from git's stderr. execFile's own error message
+ * repeats the command line (with the absolute path), so it is never used.
+ */
+export function gitShowError(path: string, ref: string, e: unknown): HostError {
+  const err = e as { code?: unknown; stderr?: unknown } | null;
+  const stderr = typeof err?.stderr === 'string' ? err.stderr : '';
+  const file = basename(path);
+  if (err?.code === 'ENOENT') return new HostError(path, 'git is not installed or not on PATH', 'noGit');
+  if (/not a git repository/i.test(stderr)) return new HostError(path, 'not in a Git repository', 'notRepo');
+  if (/does not exist in|exists on disk, but not in/i.test(stderr)) return new HostError(path, `${file} is not in Git revision '${ref}'`, 'notInRef');
+  if (/invalid object name|unknown revision|bad revision|ambiguous argument/i.test(stderr)) return new HostError(path, `unknown Git revision '${ref}'`, 'unknownRef');
+  return new HostError(path, `git show ${ref}:${file} failed`);
 }
 
 export function createNodeHost(cwd: string = process.cwd()): Host {
@@ -79,7 +100,7 @@ export function createNodeHost(cwd: string = process.cwd()): Host {
         // `./` makes the path relative to -C; --end-of-options stops a ref like `--output=x` acting as a flag.
         return (await execFileAsync('git', ['-C', dirname(path), 'show', '--end-of-options', `${ref}:./${basename(path)}`], { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 })).stdout;
       } catch (e) {
-        throw new HostError(path, e);
+        throw gitShowError(path, ref, e);
       }
     },
   };

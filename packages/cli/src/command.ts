@@ -45,7 +45,8 @@ export async function execute<I, O>(spec: CommandSpec<I, O>, input: unknown, ctx
   } catch (e) {
     if (!(e instanceof HostError)) throw e;
     const file = rel(ctx.host, e.path);
-    return { ok: false, exitCode: 3, diagnostics: [{ code: 'CLI_IO', severity: 'error', path: '', objectId: null, message: e.message, file }], writes: [] };
+    const d: CliDiagnostic = { code: 'CLI_IO', severity: 'error', path: '', objectId: null, message: e.message, file };
+    return { ok: false, exitCode: 3, diagnostics: [e.hint === undefined ? d : { ...d, hint: e.hint }], writes: [] };
   }
 }
 

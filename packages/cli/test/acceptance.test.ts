@@ -189,7 +189,8 @@ describe('P0 acceptance criteria (CLI against examples/retail-lending)', () => {
     const changes = r.result.data.changes as { kind: string; id: string; fields?: { path: string }[] }[];
     expect(changes.find((c) => c.id === 'obj_address')).toEqual(expect.objectContaining({ kind: 'changed', fields: [expect.objectContaining({ path: '/name' })] }));
     expect(changes.filter((c) => c.kind === 'removed')).toEqual([]);
-    expect((await stc('diff', 'v1.model.json', CUSTOMER)).stdout).toContain('changed object obj_address (/name)');
+    expect((await stc('diff', 'v1.model.json', CUSTOMER, '--format', 'json')).stdout).toContain('changed object obj_address (/name)');
+    expect((await stc('diff', 'v1.model.json', CUSTOMER)).stdout).toContain('| object **Postal address** (`obj_address`) | changed | `/name` |');
   });
 
   it('AC10: `stc validate --registry` fails when a cross-model ref points to a missing object', async () => {
