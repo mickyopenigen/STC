@@ -23,7 +23,7 @@ const golden = (dir: string, artifacts: Artifact[]): void => {
 describe('ddl-databricks create mode', () => {
   it.each([...docs.keys()])('compiles the example model %s to the golden DDL', (id) => {
     const artifacts = ddlDatabricks.compile(docs.get(id)!, view, {});
-    expect(artifacts.map((a) => a.path)).toEqual(['deploy.sql', ...docs.get(id)!.physical.map((t) => `tables/${t.id}.sql`)]);
+    expect(artifacts.map((a) => a.path)).toEqual(['deploy.sql', ...docs.get(id)!.physical.map((t) => `tables/${t.name}.sql`)]);
     golden(id, artifacts);
     expect(ddlDatabricks.compile(docs.get(id)!, view, {})).toEqual(artifacts);
   });
@@ -57,6 +57,26 @@ describe('ddl-databricks create mode', () => {
       ['REF_CROSS_UNCHECKED', 'error', '/objects/1/attributes/1/vvlRef'],
     ]);
     expect(ddlDatabricks.check!(docs.get('customer')!, undefined, { checks: false }).map((d) => d.path)).toEqual(['/physical/3/foreignKeys/1/references/table']);
+  });
+});
+
+describe('table file names (#222)', () => {
+  const files = (...names: string[]): Artifact[] => {
+    const m = structuredClone(docs.get('product')!);
+    names.forEach((n, i) => (m.physical[i]!.name = n));
+    return ddlDatabricks.compile(m, view, {}).slice(1);
+  };
+
+  it('follow the physical name; a rename keeps the order and the ID in the header', () => {
+    const renamed = files('zebra');
+    expect(renamed.map((a) => a.path)).toEqual(['tables/zebra.sql', 'tables/loan.sql']);
+    expect(renamed[0]!.content.split('\n')[0]).toContain(', table tbl_account.');
+  });
+
+  it('are safe on Windows and never shared by two tables', () => {
+    expect(files('a:b', 'a%3Ab').map((a) => a.path)).toEqual(['tables/a%3Ab.sql', 'tables/a%253Ab.sql']);
+    expect(files('../x', 'con').map((a) => a.path)).toEqual(['tables/..%2Fx.sql', 'tables/%63on.sql']);
+    expect(files('NUL.old', 'contract').map((a) => a.path)).toEqual(['tables/%4EUL.old.sql', 'tables/contract.sql']);
   });
 });
 
