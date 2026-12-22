@@ -151,8 +151,9 @@ export const snap = (n: number): number => Math.round(n / GRID) * GRID;
 export const NODE_W = 260;
 /** Rendered height estimate, for placement and auto-layout. */
 export const nodeHeight = (rows: number): number => HEADER_H + rows * ROW_H;
-/** Rows a node draws: table columns, or object attributes (none on the conceptual layer). */
-export const rowCount = (n: ViewNode): number => (n.data.kind === 'table' ? n.data.columns.length : (n.data.attributes?.length ?? 0));
+/** Rows a node draws: table columns, or attributes (none on the conceptual layer) plus a local object's + Add attribute. */
+export const rowCount = (n: ViewNode): number =>
+  n.data.kind === 'table' ? n.data.columns.length : n.data.attributes ? n.data.attributes.length + (n.data.kind === 'object' ? 1 : 0) : 0;
 
 /**
  * Pushes each node down, in reading order, until it clears every node placed before it by a grid step, so a
@@ -249,11 +250,11 @@ function logicalGraph(
 ): ViewGraph {
   const vvls = new Map<string, Vvl>([...doc.vvls.map((v) => [v.id, v] as const), ...(opts.importedVvls ?? []).map((i) => [i.ref, i.vvl] as const)]);
   const objects = doc.objects.filter((o) => (o.layers as string[]).includes(layer) && view.objects.has(o.id));
-  const place = placer(objects.flatMap((o) => (positions.has(o.id) ? [{ y: positions.get(o.id)!.y, h: nodeHeight(o.attributes.length) }] : [])));
+  const place = placer(objects.flatMap((o) => (positions.has(o.id) ? [{ y: positions.get(o.id)!.y, h: nodeHeight(o.attributes.length + 1) }] : [])));
 
   const nodes: ViewNode[] = objects.map((o) => {
     const attributes = layer === 'conceptual' ? null : attrRows(o, vvls);
-    const position = positions.get(o.id) ?? place(nodeHeight(attributes?.length ?? 0));
+    const position = positions.get(o.id) ?? place(nodeHeight(attributes ? attributes.length + 1 : 0));
     return { id: o.id, type: 'object', position, data: { kind: 'object', id: o.id, name: o.name, attributes, ...(stubs.has(o.id) ? { stubs: stubs.get(o.id)! } : {}) } };
   });
   for (const ref of ghostRefs) {

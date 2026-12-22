@@ -647,6 +647,50 @@ function TagSuggestions({ doc, object, diagnostics, onAdd }: { doc: ModelDoc; ob
 const toOneToOne = (id: string, phys: ObjectPhysicalization): ModelOpBatch =>
   edit.setPhysicalization(id, Object.keys(phys).length > 1 ? { ...phys, pattern: '1:1' } : null);
 
+/** Where the shown element sits, e.g. "Loan > attribute Due date"; the object's name goes back to it. */
+function Breadcrumb({ object, kind, name, select }: { object: ModelObject; kind: string; name: string; select(s: Selection): void }) {
+  return (
+    <nav className="stc-crumbs" aria-label="Breadcrumb">
+      <button type="button" className="stc-link" aria-label={`Back to ${object.name}`} title={`Back to ${object.name}`} onClick={() => select({ kind: 'object', id: object.id })}>
+        {object.name}
+      </button>{' '}
+      <span aria-hidden="true">&gt;</span> {kind} {name}
+    </nav>
+  );
+}
+
+/** Name and type of a new attribute. Its draft is its own, so it never carries over to another object. */
+function AddAttributeForm({ onAdd }: { onAdd(name: string, type: LogicalType, size?: { precision: number; scale: number }): void }) {
+  const [name, setName] = useState('');
+  const [type, setType] = useState<LogicalType>('string');
+  const [precision, setPrecision] = useState(String(edit.DECIMAL_DEFAULT.precision));
+  const [scale, setScale] = useState(String(edit.DECIMAL_DEFAULT.scale));
+  const add = (e: FormEvent) => {
+    e.preventDefault();
+    if (!name.trim()) return;
+    // Bad numbers go through as-is: core rejects them and the banner names the field.
+    onAdd(name.trim(), type, type === 'decimal' ? { precision: Number(precision), scale: Number(scale) } : undefined);
+    setName('');
+  };
+  return (
+    <form className="stc-inline-form stc-add-attribute" onSubmit={add}>
+      <input aria-label="New attribute name" placeholder="Attribute name" value={name} onChange={(e) => setName(e.target.value)} />
+      <select aria-label="New attribute type" value={type} onChange={(e) => setType(e.target.value as LogicalType)}>
+        {edit.LOGICAL_TYPES.map((t) => (
+          <option key={t}>{t}</option>
+        ))}
+      </select>
+      {type === 'decimal' && (
+        <>
+          <input aria-label="New attribute precision" type="number" min={1} value={precision} onChange={(e) => setPrecision(e.target.value)} />
+          <input aria-label="New attribute scale" type="number" min={0} value={scale} onChange={(e) => setScale(e.target.value)} />
+        </>
+      )}
+      <button type="submit">Add attribute</button>
+    </form>
+  );
+}
+
 export interface PropertiesPanelProps {
   doc: ModelDoc;
   selection: Selection;
@@ -657,10 +701,8 @@ export interface PropertiesPanelProps {
 }
 
 export function PropertiesPanel({ doc, selection, select, emit, diagnostics = [] }: PropertiesPanelProps) {
-  const [newName, setNewName] = useState('');
-  const [newType, setNewType] = useState<LogicalType>('string');
-  const [newPrecision, setNewPrecision] = useState(String(edit.DECIMAL_DEFAULT.precision));
-  const [newScale, setNewScale] = useState(String(edit.DECIMAL_DEFAULT.scale));
+  // Whether Advanced is open; kept from object to object while the panel is open.
+  const [advanced, setAdvanced] = useState(false);
   /**
    * What the last "Is a kind of" gesture did to the other object, shown while this object stays selected.
    * With `split`, only once the model shows that object on a subtype.* pattern, so never for a rejected batch (#164).
@@ -673,17 +715,13 @@ export function PropertiesPanel({ doc, selection, select, emit, diagnostics = []
   const owner = selection?.kind === 'attribute' ? doc.objects.find((o) => o.attributes.some((a) => a.id === selection.id)) : undefined;
   const attribute = owner?.attributes.find((a) => a.id === selection!.id);
   const rel = selection?.kind === 'relationship' ? doc.relationships.find((r) => r.id === selection.id) : undefined;
-  // A physicalize run: only per model or relationship change, not per render (drags re-render the popover).
+  const cameFrom = rel && doc.objects.find((o) => o.id === selection!.via);
+  // A physicalize run: only per model or relationship change, not per render (drags re-render the panel).
   const fk = useMemo(() => (rel ? fkMappings(doc).get(rel.id) : undefined), [doc, rel]);
 
   if (object) {
-    const addAttribute = (e: FormEvent) => {
-      e.preventDefault();
-      if (!newName.trim()) return;
-      // Bad numbers go through as-is: core rejects them and the banner names the field.
-      emit(edit.addAttribute(object.id, newName.trim(), newType, newType === 'decimal' ? { precision: Number(newPrecision), scale: Number(newScale) } : undefined));
-      setNewName('');
-    };
+    const [nameField, ...advancedFields] = objectFields(supertypeOptions(doc, object.id));
+    const physProblems = diagnostics.filter((d) => d.code === 'PHYS_PARAM_INVALID' && d.objectId === object.id && d.path === `/objects/${doc.objects.indexOf(object)}`);
     const toggleLayer = (l: Layer, on: boolean) => {
       const layers = (['conceptual', 'logical'] as const).filter((x) => (x === l ? on : object.layers.includes(x)));
       if (layers.length) emit(edit.setLayers(object.id, layers as [Layer, ...Layer[]]));
@@ -733,7 +771,7 @@ export function PropertiesPanel({ doc, selection, select, emit, diagnostics = []
       emit([...ops, ...demote, ...edit.setPhysicalization(top.id, { ...top.physicalization, pattern })]);
     };
     return (
-      <aside className="stc-panel" aria-label={`Properties of object ${object.name}`}>
+      <aside key={object.id} className="stc-panel" aria-label={`Properties of object ${object.name}`}>
         <h2>{object.name}</h2>
         <button
           type="button"
@@ -744,27 +782,15 @@ export function PropertiesPanel({ doc, selection, select, emit, diagnostics = []
         >
           Delete object
         </button>
-        <Fields defs={objectFields(supertypeOptions(doc, object.id))} values={object} onCommit={setField} />
-        <TagSuggestions doc={doc} object={object} diagnostics={diagnostics} onAdd={(t) => emit(edit.setField('object', object.id, 'tags', [...(object.tags ?? []), t]))} />
-        {notice?.id === object.id && (!notice.split || doc.objects.find((o) => o.id === notice.split)?.physicalization?.pattern.startsWith('subtype.')) && (
-          <p className="stc-muted" role="status">
-            {notice.text}
-          </p>
-        )}
-        {/* Read-only: the key is set per attribute (Key: Primary), D67. */}
-        <p className="stc-field">
-          Key: {object.attributes.filter((a) => a.keyRole === 'primary').map((a) => a.name).join(', ') || '(none: set Key to Primary on an attribute)'}
-        </p>
-        <fieldset className="stc-field">
-          <legend>Layers</legend>
-          {(['conceptual', 'logical'] as const).map((l) => (
-            <label key={l}>
-              <input type="checkbox" checked={object.layers.includes(l)} onChange={(e) => toggleLayer(l, e.target.checked)} /> {l}
-            </label>
-          ))}
-        </fieldset>
+        <Fields defs={[nameField!]} values={object} onCommit={setField} />
         <section className="stc-panel-section" aria-label="Attributes">
           <h3>Attributes</h3>
+          {/* Above the list, so it stays in view however many attributes there are. */}
+          <AddAttributeForm onAdd={(...a) => emit(edit.addAttribute(object.id, ...a))} />
+          {/* Read-only: the key is set per attribute (Key: Primary), D67. */}
+          <p className="stc-field">
+            Key: {object.attributes.filter((a) => a.keyRole === 'primary').map((a) => a.name).join(', ') || '(none: set Key to Primary on an attribute)'}
+          </p>
           <ol className="stc-panel-list">
             {object.attributes.map((a, i) => (
               <li key={a.id}>
@@ -783,21 +809,6 @@ export function PropertiesPanel({ doc, selection, select, emit, diagnostics = []
               </li>
             ))}
           </ol>
-          <form className="stc-inline-form" onSubmit={addAttribute}>
-            <input aria-label="New attribute name" placeholder="Attribute name" value={newName} onChange={(e) => setNewName(e.target.value)} />
-            <select aria-label="New attribute type" value={newType} onChange={(e) => setNewType(e.target.value as LogicalType)}>
-              {edit.LOGICAL_TYPES.map((t) => (
-                <option key={t}>{t}</option>
-              ))}
-            </select>
-            {newType === 'decimal' && (
-              <>
-                <input aria-label="New attribute precision" type="number" min={1} value={newPrecision} onChange={(e) => setNewPrecision(e.target.value)} />
-                <input aria-label="New attribute scale" type="number" min={0} value={newScale} onChange={(e) => setNewScale(e.target.value)} />
-              </>
-            )}
-            <button type="submit">Add attribute</button>
-          </form>
         </section>
         <section className="stc-panel-section" aria-label="Relationships">
           <h3>Relationships</h3>
@@ -806,7 +817,7 @@ export function PropertiesPanel({ doc, selection, select, emit, diagnostics = []
               .filter((r) => r.from === object.id || r.to === object.id)
               .map((r) => (
                 <li key={r.id}>
-                  <button type="button" className="stc-link" onClick={() => select({ kind: 'relationship', id: r.id })}>
+                  <button type="button" className="stc-link" onClick={() => select({ kind: 'relationship', id: r.id, via: object.id })}>
                     {r.name}
                   </button>
                 </li>
@@ -831,52 +842,69 @@ export function PropertiesPanel({ doc, selection, select, emit, diagnostics = []
             <button type="submit">Add relationship</button>
           </form>
         </section>
-        <PhysicalizationEditor target={object.id} value={phys} patterns={patterns} patternRequired fixedPattern={via && '1:1'}
-          example={OBJECT_PARAMS_EXAMPLE}
-          emit={emit}
-          form={(setParams) => <ObjectParamsForm key={object.id} object={object} via={via} onChange={setParams} />}
-        >
-          {via && (
-            <p className="stc-muted">
-              Stored with{' '}
-              <button type="button" className="stc-link" onClick={() => select({ kind: 'object', id: root.id })}>
-                {root.name}
-              </button>{' '}
-              ({storedAs(via)}).{parent ? ` Its table links to ${parent.name}'s.` : ''}
-              {via === 'subtype.rollup' ? ` Only its column names can be changed here. Its history follows ${root.name}'s History setting.` : ''}
+        {/* A problem inside is never left folded away. */}
+        <details className="stc-advanced" open={advanced || physProblems.length > 0 || ownPattern !== undefined} onToggle={(e) => setAdvanced(e.currentTarget.open)}>
+          <summary>Advanced</summary>
+          <Fields defs={advancedFields} values={object} onCommit={setField} />
+          <TagSuggestions doc={doc} object={object} diagnostics={diagnostics} onAdd={(t) => emit(edit.setField('object', object.id, 'tags', [...(object.tags ?? []), t]))} />
+          {notice?.id === object.id && (!notice.split || doc.objects.find((o) => o.id === notice.split)?.physicalization?.pattern.startsWith('subtype.')) && (
+            <p className="stc-muted" role="status">
+              {notice.text}
             </p>
           )}
-          {ownPattern && phys && (
-            <div className="stc-field-warning" role="note">
-              {plainText(doc, ownPattern) ?? ownPattern.message}{' '}
-              <button
-                type="button"
-                onClick={() => emit(toOneToOne(object.id, phys))}
-              >
-                {via ? `Reset to stored with ${root.name}` : 'Reset to its own table'}
-              </button>
-            </div>
-          )}
-          {/* D68: anywhere but a rolled-up kind, whose supertype decides; one set there anyway stays shown so it can be turned off. */}
-          {(phys?.pattern ?? (via && '1:1')) && (via !== 'subtype.rollup' || hasHistory(phys)) && (
-            <Field
-              def={{ key: 'history', label: 'History', kind: { options: [['scd2', 'Keep every version (SCD2)']] }, unsetLabel: 'None' }}
-              value={phys?.history}
-              onCommit={(h) => {
-                const next: ObjectPhysicalization = { ...phys, pattern: phys?.pattern ?? '1:1', history: h as ObjectPhysicalization['history'] };
-                if (h === undefined) delete next.history;
-                emit(edit.setPhysicalization(object.id, next));
-              }}
-            />
-          )}
-          {diagnostics
-            .filter((d) => d.code === 'PHYS_PARAM_INVALID' && d.objectId === object.id && d.path === `/objects/${doc.objects.indexOf(object)}`)
-            .map((d, i) => (
+          <fieldset className="stc-field">
+            <legend>Layers</legend>
+            {(['conceptual', 'logical'] as const).map((l) => (
+              <label key={l}>
+                <input type="checkbox" checked={object.layers.includes(l)} onChange={(e) => toggleLayer(l, e.target.checked)} /> {l}
+              </label>
+            ))}
+          </fieldset>
+          <PhysicalizationEditor target={object.id} value={phys} patterns={patterns} patternRequired fixedPattern={via && '1:1'}
+            example={OBJECT_PARAMS_EXAMPLE}
+            emit={emit}
+            form={(setParams) => <ObjectParamsForm key={object.id} object={object} via={via} onChange={setParams} />}
+          >
+            {via && (
+              <p className="stc-muted">
+                Stored with{' '}
+                <button type="button" className="stc-link" onClick={() => select({ kind: 'object', id: root.id })}>
+                  {root.name}
+                </button>{' '}
+                ({storedAs(via)}).{parent ? ` Its table links to ${parent.name}'s.` : ''}
+                {via === 'subtype.rollup' ? ` Only its column names can be changed here. Its history follows ${root.name}'s History setting.` : ''}
+              </p>
+            )}
+            {ownPattern && phys && (
+              <div className="stc-field-warning" role="note">
+                {plainText(doc, ownPattern) ?? ownPattern.message}{' '}
+                <button
+                  type="button"
+                  onClick={() => emit(toOneToOne(object.id, phys))}
+                >
+                  {via ? `Reset to stored with ${root.name}` : 'Reset to its own table'}
+                </button>
+              </div>
+            )}
+            {/* D68: anywhere but a rolled-up kind, whose supertype decides; one set there anyway stays shown so it can be turned off. */}
+            {(phys?.pattern ?? (via && '1:1')) && (via !== 'subtype.rollup' || hasHistory(phys)) && (
+              <Field
+                def={{ key: 'history', label: 'History', kind: { options: [['scd2', 'Keep every version (SCD2)']] }, unsetLabel: 'None' }}
+                value={phys?.history}
+                onCommit={(h) => {
+                  const next: ObjectPhysicalization = { ...phys, pattern: phys?.pattern ?? '1:1', history: h as ObjectPhysicalization['history'] };
+                  if (h === undefined) delete next.history;
+                  emit(edit.setPhysicalization(object.id, next));
+                }}
+              />
+            )}
+            {physProblems.map((d, i) => (
               <p key={i} className="stc-field-error">
                 {plainText(doc, d) ?? d.message}
               </p>
             ))}
-        </PhysicalizationEditor>
+          </PhysicalizationEditor>
+        </details>
       </aside>
     );
   }
@@ -887,11 +915,9 @@ export function PropertiesPanel({ doc, selection, select, emit, diagnostics = []
       ...doc.imports.flatMap((i) => i.vvls.map((v) => [`${i.model}:${v}`, `${i.model}:${v}`] as const)),
     ];
     return (
-      <aside className="stc-panel" aria-label={`Properties of attribute ${attribute.name}`}>
+      <aside key={attribute.id} className="stc-panel" aria-label={`Properties of attribute ${attribute.name}`}>
+        <Breadcrumb object={owner} kind="attribute" name={attribute.name} select={select} />
         <h2>{attribute.name}</h2>
-        <button type="button" className="stc-link" onClick={() => select({ kind: 'object', id: owner.id })}>
-          Back to {owner.name}
-        </button>{' '}
         <button
           type="button"
           onClick={() => {
@@ -913,7 +939,8 @@ export function PropertiesPanel({ doc, selection, select, emit, diagnostics = []
   if (rel) {
     const objects: Options = doc.objects.map((o) => [o.id, o.name] as const);
     return (
-      <aside className="stc-panel" aria-label={`Properties of relationship ${rel.name}`}>
+      <aside key={rel.id} className="stc-panel" aria-label={`Properties of relationship ${rel.name}`}>
+        {cameFrom && <Breadcrumb object={cameFrom} kind="relationship" name={rel.name} select={select} />}
         <h2>{rel.name}</h2>
         <button
           type="button"

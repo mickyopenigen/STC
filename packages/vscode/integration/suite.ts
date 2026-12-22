@@ -17,6 +17,11 @@ const CI_SLACK = process.env.CI ? 2 : 1;
 let api: TestApi;
 const root = () => vscode.workspace.workspaceFolders![0]!.uri;
 const customer = () => vscode.Uri.joinPath(root(), 'customer/customer.model.json');
+const extension = () => {
+  const ext = vscode.extensions.all.find((e) => e.packageJSON.name === '@stc/vscode');
+  assert.ok(ext, 'the STC extension is loaded');
+  return ext;
+};
 const git = (...args: string[]) => execFileSync('git', args, { cwd: root().fsPath, stdio: 'pipe' });
 
 /** Resolves with the first state posted for `uri` that satisfies `pred`, after `trigger` runs. */
@@ -213,12 +218,34 @@ const tests: [string, () => Promise<void>][] = [
       assert.match(readFileSync(uri.fsPath, 'utf8'), /"name": "Ledger"/);
     },
   ],
+  [
+    '#218: the walkthrough steps run commands that exist, and Open the Sample gives an editable copy, never replacing one',
+    async () => {
+      await vscode.commands.executeCommand('workbench.action.closeAllEditors');
+      // Whether a walkthrough rendered is not visible to extensions; that its buttons run something is.
+      const commands = await vscode.commands.getCommands();
+      const steps: { description: string }[] = extension().packageJSON.contributes.walkthroughs[0].steps;
+      for (const step of steps) assert.ok(commands.includes(/\(command:([^)]+)\)/.exec(step.description)![1]!), step.description);
+
+      const installed = vscode.Uri.joinPath(extension().extensionUri, 'dist/sample/product/product.model.json').fsPath;
+      const original = readFileSync(installed, 'utf8');
+      const uri = vscode.Uri.joinPath(root(), 'stc-sample/product/product.model.json');
+      // The Uri argument stands in for the folder dialog.
+      const s = await stateAfter(uri, (s) => s.doc !== null, () => vscode.commands.executeCommand('stc.openSample', root()), 30_000);
+      assert.deepEqual(s.diagnostics, []);
+      const ops = [{ op: 'addObject', name: 'Branch', layers: ['logical'] }];
+      await stateAfter(uri, (s) => names(s).includes('Branch'), () => api.send(uri.toString(), { type: 'ops', baseVersion: s.version, ops: ops as never }));
+      const edited = readFileSync(uri.fsPath, 'utf8');
+      assert.match(edited, /"name": "Branch"/);
+      await vscode.commands.executeCommand('stc.openSample', root());
+      assert.equal(readFileSync(uri.fsPath, 'utf8'), edited, 'a second run keeps the edited copy');
+      assert.equal(readFileSync(installed, 'utf8'), original, 'the installed sample is untouched');
+    },
+  ],
 ];
 
 export async function run(): Promise<void> {
-  const ext = vscode.extensions.all.find((e) => e.packageJSON.name === '@stc/vscode');
-  assert.ok(ext, 'the STC extension is loaded');
-  api = (await ext.activate()) as TestApi;
+  api = (await extension().activate()) as TestApi;
   assert.ok(api, 'activate returned the test API (STC_EXTENSION_TEST=1)');
   const failed: string[] = [];
   for (const [name, test] of tests) {

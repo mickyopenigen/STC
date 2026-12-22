@@ -53,6 +53,11 @@
         "category": "STC"
       },
       {
+        "command": "stc.openSample",
+        "title": "Open the Sample…",
+        "category": "STC"
+      },
+      {
         "command": "stc.compileDdl",
         "title": "Compile Databricks DDL…",
         "category": "STC"
@@ -96,7 +101,40 @@
     "viewsWelcome": [
       {
         "view": "explorer",
-        "contents": "Start a new data model and design it on a canvas.\n[New Model](command:stc.newModel)"
+        "contents": "Start a new data model and design it on a canvas.\n[New Model](command:stc.newModel)\nOr start from tables you already have, or from an example.\n[Import Databricks DDL](command:stc.importDdl)\n[Open the Sample](command:stc.openSample)"
+      }
+    ],
+    "walkthroughs": [
+      {
+        "id": "getStarted",
+        "title": "Get started with STC",
+        "description": "Design a data model on a canvas and generate its tables.",
+        "steps": [
+          {
+            "id": "newModel",
+            "title": "New model",
+            "description": "Name your model and start adding objects on the canvas.\n[New Model](command:stc.newModel)",
+            "media": {
+              "markdown": "media/get-started.md"
+            }
+          },
+          {
+            "id": "importDdl",
+            "title": "Import Databricks DDL",
+            "description": "Already have tables? Choose a .sql file with their CREATE TABLE statements and get a model from it.\n[Import Databricks DDL](command:stc.importDdl)",
+            "media": {
+              "markdown": "media/get-started.md"
+            }
+          },
+          {
+            "id": "openSample",
+            "title": "Open the sample",
+            "description": "Explore a small, fictional retail-lending model. Choose a folder and STC puts your own copy there, so change anything you like.\n[Open the Sample](command:stc.openSample)",
+            "media": {
+              "markdown": "media/get-started.md"
+            }
+          }
+        ]
       }
     ],
     "jsonValidation": [

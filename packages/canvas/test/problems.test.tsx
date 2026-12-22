@@ -65,7 +65,7 @@ describe('canvas problems', () => {
     expect(setup([]).drawer()).toBeNull();
   });
 
-  it('clicking a problem selects its element and opens the properties popover at the attribute', () => {
+  it('clicking a problem selects its element and opens the properties panel at the attribute', () => {
     setup([attrError]);
     fireEvent.click(screen.getByRole('button', { name: /VVL_UNKNOWN/ }));
     const dialog = screen.getByRole('dialog', { name: 'Properties' });

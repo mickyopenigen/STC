@@ -1,9 +1,8 @@
-// #72: focus mode (view state only) and the properties popover.
+// #72: focus mode (view state only); #216: the docked properties panel.
 import { afterEach, describe, expect, it } from 'vitest';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import type { ModelDoc } from '@stc/schema';
 import { Canvas } from '../src/components/Canvas.js';
-import { placePopover } from '../src/components/Popover.js';
 import { panelSide } from '../src/components/TableNode.js';
 import type { CanvasToHost, StateMessage } from '../src/protocol.js';
 import { buildGraph, neighbourhood, type ViewLayer } from '../src/view/graph.js';
@@ -64,7 +63,6 @@ describe('focus mode', () => {
     expect(screen.queryByLabelText('Connection depth')).toBeNull();
 
     fireEvent.click(header('Address'));
-    expect(dialog()).toBeNull(); // a single click only focuses
     expect(marked('stc-focus')).toEqual(['obj_address', 'obj_customer']);
     expect(marked('stc-dim')).toEqual(['product:obj_account']);
     expect(node('obj_address').querySelector('.stc-row-iskey')?.textContent).toContain('Address id');
@@ -112,13 +110,46 @@ describe('layer switch (#119)', () => {
   });
 });
 
-describe('properties popover', () => {
-  it('opens on double-click with focus inside, suppresses shortcuts, and Escape returns focus to the node', () => {
+describe('properties panel (#216)', () => {
+  const panel = (name: string) => screen.queryByRole('complementary', { name: `Properties of ${name}` });
+  const visible = (el: Element) => !el.closest('details:not([open])');
+  const ops = (posted: CanvasToHost[]) => posted.flatMap((m) => (m.type === 'ops' ? m.ops : []));
+
+  it('a single click opens it, and every later click opens the clicked object, also after closing', () => {
+    const { container } = setup(exampleModel('customer'));
+    fireEvent.click(header('Customer'));
+    expect(panel('object Customer')).toBeTruthy();
+    fireEvent.click(header('Address'));
+    expect(panel('object Address')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Close properties' }));
+    expect(dialog()).toBeNull();
+    fireEvent.click(container.querySelector('button[aria-label="Properties of Customer"]')!);
+    expect(panel('object Customer')).toBeTruthy();
+    fireEvent.click(container.querySelector('.react-flow__pane')!);
+    expect(dialog()).toBeNull();
+  });
+
+  it('sits beside the diagram, not over it', () => {
+    setup(exampleModel('customer'));
+    fireEvent.click(header('Customer'));
+    expect(dialog()!.previousElementSibling!.className).toContain('stc-flow');
+  });
+
+  it('a single click leaves focus alone, so A and F2 still act on the node', () => {
+    const { node, posted } = setup(exampleModel('customer'));
+    node('obj_customer').focus();
+    fireEvent.click(header('Customer'));
+    expect(document.activeElement).toBe(node('obj_customer'));
+    fireEvent.keyDown(document.activeElement!, { key: 'a' });
+    expect(ops(posted)).toEqual([{ op: 'addAttribute', objectId: 'obj_customer', name: 'New attribute', logicalType: 'string' }]);
+    fireEvent.keyDown(document.activeElement!, { key: 'F2' });
+    expect(screen.getByLabelText('Rename Customer')).toBeTruthy();
+  });
+
+  it('Enter opens it with focus inside, suppresses shortcuts, and Escape returns focus to the node', () => {
     const { node, posted, marked } = setup(exampleModel('customer'));
-    fireEvent.doubleClick(header('Customer'));
-    expect(dialog()).not.toBeNull();
+    fireEvent.keyDown(node('obj_customer'), { key: 'Enter' });
     expect(document.activeElement).toBe(dialog());
-    expect(screen.getByRole('complementary', { name: 'Properties of object Customer' })).toBeTruthy();
     for (const key of ['a', 'Delete', 'F2']) fireEvent.keyDown(screen.getByRole('button', { name: 'Close properties' }), { key });
     expect(posted).toEqual([]);
     fireEvent.keyDown(dialog()!, { key: 'Escape' });
@@ -127,34 +158,53 @@ describe('properties popover', () => {
     expect(marked('stc-focus')).toContain('obj_customer'); // still selected
   });
 
-  it('opens from the header button and from Enter on a focused node; closes on a canvas click', () => {
-    const { node, container } = setup(exampleModel('customer'));
-    // Nodes stay visibility:hidden in jsdom (never measured), so find the header button by its label attribute.
-    fireEvent.click(container.querySelector('button[aria-label="Properties of Address"]')!);
-    expect(screen.getByRole('complementary', { name: 'Properties of object Address' })).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: 'Close properties' }));
-    expect(dialog()).toBeNull();
-    fireEvent.keyDown(node('obj_customer'), { key: 'Enter' });
-    expect(screen.getByRole('complementary', { name: 'Properties of object Customer' })).toBeTruthy();
-    fireEvent.click(container.querySelector('.react-flow__pane')!);
-    expect(dialog()).toBeNull();
+  it('shows Name, then the add-attribute box, with the advanced fields folded away', () => {
+    setup(exampleModel('customer'));
+    fireEvent.click(header('Customer'));
+    const controls = [...dialog()!.querySelectorAll('input, select, textarea')].filter(visible);
+    expect(controls.slice(0, 3)).toEqual([screen.getByLabelText('Name'), screen.getByLabelText('New attribute name'), screen.getByLabelText('New attribute type')]);
+    for (const label of ['Description', 'Grain', 'Volume estimate', 'Pattern']) expect(visible(screen.getByLabelText(label)), label).toBe(false);
+    expect(screen.getByText('Advanced').tagName).toBe('SUMMARY'); // a native, keyboard-operable toggle
   });
 
-  it('follows the selection while open: an attribute row shows the attribute', () => {
+  it('an attribute row opens the attribute; the breadcrumb leads back, also from a relationship opened from an object', () => {
     setup(exampleModel('customer'));
-    fireEvent.doubleClick(header('Customer'));
     fireEvent.click(screen.getByText('Email', { selector: '.stc-row-name' }).closest('button')!);
-    expect(screen.getByRole('complementary', { name: 'Properties of attribute Email' })).toBeTruthy();
+    expect(panel('attribute Email')).toBeTruthy();
+    expect(screen.getByRole('navigation', { name: 'Breadcrumb' }).textContent).toBe('Customer > attribute Email');
+    fireEvent.click(screen.getByRole('button', { name: 'Back to Customer' }));
+    expect(panel('object Customer')).toBeTruthy();
+    expect(document.activeElement).toBe(dialog()); // the pressed link is gone; focus is not lost with it
+    fireEvent.click(screen.getByRole('region', { name: 'Relationships' }).querySelector('li button')!);
+    expect(screen.getByRole('navigation', { name: 'Breadcrumb' }).textContent).toMatch(/^Customer > relationship /);
+    fireEvent.click(screen.getByRole('button', { name: 'Back to Customer' }));
+    expect(panel('object Customer')).toBeTruthy();
+  });
+
+  it('a half-typed new attribute does not carry over to the next object', () => {
+    setup(exampleModel('customer'));
+    fireEvent.click(header('Customer'));
+    fireEvent.change(screen.getByLabelText('New attribute name'), { target: { value: 'Segm' } });
+    fireEvent.click(header('Address'));
+    expect((screen.getByLabelText('New attribute name') as HTMLInputElement).value).toBe('');
   });
 });
 
-describe('placePopover', () => {
-  const box = { w: 1000, h: 600 };
-  it('sits beside the node without covering it and stays inside the view', () => {
-    expect(placePopover({ x: 100, y: 100, w: 200, h: 100 }, 360, 300, box)).toEqual({ left: 308, top: 100 }); // right
-    expect(placePopover({ x: 700, y: 500, w: 200, h: 100 }, 360, 300, box)).toEqual({ left: 332, top: 292 }); // left, clamped up
-    expect(placePopover({ x: 300, y: 50, w: 600, h: 100 }, 360, 300, box)).toEqual({ left: 300, top: 158 }); // below
-    expect(placePopover({ x: 300, y: 400, w: 600, h: 150 }, 360, 300, box)).toEqual({ left: 300, top: 92 }); // above
+describe('+ Add attribute in a node (#216)', () => {
+  it('emits the same op as A, and Enter on it does not open the panel', () => {
+    const { node, posted } = setup(withGhost(), 'logical', { ghosts });
+    const add = node('obj_address').querySelector<HTMLElement>('.stc-node-add')!;
+    expect(add.getAttribute('aria-label')).toBe('Add attribute to Address');
+    expect(fireEvent.keyDown(add, { key: 'Enter' })).toBe(true); // not prevented: the browser presses the button
+    expect(dialog()).toBeNull();
+    fireEvent.click(add);
+    expect(posted).toEqual([{ type: 'ops', baseVersion: 1, ops: [{ op: 'addAttribute', objectId: 'obj_address', name: 'New attribute', logicalType: 'string' }] }]);
+    expect(node('product:obj_account').querySelector('.stc-node-add')).toBeNull(); // imported: read-only
+  });
+
+  it.each(['conceptual', 'physical'] as const)('is absent on the %s layer', (layer) => {
+    const { container } = setup(exampleModel('customer'), layer);
+    expect(container.querySelector('.stc-node-add')).toBeNull();
   });
 });
 

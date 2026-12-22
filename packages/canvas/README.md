@@ -45,13 +45,15 @@ Every action posts one `ops` batch at the state's `version`; the host applies it
 | Physical layer: drag from a column of a table onto a key column (or the table) of another | The same logical ops: tables resolve to the object they realize, columns to the attribute they realize. Tables of relationships, registry links and ghost nodes are not drop targets (tooltip). Physical regenerates in the host (D63). |
 | `Escape` during a connect drag | Cancels it; nothing is posted |
 | Object properties: **References** an object, then **Add relationship** | The table → table batch above (the keyboard path) |
-| Click a node header, attribute row or relationship edge | Selects it for the properties panel (view state only) |
+| Click a node header or attribute row | Selects it and opens the properties panel beside the diagram (below it when the canvas is narrow); view state only. Focus stays on the node, so the shortcuts keep working; **⋯** and Enter also move focus into the panel |
+| Click a relationship edge | Selects it (view state only); double-click opens its properties |
+| **+ Add attribute** at the bottom of a node (Logical) | `addAttribute`, like A |
 | Keys section: **Swap direction** | `updateRelationship` setting `from` and `to` swapped, each optionality flag moving with its end (`unset` when the other end had none). Disabled, with the reason, while an attribute declares the FK (`fkOf`), which core would refuse. |
 | Properties panel fields (SPEC §6) | `updateObject` / `updateAttribute` / `updateRelationship` with `set`, or `unset` when cleared; cardinality and optionality are relationship fields; the VVL picker (local plus imported VVLs) uses `assignVvl`; layers use `setLayers` |
 | Panel attribute list: **Up** / **Down** / **Delete** / **Add attribute** | `moveAttribute` / `removeAttribute` / `addAttribute` |
 | Panel physicalization pattern and params (JSON) | `setPhysicalization` (`null` when cleared) |
 | `/` or `Ctrl+F` | Focuses **Search objects**; `Enter` selects and centres the first match |
-| **Valid value lists** panel | `addVvl`, `updateVvl` (name), `addVvlValue`, `updateVvlValue` (label), `deprecateVvlValue`; each VVL lists the attributes using it, with "Go to source" |
+| **Valid value lists** panel | `addVvl`, `updateVvl` (name), `addVvlValue`, `updateVvlValue` (label), `deprecateVvlValue`; each VVL lists the attributes using it, with "Go to source". **Add values** takes pasted `CODE - Label` or `CODE<tab>Label` lines as one batch of `addVvlValue`, naming the lines it skips; **Attach** / **Replace list** emits `assignVvl`; **Delete list** emits `removeVvl`, or names the attributes still using the list and emits nothing |
 
 Panel text fields commit on blur or Enter and only when the value changed; invalid numbers or JSON show an inline error and post nothing. Expressions, rules and distribution hints are edited as JSON. Op builders live in `src/edit/ops.ts` (layout ops in `src/view/layout.ts`).
 
