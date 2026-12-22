@@ -173,7 +173,18 @@ function ontologyDiagnostics(text: string): CliDiagnostic[] {
 
 // ── show ─────────────────────────────────────────────────────────────────────
 
-type ShowData = { model: ModelDoc } | { object: ModelObject };
+/** The logical model view (`--logical`): the model without the generated `physical` and the `diagrams` layout. */
+type LogicalModel = Omit<ModelDoc, 'physical' | 'diagrams'>;
+type ShowData = { model: ModelDoc | LogicalModel } | { object: ModelObject };
+
+/** One attribute's plain-language markers: key, required, its value list, the relationship it is the FK of. */
+const attributeMarkers = (a: ModelObject['attributes'][number], vvlName: (ref: string) => string): string[] =>
+  [
+    a.keyRole === 'primary' ? 'key' : a.keyRole === 'alternate' ? 'alternate key' : '',
+    a.nullable === false ? 'required' : '',
+    a.vvlRef ? `values ${vvlName(a.vvlRef)}` : '',
+    a.fkOf ? `foreign key of ${a.fkOf.relationship}` : '',
+  ].filter(Boolean);
 
 export const show: CommandSpec<ShowInput, ShowData> = {
   name: 'show',
@@ -183,19 +194,33 @@ export const show: CommandSpec<ShowInput, ShowData> = {
     const file = abs(host, input.file);
     const r = load(await host.readText(file), modelKind);
     if (!r.ok) return fail(r.errors.map(inFile(rel(host, file))));
-    if (input.object === undefined) return finish({ model: r.doc }, []);
+    if (input.object === undefined) {
+      return finish({ model: input.logical ? { ...r.doc, physical: undefined, diagrams: undefined } : r.doc }, []);
+    }
+    // --logical is a no-op here: an object has no physical or diagram part.
     const object = r.doc.objects.find((o) => o.id === input.object);
     return object ? finish({ object }, []) : usage(`${rel(host, file)} has no object ${input.object}.`);
   },
   renderHuman(r) {
     if (!r.data) return '';
+    const doc = 'model' in r.data ? r.data.model : undefined;
     const objects = 'model' in r.data ? r.data.model.objects : [r.data.object];
-    const head = 'model' in r.data ? [`${r.data.model.model.name} (${r.data.model.model.id})`] : [];
+    const vvlName = (ref: string) => doc?.vvls.find((v) => v.id === ref)?.name ?? ref;
+    const objName = (id: string) => doc?.objects.find((o) => o.id === id)?.name ?? id;
+    const head = doc
+      ? [
+          `${doc.model.name} (${doc.model.id})`,
+          ...doc.imports.map((i) => `imports from ${i.model}: ${i.vvls.join(', ')}`),
+          ...doc.vvls.map((v) => `${v.id}  ${v.name}: ${v.values.map((x) => x.code).join(', ')}`),
+        ]
+      : [];
     const lines = objects.flatMap((o) => [
-      `${o.id}  ${o.name}  [${o.layers.join(', ')}]`,
-      ...o.attributes.map((a) => `  ${a.id}  ${a.name}: ${a.logicalType}`),
+      [`${o.id}  ${o.name}  [${o.layers.join(', ')}]`, o.supertype ? `kind of ${objName(o.supertype)}` : '', o.physicalization?.history ? `history ${o.physicalization.history}` : '']
+        .filter(Boolean)
+        .join('  '),
+      ...o.attributes.map((a) => [`  ${a.id}  ${a.name}: ${a.logicalType}`, ...attributeMarkers(a, vvlName)].join('  ')),
     ]);
-    const rels = 'model' in r.data ? r.data.model.relationships.map((x) => `${x.id}  ${x.from} -[${x.name} ${x.cardinality}]-> ${x.to}`) : [];
+    const rels = doc ? doc.relationships.map((x) => `${x.id}  ${x.from} -[${x.name} ${x.cardinality}]-> ${x.to}`) : [];
     return [...head, ...lines, ...rels].join('\n');
   },
 };
