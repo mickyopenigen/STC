@@ -243,6 +243,7 @@ export const CODES = {
     fix: 'Rename the logical element, pin another physical name, or adjust settings.namingStandard.',
     explain:
       'Physical names come from logical names through settings.namingStandard (D48). Names longer than maxLength or equal to a reserved word cannot be used, and table names must be unique in a model, and column names in a table, ignoring case. ' +
+      'Foreign key columns that would clash with each other are shared or named from their relationship, so they only clash when pinned that way; one that clashes with a plain attribute may be that attribute, which the fix declares with fkOf. ' +
       'The diagnostic points at the logical element or pin that produced the name: rename it, pin another physical name in its physicalization params, or adjust the naming standard. A name that only breaks the case is NAMING_STYLE, a warning.',
   },
   NAMING_STYLE: {

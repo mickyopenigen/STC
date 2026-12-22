@@ -10,12 +10,25 @@ export const pairText = (table: string, column: string, refTable: string, refCol
 
 export const objectName = (doc: ModelDoc, id: string): string => doc.objects.find((o) => o.id === id)?.name ?? id;
 
-/** `loan.account_number → account.account_number (Account's business key)`, plus a pinned or declared name. */
+function named(doc: ModelDoc, n: FkPair['name']): string {
+  switch (n.kind) {
+    case 'fkOf':
+      return `; column is attribute ${doc.objects.flatMap((o) => o.attributes).find((a) => a.id === n.attr)?.name ?? n.attr}`;
+    case 'shared':
+      return `; shared with ${n.with.map((id) => `"${doc.relationships.find((r) => r.id === id)?.name ?? objectName(doc, id)}"`).join(', ')}`;
+    case 'pinned':
+      return '; name pinned';
+    case 'role':
+      return '; named from the link';
+    case 'derived':
+      return '';
+  }
+}
+
+/** `loan.account_number → account.account_number (Account's business key)`, plus where a name that is not the key's own comes from. */
 export function pairLine(doc: ModelDoc, m: FkMapping, e: FkEnd, p: FkPair): string {
   const key = `${objectName(doc, e.object)}'s ${p.key.kind === 'businessKey' ? 'business key' : 'surrogate key'}`;
-  const attr = p.name.kind === 'fkOf' ? p.name.attr : undefined;
-  const named = attr ? `; column is attribute ${doc.objects.flatMap((o) => o.attributes).find((a) => a.id === attr)?.name ?? attr}` : p.name.kind === 'pinned' ? '; name pinned' : '';
-  return `${pairText(m.table, p.column, e.table, p.references.column)} (${key}${named})`;
+  return `${pairText(m.table, p.column, e.table, p.references.column)} (${key}${named(doc, p.name)})`;
 }
 
 /** Which object holds the FK, in plain words. */

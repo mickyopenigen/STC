@@ -881,6 +881,10 @@ holds the name, the new one gets a temporary name: `<name>_new` (then `_new2`, `
 temporary name in `ALTER_NEEDS_BACKFILL`, since that is the column you fill. A `--from` that is neither a file nor a
 known ref exits 3.
 
+Two foreign keys that hold the same key of different parents share one column. Two links to the same parent get a column
+each, named from the link (`refinances_loan_id`). So adding a second link to a parent renames the first link's column, and
+alter mode refuses that as destructive: pin the deployed name on the first link (`fkColumns`) to keep its column and data.
+
 ```json
 $ stc compile ddl-databricks product/product.model.json --mode alter --from main --json
 {

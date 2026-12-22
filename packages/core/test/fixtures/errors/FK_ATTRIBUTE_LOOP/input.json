@@ -57,7 +57,7 @@
     {
       "columns": [
         {
-          "id": "col_employee__employee_no",
+          "id": "col_employee__employee_no_2",
           "name": "org_id",
           "nullable": false,
           "physicalType": "STRING",
@@ -65,7 +65,7 @@
           "role": "foreignKey"
         },
         {
-          "id": "col_employee__org_id",
+          "id": "col_employee__employee_no",
           "name": "employee_no",
           "nullable": false,
           "physicalType": "STRING",
@@ -76,14 +76,14 @@
       "foreignKeys": [
         {
           "columns": [
-            "col_employee__org_id",
-            "col_employee__employee_no"
+            "col_employee__employee_no",
+            "col_employee__employee_no_2"
           ],
           "realizes": "rel_manages",
           "references": {
             "columns": [
-              "col_employee__employee_no",
-              "col_employee__org_id"
+              "col_employee__employee_no_2",
+              "col_employee__employee_no"
             ],
             "table": "tbl_employee"
           }
@@ -96,8 +96,8 @@
       "id": "tbl_employee",
       "name": "employee",
       "primaryKey": [
-        "col_employee__employee_no",
-        "col_employee__org_id"
+        "col_employee__employee_no_2",
+        "col_employee__employee_no"
       ],
       "realizes": [
         "obj_employee"

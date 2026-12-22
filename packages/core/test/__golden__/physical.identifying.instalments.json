@@ -155,7 +155,7 @@
     {
       "columns": [
         {
-          "id": "col_charge__instalment_loan",
+          "id": "col_charge__loan_no",
           "name": "charged_loan",
           "nullable": false,
           "physicalType": "STRING",
@@ -181,7 +181,7 @@
       "foreignKeys": [
         {
           "columns": [
-            "col_charge__instalment_loan",
+            "col_charge__loan_no",
             "col_charge__instalment_no"
           ],
           "realizes": "rel_instalment_charge",
@@ -201,7 +201,7 @@
       "id": "tbl_charge",
       "name": "charge",
       "primaryKey": [
-        "col_charge__instalment_loan",
+        "col_charge__loan_no",
         "col_charge__instalment_no",
         "col_charge__charge_no"
       ],
@@ -302,14 +302,14 @@
           "realizes": "att_waiver_id"
         },
         {
-          "id": "col_waiver__charge_loan",
+          "id": "col_waiver__loan_no",
           "name": "charged_loan",
           "nullable": false,
           "physicalType": "STRING",
           "role": "foreignKey"
         },
         {
-          "id": "col_waiver__charge_instalment",
+          "id": "col_waiver__instalment_no",
           "name": "charged_instalment",
           "nullable": false,
           "physicalType": "INT",
@@ -333,14 +333,14 @@
       "foreignKeys": [
         {
           "columns": [
-            "col_waiver__charge_loan",
-            "col_waiver__charge_instalment",
+            "col_waiver__loan_no",
+            "col_waiver__instalment_no",
             "col_waiver__charge_no"
           ],
           "realizes": "rel_charge_waiver",
           "references": {
             "columns": [
-              "col_charge__instalment_loan",
+              "col_charge__loan_no",
               "col_charge__instalment_no",
               "col_charge__charge_no"
             ],
