@@ -703,14 +703,18 @@ const steps = {
   },
   'rel-form': async () => {
     await openProps('Loan');
-    const sel = pop().getByLabel('Object Loan references');
-    const options = await sel.locator('option').allInnerTexts();
+    const sel = pop().getByRole('combobox', { name: 'Loan references' });
+    const off = await pop().getByRole('button', { name: 'Add relationship' }).isDisabled();
+    await sel.click();
+    const options = await pop().getByRole('listbox', { name: 'Objects' }).getByRole('option').allInnerTexts();
     const rej = await act(async () => {
-      await sel.selectOption({ label: 'Customer' });
+      await sel.fill('Customer');
+      await sel.press('Enter');
       await pop().getByRole('button', { name: 'Add relationship' }).click();
     });
     const r = (await doc()).relationships.find((x) => x.name === 'Loan Customer');
-    return (r?.cardinality === '1:N' ? PASS : FAIL)(`Options: ${options.join(', ')} (includes Loan itself); created ${r ? `"${r.name}" ${r.cardinality} ${r.from}->${r.to}` : 'nothing'}${rej ? `; rejected ${rej}` : ''}.`);
+    const said = await pop().getByRole('group', { name: 'New relationship' }).count();
+    return (r?.cardinality === '1:N' && off && said ? PASS : FAIL)(`Button off at first: ${off}; sentence shown: ${said > 0}. Options: ${options.join(', ')} (includes Loan itself); created ${r ? `"${r.name}" ${r.cardinality} ${r.from}->${r.to}` : 'nothing'}${rej ? `; rejected ${rej}` : ''}.`);
   },
   'rel-list': async () => {
     await pop().getByRole('button', { name: 'Loan Customer', exact: true }).click();
@@ -870,7 +874,11 @@ const steps = {
     await table('customer').hover();
     const from = await centre(table('customer').locator('.stc-node > .react-flow__handle-right'));
     // Drop on the middle of the loan table, not its dot (#116).
-    const rej = await act(async () => drag(from, await centre(table('loan'))));
+    const rej = await act(async () => {
+      await drag(from, await centre(table('loan')));
+      // Customer and Loan are linked already, so this one asks first (#211).
+      await page.getByRole('button', { name: 'Add another relationship' }).click();
+    });
     await page.keyboard.press('Escape');
     const r = (await doc()).relationships.find((x) => !ids0.has(x.id));
     const ops = (await since(m)).filter((x) => x.dir === 'out').map((x) => JSON.stringify(x.message.ops));

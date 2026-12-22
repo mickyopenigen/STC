@@ -5,7 +5,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { ReactFlowProvider, useConnection, useOptionsStore, type ConnectionInProgress } from '@xyflow/react';
 import { applyText, physicalize, type Diagnostic } from '@stc/core';
-import type { ModelDoc, ModelOpBatch } from '@stc/schema';
+import type { ModelDoc, ModelObject, ModelOpBatch } from '@stc/schema';
+import { AddRelationship } from '../src/components/AddRelationship.js';
 import { Canvas, CancelConnectOnEscape } from '../src/components/Canvas.js';
 import { connect } from '../src/edit/ops.js';
 import type { CanvasToHost, StateMessage } from '../src/protocol.js';
@@ -95,8 +96,8 @@ describe('physical gestures', () => {
 
 describe('drop resolution (#116)', () => {
   /** A host that applies what the canvas posts, as VS Code's does. */
-  function Live({ layer, posted }: { layer: 'logical' | 'physical'; posted: CanvasToHost[] }) {
-    const [state, setState] = useState<StateMessage>({ type: 'state', version: 1, doc: product, diagnostics: [], physicalStale: false });
+  function Live({ layer, posted, doc = product }: { layer: 'logical' | 'physical'; posted: CanvasToHost[]; doc?: ModelDoc }) {
+    const [state, setState] = useState<StateMessage>({ type: 'state', version: 1, doc, diagnostics: [], physicalStale: false });
     // A new empty list with each state, as App passes it.
     const [rejected, setRejected] = useState<Diagnostic[]>([]);
     const post = (m: CanvasToHost) => {
@@ -109,7 +110,7 @@ describe('drop resolution (#116)', () => {
   }
   const DOT = '.stc-node > .react-flow__handle-right';
   /** A real handle drag in jsdom: React Flow resolves the drop through elementFromPoint, stubbed to `under`. */
-  function dragTo(layer: 'logical' | 'physical', from: string, under: (c: HTMLElement) => Element | null, handle = DOT): CanvasToHost[] {
+  function dragTo(layer: 'logical' | 'physical', from: string, under: (c: HTMLElement) => Element | null, handle = DOT, doc = product): CanvasToHost[] {
     const posted: CanvasToHost[] = [];
     // Measure the observed nodes once the flow has mounted, so React Flow knows the handle a drag starts from.
     const stub = globalThis.ResizeObserver;
@@ -122,7 +123,7 @@ describe('drop resolution (#116)', () => {
       unobserve() {}
       disconnect() {}
     };
-    const { container } = render(<Live layer={layer} posted={posted} />);
+    const { container } = render(<Live layer={layer} posted={posted} doc={doc} />);
     globalThis.ResizeObserver = stub;
     // A pane big enough that onlyRenderVisibleElements keeps every node mounted.
     const size = Object.getOwnPropertyDescriptors(HTMLElement.prototype);
@@ -219,6 +220,122 @@ describe('drop resolution (#116)', () => {
       }
     });
   });
+
+  describe('a link that repeats one, or links an object to itself, asks first (#211)', () => {
+    const linked = apply(product, loanOfAccount);
+    const question = () => screen.queryByRole('alertdialog');
+    const press = (name: string) => fireEvent.click(screen.getByRole('button', { name }));
+
+    it('a drag names the existing link; yes posts it and shows its sentence', () => {
+      const posted = dragTo('logical', 'obj_account', inNode('obj_loan', '.stc-row-name'), DOT, linked);
+      expect(posted).toEqual([]);
+      expect(question()!.textContent).toContain('Loan and Account are already linked by “Loan Account”.');
+      expect(document.activeElement!.textContent).toBe('Cancel');
+      press('Add another relationship');
+      expect(ops(posted)).toMatchObject([{ op: 'addRelationship', id: 'rel_loan_account_2' }]);
+      expect(question()).toBeNull();
+      expect(screen.getByRole('dialog', { name: 'New relationship' })).toBeTruthy();
+    });
+
+    it('the opposite direction asks too; Cancel or Escape posts nothing', () => {
+      for (const no of [() => press('Cancel'), () => fireEvent.keyDown(document.activeElement!, { key: 'Escape' })]) {
+        const posted = dragTo('logical', 'obj_loan', inNode('obj_account', '.stc-row-name'), DOT, linked);
+        expect(question()).not.toBeNull();
+        no();
+        expect(question()).toBeNull();
+        expect(posted).toEqual([]);
+        cleanup();
+      }
+    });
+
+    it('the form asks before linking an object to itself, and gives the focus back', () => {
+      const posted: CanvasToHost[] = [];
+      const { container } = render(<Live layer="logical" posted={posted} />);
+      fireEvent.doubleClick(container.querySelector('.react-flow__node[data-id="obj_loan"]')!);
+      const input = screen.getByRole('combobox', { name: 'Loan references' });
+      const addSelf = () => {
+        fireEvent.change(input, { target: { value: 'loan' } });
+        press('Add relationship');
+      };
+      addSelf();
+      expect(question()!.textContent).toContain('Link Loan to itself?');
+      press('Cancel');
+      expect(posted).toEqual([]);
+      expect(document.activeElement).toBe(input);
+      addSelf();
+      press('Link Loan to itself');
+      expect(ops(posted)).toMatchObject([{ op: 'addRelationship', from: 'obj_loan', to: 'obj_loan' }]);
+      expect(document.activeElement).toBe(input);
+    });
+
+    it('after adding from the form, the sentence shows there and edits the link', () => {
+      const posted: CanvasToHost[] = [];
+      const { container } = render(<Live layer="logical" posted={posted} />);
+      fireEvent.doubleClick(container.querySelector('.react-flow__node[data-id="obj_loan"]')!);
+      fireEvent.change(screen.getByRole('combobox', { name: 'Loan references' }), { target: { value: 'Account' } });
+      press('Add relationship');
+      const group = screen.getByRole('group', { name: 'New relationship' });
+      expect(group.textContent).toContain('Added Loan Account.');
+      fireEvent.change(screen.getByLabelText('How many Account each Loan belongs to'), { target: { value: 'at most one' } });
+      expect(ops(posted).at(-1)).toEqual({ op: 'updateRelationship', id: 'rel_loan_account', set: { toOptional: true } });
+      press('Swap direction');
+      expect(ops(posted).at(-1)).toMatchObject({ op: 'updateRelationship', set: { from: 'obj_loan', to: 'obj_account' } });
+    });
+  });
+});
+
+describe('the parent picker (#211)', () => {
+  const named = (...names: string[]): ModelObject[] => names.map((name, i) => ({ ...product.objects[0]!, id: `obj_${i}`, name }));
+  const objects = named('Loan Application', 'Bridge Loan', 'Loan', 'Customer');
+  const doc = { ...product, objects, relationships: [] };
+  const setup = () => {
+    const added: string[] = [];
+    render(<AddRelationship doc={doc} object={objects[3]!} onAdd={(id) => void added.push(id)} />);
+    return { added, input: screen.getByRole<HTMLInputElement>('combobox', { name: 'Customer references' }), button: screen.getByRole<HTMLButtonElement>('button', { name: 'Add relationship' }) };
+  };
+  const shown = () => screen.queryAllByRole('option').map((o) => o.textContent);
+
+  it('starts on a placeholder with the button off; the exact name comes first, then names starting with the text', () => {
+    const { input, button } = setup();
+    expect([input.value, input.placeholder, button.disabled]).toEqual(['', 'choose the parent', true]);
+    fireEvent.click(input);
+    expect(shown()).toEqual(objects.map((o) => o.name));
+    fireEvent.change(input, { target: { value: 'lo' } });
+    expect(shown()).toEqual(['Loan Application', 'Loan', 'Bridge Loan']);
+    expect(button.disabled).toBe(true);
+    fireEvent.change(input, { target: { value: 'loan' } });
+    expect(shown()).toEqual(['Loan', 'Loan Application', 'Bridge Loan']);
+  });
+
+  it('typing Loan and Enter picks Loan and adds nothing yet; the button then adds it and clears the field', () => {
+    const { added, input, button } = setup();
+    fireEvent.change(input, { target: { value: 'Loan' } });
+    // Not prevented, the Enter would submit the form.
+    expect(fireEvent.keyDown(input, { key: 'Enter' })).toBe(false);
+    expect([input.value, input.getAttribute('aria-expanded'), added.length]).toEqual(['Loan', 'false', 0]);
+    fireEvent.click(button);
+    expect(added).toEqual(['obj_2']);
+    expect([input.value, button.disabled]).toEqual(['', true]);
+  });
+
+  it('arrow keys move the highlighted option, a click picks one, Escape closes only the list', () => {
+    const { input, button } = setup();
+    const active = () => document.getElementById(input.getAttribute('aria-activedescendant') ?? '')?.textContent;
+    fireEvent.keyDown(input, { key: 'ArrowDown' });
+    expect(active()).toBe('Loan Application');
+    fireEvent.keyDown(input, { key: 'ArrowUp' });
+    expect(active()).toBe('Customer');
+    const outer = vi.fn();
+    window.addEventListener('keydown', outer);
+    fireEvent.keyDown(input, { key: 'Escape' });
+    window.removeEventListener('keydown', outer);
+    expect([shown(), outer.mock.calls.length]).toEqual([[], 0]);
+    fireEvent.click(input);
+    fireEvent.click(screen.getByRole('option', { name: 'Bridge Loan' }));
+    expect([input.value, button.disabled]).toEqual(['Bridge Loan', false]);
+    fireEvent.change(input, { target: { value: 'zzz' } });
+    expect([screen.getByRole('status').textContent, button.disabled]).toEqual(['No object has that name.', true]);
+  });
 });
 
 describe('keyboard and Escape', () => {
@@ -228,7 +345,7 @@ describe('keyboard and Escape', () => {
       <Canvas state={{ type: 'state', version: 3, doc: product, diagnostics: [], physicalStale: false }} layer="logical" onLayerChange={() => {}} host={{ post: (m) => void posted.push(m) }} />,
     );
     fireEvent.doubleClick(container.querySelector('.react-flow__node[data-id="obj_loan"]')!);
-    fireEvent.change(screen.getByLabelText('Object Loan references'), { target: { value: 'obj_account' } });
+    fireEvent.change(screen.getByLabelText('Loan references'), { target: { value: 'Account' } });
     fireEvent.click(screen.getByText('Add relationship'));
     expect(posted).toEqual([{ type: 'ops', baseVersion: 3, ops: connect(product, { object: 'obj_loan' }, { object: 'obj_account' }) }]);
     expect(screen.queryByRole('dialog', { name: 'New relationship' })).toBeNull();
