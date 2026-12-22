@@ -92,8 +92,15 @@ export async function runCli(
   )
     .option('--registry [path]', 'resolve cross-model links via registry.json; with no file, every registered model (walks up when no path is given)')
     .option('--check', 'write nothing; exit 1 when the stored physical layer has drifted');
-  leaf(program, 'diff <a> <b>', 'semantic diff of two model (or registry) files, by ID', c.diff, (a: string, b: string, o: object) => ({ a, b, ...o }))
-    .option('--format <format>', 'json, markdown or html (a grouped report for PR comments)')
+  // Human output defaults to the grouped report; --json (and MCP) keep the change list only unless --format asks.
+  leaf(program, 'diff <a> [b]', 'semantic diff of two model (or registry) files by ID; with one file, against Git HEAD (or --from <ref>)', c.diff, (a: string, b: string | undefined, o: { format?: string }) => ({
+    a,
+    ...(b === undefined ? {} : { b }),
+    ...o,
+    ...(json || o.format !== undefined ? {} : { format: 'markdown' }),
+  }))
+    .option('--from <ref>', 'with one file: the Git revision to compare against (default HEAD)')
+    .option('--format <format>', 'json (the change list), markdown or html (a grouped report; the default without --json)')
     .option('--include-layout', 'include diagram layout changes');
 
   leaf(program, 'merge <base> <ours> <theirs>', 'semantic 3-way merge of a model or ontology file (git: stc merge %O %A %B --path %P)', c.merge, (base: string, ours: string, theirs: string, o: object) => ({ base, ours, theirs, ...o }))

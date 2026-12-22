@@ -475,14 +475,16 @@
     },
     "diff": {
       "title": "DiffInput",
-      "description": "stc diff <a> <b>",
+      "description": "stc diff <a> <b>, or stc diff <file> [--from <ref>] against a Git revision",
       "type": "object",
       "properties": {
         "a": {
+          "description": "The before file; with no `b`, the one file, compared with its committed version at `from`.",
           "type": "string",
           "minLength": 1
         },
         "b": {
+          "description": "The after file. Omit it to compare `a` with Git revision `from`.",
           "type": "string",
           "minLength": 1
         },
@@ -496,11 +498,15 @@
         },
         "includeLayout": {
           "type": "boolean"
+        },
+        "from": {
+          "description": "With one file only: the Git revision to compare against (default HEAD). Combined with `b` it is a usage error.",
+          "type": "string",
+          "minLength": 1
         }
       },
       "required": [
-        "a",
-        "b"
+        "a"
       ],
       "additionalProperties": false
     },

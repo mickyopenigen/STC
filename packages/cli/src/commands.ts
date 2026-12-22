@@ -441,16 +441,22 @@ export const diff: CommandSpec<DiffInput, { changes: Change[]; text?: string }> 
   inputSchema: def('diff'),
   validateInput: validateDiffInput,
   async run(input, { host }) {
-    const [a, b] = [abs(host, input.a), abs(host, input.b)];
+    if (input.b !== undefined && input.from !== undefined) return usage('stc diff takes two files, or one file and --from <ref>, not both.');
+    // One file: the working-tree file against Git revision `from` (default HEAD).
+    const ref = input.b === undefined ? (input.from ?? 'HEAD') : undefined;
+    const b = abs(host, input.b ?? input.a);
+    const a = abs(host, input.a);
     const kind = kindOf(b);
     if (kind === 'ontology' || kindOf(a) !== kind) return usage('stc diff compares two model files or two registry files.');
     const docKind = (kind === 'model' ? modelKind : registryKind) as DocumentKind<unknown, never>;
-    const [la, lb] = [load(await host.readText(a), docKind), load(await host.readText(b), docKind)];
-    if (!la.ok || !lb.ok) return fail([...(la.ok ? [] : la.errors.map(inFile(rel(host, a)))), ...(lb.ok ? [] : lb.errors.map(inFile(rel(host, b))))]);
+    const aLabel = ref === undefined ? rel(host, a) : `${ref}:${rel(host, b)}`;
+    const aText = ref === undefined ? await host.readText(a) : await gitBase(host, ref, b);
+    const [la, lb] = [load(aText, docKind), load(await host.readText(b), docKind)];
+    if (!la.ok || !lb.ok) return fail([...(la.ok ? [] : la.errors.map(inFile(aLabel))), ...(lb.ok ? [] : lb.errors.map(inFile(rel(host, b))))]);
     const changes = diffDocs(la.doc, lb.doc, docKind, { includeLayout: input.includeLayout ?? false });
     const format = input.format ?? 'json';
     if (format === 'json') return finish({ changes }, []);
-    const files = [{ label: rel(host, b), before: la.doc, after: lb.doc, changes }];
+    const files = [{ label: rel(host, b), ...(ref === undefined ? {} : { base: ref }), before: la.doc, after: lb.doc, changes }];
     return finish({ changes, text: format === 'markdown' ? renderDiffMarkdown(files) : renderDiffHtml(files) }, []);
   },
   renderHuman: (r) =>
@@ -460,6 +466,18 @@ export const diff: CommandSpec<DiffInput, { changes: Change[]; text?: string }> 
       ? r.data.changes.map((c) => `${c.kind} ${c.entity} ${c.id}${c.fields ? ` (${c.fields.map((f) => f.path).join(', ')})` : ''}`).join('\n') || 'No changes.'
       : '',
 };
+
+/** The base of a one-file diff. A missing baseline gets a hint: commit one first, or compare two files. */
+async function gitBase(host: Host, ref: string, file: string): Promise<string> {
+  try {
+    return await host.gitShow(ref, file);
+  } catch (e) {
+    if (e instanceof HostError && (e.gitFailure === 'notRepo' || e.gitFailure === 'notInRef' || e.gitFailure === 'unknownRef')) {
+      e.hint = 'Commit the baseline first (git add, then git commit), or compare two files with stc diff <before> <after>.';
+    }
+    throw e;
+  }
+}
 
 // ── compile ──────────────────────────────────────────────────────────────────
 

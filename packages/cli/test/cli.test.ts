@@ -1,12 +1,13 @@
+import { execFileSync } from 'node:child_process';
 import { cpSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { CODES, type ErrorCode } from '@stc/core';
 import { createTargetRegistry, type CompileTarget } from '@stc/generators';
 import { schemas } from '@stc/schema';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { expectGolden } from '../../../tools/golden.js';
-import { createNodeHost, HostError, runCli, type Host } from '../src/index.js';
+import { createNodeHost, gitShowError, HostError, runCli, type Host } from '../src/index.js';
 
 const LENDING = new URL('./fixtures/lending/', import.meta.url);
 const CUSTOMER = 'customer/customer.model.json';
@@ -238,8 +239,8 @@ describe('stc diff', () => {
         fields: [{ path: '/name', before: 'Preferred currency', after: 'Home currency' }],
       },
     ]);
-    expect((await stc('diff', CUSTOMER, 'v2.model.json')).stdout).toBe('changed attribute att_preferred_currency (/name)\n');
-    expect((await stc('diff', CUSTOMER, CUSTOMER)).stdout).toBe('No changes.\n');
+    expect((await stc('diff', CUSTOMER, 'v2.model.json', '--format', 'json')).stdout).toBe('changed attribute att_preferred_currency (/name)\n');
+    expect((await stc('diff', CUSTOMER, CUSTOMER, '--format', 'json')).stdout).toBe('No changes.\n');
     expect((await stc('diff', CUSTOMER, 'registry.json')).exitCode).toBe(2);
     expect((await stc('diff', CUSTOMER, 'nope.model.json')).exitCode).toBe(3);
   });
@@ -258,6 +259,91 @@ describe('stc diff', () => {
     expect((await json('diff', CUSTOMER, 'v2.model.json')).result.data.text).toBeUndefined();
     expect((await stc('diff', CUSTOMER, 'v2.model.json', '--format', 'pdf')).exitCode).toBe(2);
   });
+
+  it('human output defaults to the grouped report; --json keeps the change list only', async () => {
+    writeFileSync(join(dir, 'v2.model.json'), read(CUSTOMER).replace('"name": "Preferred currency"', '"name": "Home currency"'));
+    expect((await stc('diff', CUSTOMER, 'v2.model.json')).stdout).toBe((await stc('diff', CUSTOMER, 'v2.model.json', '--format', 'markdown')).stdout);
+    expect((await json('diff', CUSTOMER, 'v2.model.json')).result.data).toEqual({ changes: [expect.objectContaining({ id: 'att_preferred_currency' })] });
+  });
+
+  describe('one file against Git', () => {
+    const git = (...args: string[]) => execFileSync('git', ['-c', 'user.name=STC Test', '-c', 'user.email=test@example.invalid', ...args], { cwd: dir, encoding: 'utf8' });
+    const ceiling = process.env.GIT_CEILING_DIRECTORIES;
+    // So the temp directory never finds a repository above it.
+    beforeEach(() => void (process.env.GIT_CEILING_DIRECTORIES = dirname(dir)));
+    afterEach(() => void (ceiling === undefined ? delete process.env.GIT_CEILING_DIRECTORIES : (process.env.GIT_CEILING_DIRECTORIES = ceiling)));
+    const commit = () => {
+      git('init', '-q');
+      git('add', '.');
+      git('commit', '-qm', 'baseline');
+    };
+    const rename = () => writeFileSync(join(dir, CUSTOMER), read(CUSTOMER).replace('"name": "Preferred currency"', '"name": "Home currency"'));
+
+    it('diffs the working-tree file against HEAD, or --from <ref>; two files keep working', async () => {
+      commit();
+      const first = git('rev-parse', 'HEAD').trim();
+      rename();
+      const r = await json('diff', CUSTOMER);
+      expect(r.exitCode).toBe(0);
+      expect(r.result.data.changes).toEqual([expect.objectContaining({ kind: 'changed', id: 'att_preferred_currency' })]);
+      expect((await json('diff', CUSTOMER, '--from', 'HEAD')).result).toEqual(r.result);
+      const human = await stc('diff', CUSTOMER);
+      expect(human.stdout).toMatch(/^## `customer\/customer.model.json` against `HEAD` \(Customer\)\n/);
+      expect(human.stdout).toContain('| `"Preferred currency"` | `"Home currency"` |');
+      git('commit', '-qam', 'rename');
+      expect((await json('diff', CUSTOMER)).result.data.changes).toEqual([]);
+      expect((await json('diff', CUSTOMER, '--from', first)).result.data.changes).toEqual(r.result.data.changes);
+      expect((await json('diff', CUSTOMER, '--from', 'HEAD~1')).result.data.changes).toEqual(r.result.data.changes);
+    });
+
+    it('two files plus --from is a usage error', async () => {
+      const r = await json('diff', CUSTOMER, CUSTOMER, '--from', 'HEAD');
+      expect(r.exitCode).toBe(2);
+      expect(r.result.diagnostics).toEqual([expect.objectContaining({ code: 'CLI_USAGE' })]);
+    });
+
+    const io = async (...argv: string[]) => {
+      const r = await json('diff', ...argv);
+      expect(r.exitCode).toBe(3);
+      expect(r.stdout).not.toContain(dir); // no absolute paths: the output is machine-independent
+      return r.result.diagnostics[0];
+    };
+    const hint = 'Commit the baseline first (git add, then git commit), or compare two files with stc diff <before> <after>.';
+
+    it('exit 3 with a clean message and a hint: not a repository, file not committed, unknown revision', async () => {
+      expect(await io(CUSTOMER)).toEqual(expect.objectContaining({ code: 'CLI_IO', file: CUSTOMER, message: 'not in a Git repository', hint }));
+      commit();
+      writeFileSync(join(dir, 'new.model.json'), read(CUSTOMER));
+      expect(await io('new.model.json')).toEqual(expect.objectContaining({ file: 'new.model.json', message: "new.model.json is not in Git revision 'HEAD'", hint }));
+      expect(await io(CUSTOMER, '--from', 'no-such-ref')).toEqual(expect.objectContaining({ message: "unknown Git revision 'no-such-ref'", hint }));
+      expect((await stc('diff', CUSTOMER, '--from', 'no-such-ref')).stderr).toContain(`fix: ${hint}`);
+    });
+
+    it('compile --mode alter --from <ref> gets the same clean messages (no hint)', async () => {
+      commit();
+      const r = await json('compile', 'ddl-databricks', CUSTOMER, '--out', 'build', '--mode', 'alter', '--from', 'no-such-ref');
+      expect(r.exitCode).toBe(3);
+      expect(r.result.diagnostics).toEqual([{ code: 'CLI_IO', severity: 'error', path: '', objectId: null, message: "unknown Git revision 'no-such-ref'", file: CUSTOMER }]);
+    });
+  });
+});
+
+describe('gitShowError', () => {
+  const p = '/abs/secret/dir/m.model.json';
+  const fail = (stderr: string, code: unknown = 128) => gitShowError(p, 'HEAD', Object.assign(new Error(`Command failed: git -C /abs/secret/dir show`), { code, stderr }));
+  it.each([
+    ['fatal: not a git repository (or any parent up to mount point /)\n', 'not in a Git repository', 'notRepo'],
+    ["fatal: path 'm.model.json' exists on disk, but not in 'HEAD'\n", "m.model.json is not in Git revision 'HEAD'", 'notInRef'],
+    ["fatal: path 'm.model.json' does not exist in 'HEAD'\n", "m.model.json is not in Git revision 'HEAD'", 'notInRef'],
+    ["fatal: invalid object name 'HEAD'.\n", "unknown Git revision 'HEAD'", 'unknownRef'],
+    ["fatal: ambiguous argument 'HEAD': unknown revision or path not in the working tree.\n", "unknown Git revision 'HEAD'", 'unknownRef'],
+    ['fatal: something else\n', 'git show HEAD:m.model.json failed', undefined],
+  ])('%s', (stderr, message, failure) => {
+    const e = fail(stderr);
+    expect([e.message, e.gitFailure, e.path]).toEqual([message, failure, p]);
+    expect(e.message).not.toContain('/abs');
+  });
+  it('git missing', () => expect(fail('', 'ENOENT').message).toBe('git is not installed or not on PATH'));
 });
 
 describe('stc merge', () => {

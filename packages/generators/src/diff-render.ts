@@ -3,6 +3,8 @@ import type { Change, ChangeEntity, ChangeKind, ChangeSection, FieldChange } fro
 /** One file pair to render: its label (usually the path), both documents, and `diff(before, after)`. */
 export interface DiffRenderInput {
   label: string;
+  /** What `before` is when it isn't a file, e.g. a Git revision: shown as "against <base>". */
+  base?: string;
   before: unknown;
   after: unknown;
   changes: readonly Change[];
@@ -115,7 +117,8 @@ function report(file: DiffRenderInput): FileReport {
   }
   const model = record(file.after)?.model ?? record(file.before)?.model;
   const name = record(model)?.name;
-  return { title: [...code(file.label), ...(typeof name === 'string' ? text(` (${name})`) : [])], summary: summary(file.changes), parts };
+  const title = [...code(file.label), ...(file.base === undefined ? [] : [...text(' against '), ...code(file.base)]), ...(typeof name === 'string' ? text(` (${name})`) : [])];
+  return { title, summary: summary(file.changes), parts };
 }
 
 function rows(c: Change, names: Names): Row[] {
