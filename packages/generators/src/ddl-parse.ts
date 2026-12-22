@@ -23,7 +23,7 @@ export interface IrForeignKey extends IrKey {
   references: IrName & { columns: string[] };
 }
 
-/** A CHECK; `column` plus `in`/`min`/`max` are set when it is a conjunction of `col IN (...)`, `col >= x`, `col <= x`. */
+/** A CHECK; `column` plus `in`/`min`/`max` are set when it is a conjunction of `col IN (...)`, `col >= x`, `col <= x`; `orNull` when it starts `col IS NULL OR`. */
 export interface IrCheck {
   name?: string;
   expr: string;
@@ -31,6 +31,7 @@ export interface IrCheck {
   in?: string[];
   min?: number | string;
   max?: number | string;
+  orNull?: true;
 }
 
 export interface IrTable extends IrName {
@@ -256,7 +257,8 @@ function statement(src: string, st: Tok[], ir: ImportIR): void {
     if (i < st.length) fail('Expected the end of the statement');
     return;
   }
-  need('CREATE');
+  const ONLY = 'Only CREATE TABLE, CREATE VIEW and ALTER TABLE ADD CONSTRAINT are imported';
+  if (!kw('CREATE')) fail(ONLY);
   kw('OR', 'REPLACE');
   if (kw('TABLE') || kw('EXTERNAL', 'TABLE')) {
     kw('IF', 'NOT', 'EXISTS');
@@ -304,7 +306,7 @@ function statement(src: string, st: Tok[], ir: ImportIR): void {
   }
   if (!kw('TEMPORARY')) kw('TEMP');
   kw('MATERIALIZED');
-  if (!kw('VIEW')) fail('Only CREATE TABLE, CREATE VIEW and ALTER TABLE ADD CONSTRAINT are imported');
+  if (!kw('VIEW')) fail(ONLY);
   kw('IF', 'NOT', 'EXISTS');
   const v: IrView = { ...qname(), query: '' };
   if (isOp(st[i], '(')) {
@@ -323,9 +325,14 @@ function statement(src: string, st: Tok[], ir: ImportIR): void {
   ir.views.push(v);
 }
 
-/** Interprets a CHECK as `col IN (...) AND col >= x AND col <= x` on one column, else keeps only `expr`. */
+/** Interprets a CHECK as `[col IS NULL OR] col IN (...) AND col >= x AND col <= x` on one column, else keeps only `expr`. */
 function check(name: string | undefined, toks: Tok[], expr: string): IrCheck {
   const raw: IrCheck = { ...(name !== undefined && { name }), expr };
+  const out: IrCheck = { ...raw };
+  if (isWord(toks[1], 'IS') && isWord(toks[2], 'NULL') && isWord(toks[3], 'OR')) {
+    Object.assign(out, { column: toks[0]!.v, orNull: true });
+    toks = isOp(toks[4], '(') && isOp(toks.at(-1), ')') ? toks.slice(5, -1) : toks.slice(4);
+  }
   const parts: Tok[][] = [[]];
   let d = 0;
   for (const t of toks) {
@@ -341,7 +348,6 @@ function check(name: string | undefined, toks: Tok[], expr: string): IrCheck {
     if (ts.length === 2 && isOp(a, '-') && b!.k === 'num' && /^[\d.eE+-]+$/.test(b!.v)) return -Number(b!.v);
     return undefined;
   };
-  const out: IrCheck = { ...raw };
   for (const [col, o, ...rest] of parts) {
     if ((col?.k !== 'id' && col?.k !== 'word') || (out.column !== undefined && out.column !== col.v) || !o) return raw;
     out.column = col.v;

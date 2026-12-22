@@ -2,7 +2,7 @@ import type { Diagnostic, RegistryView } from '@stc/core';
 import type { ModelDoc } from '@stc/schema';
 import { ddlDatabricks } from './ddl-databricks.js';
 
-export { ddlDatabricks, type DdlDatabricksOptions } from './ddl-databricks.js';
+export { ddlDatabricks, ddlSettings, type DdlDatabricksOptions } from './ddl-databricks.js';
 
 /** One output file of a compile target. */
 export interface Artifact {
@@ -48,6 +48,6 @@ export function createTargetRegistry(targets: readonly CompileTarget[]): TargetR
 /** Targets shipped with STC. */
 export const builtinTargets: readonly CompileTarget[] = [ddlDatabricks as CompileTarget];
 export { parseDatabricksDdl, type ImportIR, type ImportReportItem, type IrCheck, type IrColumn, type IrForeignKey, type IrKey, type IrName, type IrTable, type IrView } from './ddl-parse.js';
-export { planImport, verifyImport, type ImportPlan, type PlanImportOptions } from './import-plan.js';
+export { planImport, reportImport, verifyImport, type ImportPlan, type ImportReport, type PlanImportOptions } from './import-plan.js';
 export { irFromUnityCatalog, unityCatalogQueries, type UcRow, type UcRows } from './uc-import.js';
 export { renderDiffHtml, renderDiffMarkdown, type DiffRenderInput } from './diff-render.js';

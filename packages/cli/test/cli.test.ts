@@ -548,6 +548,18 @@ describe('stc compile', () => {
     expect(read('build/gen/objects.txt')).toMatch(/^Customer\n/);
   });
 
+  it('--help lists every registered target with its options from the schema; naming a target lists only that one', async () => {
+    const other: CompileTarget = { ...(echo as CompileTarget), id: 'test-other', optionsSchema: { type: 'object', properties: { dryRun: { type: 'boolean' } } } };
+    const help = (...argv: string[]) => runCli(['compile', ...argv, '--help'], createNodeHost(dir), createTargetRegistry([echo as CompileTarget, other]));
+    const all = await help();
+    expect(all.exitCode).toBe(0);
+    expect(all.stdout).toMatch(/Options of target test-echo:\n[^]*--prefix <value>[^]*--\[no-\]upper[^]*Options of target test-other:\n {2}--\[no-\]dry-run/);
+    const one = await help('test-other');
+    expect(one.stdout).toContain('Options of target test-other:');
+    expect(one.stdout).not.toContain('test-echo');
+    expectGolden(import.meta.url, 'compile-help.txt', (await stc('compile', '--help')).stdout);
+  });
+
   it('unknown target and bad options exit 2; a check error exits 1; nothing is written', async () => {
     expect((await compile('compile', 'nope', CUSTOMER)).exitCode).toBe(2);
     expect((await stc('compile', 'nope', CUSTOMER)).exitCode).toBe(2);

@@ -34,7 +34,7 @@ if (example) {
 const name = new URLSearchParams(location.search).get('name') ?? 'Lending Starter';
 const empty: ModelDoc = {
   $schema: 'https://schemas.stc.invalid/model.schema.v1.json',
-  formatVersion: '1.11',
+  formatVersion: '1.12',
   model: { id: slugify(name), name },
   settings: {},
   imports: [],

@@ -240,10 +240,10 @@ export const CODES = {
     severity: 'warning',
     gates: ['validate', 'check'],
     description: 'A pinned or configured physical name breaks the settings.namingStandard case; it is used as written (D48).',
-    fix: 'Change the pinned name to match the naming case, or set settings.diagnostics.NAMING_STYLE to off.',
+    fix: 'Remove the pinned name so it follows the logical name, change it to match the naming case, or set settings.diagnostics.NAMING_STYLE to off.',
     explain:
       'Pinned and configured names (surrogate key, audit and scd2 columns, FK pins, table names) are used exactly as written, even when they break the naming case. ' +
-      'That is allowed, so this is a warning: change the pin to match settings.namingStandard.case, or silence the code if the mixed case is deliberate.',
+      'That is allowed, so this is a warning: remove the pin so the name is generated from the logical name, change it to match settings.namingStandard.case, or silence the code if the mixed case is deliberate.',
   },
   PHYS_PARAM_INVALID: {
     severity: 'error',
@@ -257,10 +257,11 @@ export const CODES = {
   PHYS_PARAM_IGNORED: {
     severity: 'warning',
     gates: ['validate', 'check'],
-    description: 'A physicalization param does not apply to the chosen pattern (e.g. a relationship tableName without bridge, tableName on a rolled-up kind, discriminatorColumn without subtype.rollup, history on a rolled-up subtype), so generation ignores it.',
+    description: 'A physicalization param does not apply to the chosen pattern (e.g. a relationship tableName without bridge, tableName on a rolled-up kind, discriminatorColumn without subtype.rollup, history on a rolled-up subtype), or a subtype.* pattern is set on an object with no kinds (D77), so generation ignores it.',
     fix: 'Remove the param or change the pattern.',
     explain:
       'Some params only mean something for one pattern: a relationship tableName and to-end FK pins for bridge, discriminatorColumn for subtype.rollup. With another pattern the engine generates the table without them. ' +
+      'In the same way subtype.rollup and subtype.split only mean something on an object that has kinds: without any (for example after its last kind was deleted) the object is stored as 1:1, keeping its history and other params. ' +
       'Remove the param (setPhysicalization), or switch to the pattern it belongs to.',
   },
   BUSINESS_KEY_CONFLICT: {
@@ -386,11 +387,12 @@ export const CODES = {
     severity: 'error',
     gates: ['check'],
     description:
-      'An alter-mode DDL compile would drop a table or column, change a column type other than by widening, or re-partition a table; refused unless allowDestructive.',
+      'An alter-mode DDL compile would drop a table or column, change a column type other than by widening, re-partition a table, or move it to another catalog or schema; refused unless allowDestructive.',
     fix: 'Review the data impact, then compile again with --allow-destructive, or revert the model change.',
     explain:
-      'In alter mode the DDL target compares two physical layers and emits ALTER statements. Dropping a table or column, changing a type other than by widening, or re-partitioning can lose data, so it is refused by default. ' +
-      'If the model change is intended, review the data impact and compile again with --allow-destructive; otherwise revert the change that caused it.',
+      'In alter mode the DDL target compares two physical layers and emits ALTER statements. Dropping a table or column, changing a type other than by widening, re-partitioning, or moving a table to another catalog or schema can lose data, so it is refused by default. ' +
+      'If the model change is intended, review the data impact and compile again with --allow-destructive; otherwise revert the change that caused it. ' +
+      'If the tables are already in the new catalog and schema, pass --catalog and --schema to alter them in place.',
   },
   ALTER_NEEDS_BACKFILL: {
     severity: 'warning',
@@ -465,13 +467,14 @@ export function withDiagnosticLevels(levels: DiagnosticLevels | undefined, diags
 }
 
 /**
- * Apply `ops` (an op batch for the diagnosed document), then regenerate the physical layer when `physicalize`.
+ * Apply `ops` (an op batch for the diagnosed document), then regenerate the physical layer when `physicalize`;
+ * with 'required', refuse the whole batch when the physical layer cannot be generated.
  * A fix for an OP_ code includes the failing op and replaces it in its batch; any other fix applies to the document as diagnosed.
  */
 export interface Fix {
   title: string;
   ops: object[];
-  physicalize?: true;
+  physicalize?: true | 'required';
 }
 
 export function diag(code: ErrorCode, path: string, objectId: string | null, message: string, hint?: string, fixes?: Fix[]): Diagnostic {

@@ -212,6 +212,38 @@ const tests: [string, () => Promise<void>][] = [
     },
   ],
   [
+    '#212: a NAMING_STYLE quick fix follows the logical name, and one command unpins the whole model, one undo each',
+    async () => {
+      const text = doc().getText();
+      const model = JSON.parse(text) as ModelDoc;
+      const [first, second] = model.objects;
+      for (const o of [first!, second!]) o.physicalization = { ...o.physicalization, pattern: '1:1', params: { ...o.physicalization?.params, tableName: `LEGACY_${o.id}` } };
+      const pinned = serialize(model, modelKind);
+      const e = new vscode.WorkspaceEdit();
+      e.replace(customer(), new vscode.Range(doc().positionAt(0), doc().positionAt(text.length)), pinned);
+      await vscode.workspace.applyEdit(e);
+      const style = () => vscode.languages.getDiagnostics(customer()).filter((d) => d.code === 'NAMING_STYLE');
+      await until(() => style().length === 2, 'two NAMING_STYLE warnings');
+      const actions = await vscode.commands.executeCommand<vscode.CodeAction[]>('vscode.executeCodeActionProvider', customer(), style()[0]!.range);
+      const titles = actions.map((a) => a.title);
+      assert.match(titles[0]!, /^Follow the logical name instead of "LEGACY_/);
+      const all = actions.find((a) => a.title === 'Follow the logical names in the whole model');
+      assert.ok(all?.command && actions[0]!.command, `offered: ${titles.join(', ')}`);
+      const pins = () => (doc().getText().match(/"tableName": "LEGACY_/g) ?? []).length;
+      await vscode.commands.executeCommand(actions[0]!.command.command, ...(actions[0]!.command.arguments ?? []));
+      await until(() => style().length === 1 && pins() === 1, 'one name to follow');
+      await vscode.commands.executeCommand('undo');
+      await until(() => doc().getText() === pinned, 'one undo of the quick fix');
+      await vscode.commands.executeCommand(all.command.command, ...(all.command.arguments ?? []));
+      await until(() => pins() === 0 && style().length === 0, 'every name to follow');
+      await vscode.commands.executeCommand('undo');
+      await until(() => doc().getText() === pinned, 'one undo of the command');
+      await vscode.commands.executeCommand('undo');
+      await until(() => doc().getText() === text, 'undo of the pins');
+      await doc().save();
+    },
+  ],
+  [
     '#185: model and registry files opened as text get schema checks and completion, with no "Unable to load schema"',
     async () => {
       const cases = [
@@ -249,6 +281,31 @@ const tests: [string, () => Promise<void>][] = [
       // The Explorer passes the clicked folder; the name argument stands in for the input box.
       await stateAfter(uri, (s) => s.doc?.model.name === 'Ledger', () => vscode.commands.executeCommand('stc.newModel', vscode.Uri.joinPath(root(), 'product'), 'Ledger'), 30_000);
       assert.match(readFileSync(uri.fsPath, 'utf8'), /"name": "Ledger"/);
+    },
+  ],
+  [
+    '#213: Compile Databricks DDL shows the settings, and turning CHECK constraints off saves it in the model',
+    async () => {
+      await vscode.commands.executeCommand('workbench.action.closeAllEditors');
+      const uri = vscode.Uri.joinPath(root(), 'product/product.model.json');
+      const doc = await vscode.workspace.openTextDocument(uri);
+      const before = doc.getText();
+      const done = vscode.commands.executeCommand('stc.compileDdl', uri);
+      const settings = (): { checks?: boolean } | undefined => JSON.parse(doc.getText()).settings.ddl;
+      // Compile, Catalog, Schema, CHECK constraints: the fourth row. The list takes a moment to open.
+      await new Promise((r) => setTimeout(r, 1000));
+      for (let i = 0; i < 3; i++) await vscode.commands.executeCommand('workbench.action.quickOpenSelectNext');
+      await vscode.commands.executeCommand('workbench.action.acceptSelectedQuickOpenItem');
+      await until(() => settings()?.checks === false, 'CHECK constraints off in the model');
+      assert.match(readFileSync(uri.fsPath, 'utf8'), /"checks": false/);
+      // The list comes back after a change; closing it ends the command without compiling.
+      await new Promise((r) => setTimeout(r, 1000));
+      await vscode.commands.executeCommand('workbench.action.closeQuickOpen');
+      await done;
+      const edit = new vscode.WorkspaceEdit();
+      edit.replace(uri, new vscode.Range(0, 0, doc.lineCount, 0), before);
+      await vscode.workspace.applyEdit(edit);
+      await doc.save();
     },
   ],
   [

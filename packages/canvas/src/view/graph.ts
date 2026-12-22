@@ -4,16 +4,19 @@ import type { Attribute, Cardinality, ModelDoc, ModelObject, PhysicalObject, Reg
 import { diagramView, fkMappings, type DiagramView } from '@stc/core/query';
 import type { GhostObject, ImportedVvl } from '../protocol.js';
 import { edgeTitle, pairText, pkText } from './keys.js';
+import type { Route } from './route.js';
+import { relationshipSentence } from './sentence.js';
 
 export type ViewLayer = 'conceptual' | 'logical' | 'physical';
 export const VIEW_LAYERS: readonly ViewLayer[] = ['conceptual', 'logical', 'physical'];
 
 export const GRID = 20;
-const COL_WIDTH = 320;
+/** Room beside a box for the label of a link to the next one. */
+export const LINK_GAP = 200;
 const COLUMNS = 4;
 const HEADER_H = 40;
 const ROW_H = 22;
-const GAP = 60;
+export const GAP = 60;
 
 export type End = 'one' | 'many';
 /** Inner crow's-foot symbol: circle (optional) or bar (mandatory); absent when unspecified (D58). */
@@ -109,8 +112,12 @@ export interface EdgeData {
   toEnd: End;
   fromMark?: Mark;
   toMark?: Mark;
-  /** Tooltip: which end holds the FK, via which columns (logical layer). */
+  /** Tooltip: the relationship in a sentence, then which end holds the FK via which columns (logical layer). */
   title?: string;
+  /** Where the canvas draws it (view/route.ts). */
+  route?: Route;
+  /** Faded by focus mode (view state, set by the canvas). */
+  dim?: boolean;
   [key: string]: unknown;
 }
 
@@ -149,42 +156,50 @@ export function typeLabel(a: Pick<Attribute, 'logicalType' | 'length' | 'precisi
 
 export const snap = (n: number): number => Math.round(n / GRID) * GRID;
 export const NODE_W = 260;
+/** Links meet a box this far down its left or right side (theme.css `.stc-node > .react-flow__handle`). */
+export const HANDLE_Y = 15;
 /** Rendered height estimate, for placement and auto-layout. */
 export const nodeHeight = (rows: number): number => HEADER_H + rows * ROW_H;
 /** Rows a node draws: table columns, or attributes (none on the conceptual layer) plus a local object's + Add attribute. */
 export const rowCount = (n: ViewNode): number =>
   n.data.kind === 'table' ? n.data.columns.length : n.data.attributes ? n.data.attributes.length + (n.data.kind === 'object' ? 1 : 0) : 0;
+/** Rendered width estimate: a table is as wide as its longest row (theme.css .stc-row, .stc-key-tag), which an FK tag makes long. */
+const tableWidth = (columns: readonly ColRow[]): number =>
+  Math.max(NODE_W, ...columns.map((c) => 46 + 7 * c.name.length + 7.2 * c.type.length + (c.pk ? 30 : 0) + (c.fkTo ? 50 + 6.6 * c.fkTo.text.length : 0)));
+export const nodeWidth = (n: Pick<ViewNode, 'data'>): number => (n.data.kind === 'table' ? tableWidth(n.data.columns) : NODE_W);
 
 /**
  * Pushes each node down, in reading order, until it clears every node placed before it by a grid step, so a
  * box that grew (attributes added) never covers the one below it. View only: a later layout save keeps it.
  */
 export function clearOverlaps(nodes: ViewNode[]): ViewNode[] {
-  const placed: { x: number; y: number; h: number }[] = [];
+  const placed: { x: number; y: number; w: number; h: number }[] = [];
   const order = [...nodes].sort((a, b) => a.position.y - b.position.y || a.position.x - b.position.x);
   const moved = new Map<string, { x: number; y: number }>();
   for (const n of order) {
     const { x } = n.position;
     let { y } = n.position;
-    const h = nodeHeight(rowCount(n));
-    // shortcut: boxes are taken as NODE_W wide; a wider box (long names) can still touch its right neighbour.
-    for (let hit; (hit = placed.find((p) => x < p.x + NODE_W && p.x < x + NODE_W && y < p.y + p.h + GRID && p.y < y + h + GRID)); ) {
+    const [w, h] = [nodeWidth(n), nodeHeight(rowCount(n))];
+    // shortcut: an object is taken as NODE_W wide; a wider one (long names) can still touch its right neighbour.
+    for (let hit; (hit = placed.find((p) => x < p.x + p.w && p.x < x + w && y < p.y + p.h + GRID && p.y < y + h + GRID)); ) {
       y = Math.ceil((hit.y + hit.h + GRID) / GRID) * GRID;
     }
-    placed.push({ x, y, h });
+    placed.push({ x, y, w, h });
     if (y !== n.position.y) moved.set(n.id, { x, y });
   }
   return moved.size ? nodes.map((n) => (moved.has(n.id) ? { ...n, position: moved.get(n.id)! } : n)) : nodes;
 }
 
-/** Places nodes without a diagram position in a fixed grid below the positioned ones (deterministic). */
-function placer(positioned: { y: number; h: number }[]): (h: number) => { x: number; y: number } {
+/** Places nodes without a diagram position in a fixed grid below the positioned ones (deterministic); `widths` are theirs, in order, when wider than NODE_W. */
+function placer(positioned: { y: number; h: number }[], widths: readonly number[] = []): (h: number) => { x: number; y: number } {
   const top = positioned.length ? snap(Math.max(...positioned.map((p) => p.y + p.h)) + GAP) : 0;
   const colY = Array.from({ length: COLUMNS }, () => top);
+  const colX = [0];
+  for (let c = 0; c < COLUMNS; c++) colX.push(snap(colX[c]! + Math.max(NODE_W, ...widths.filter((_, k) => k % COLUMNS === c)) + LINK_GAP));
   let i = 0;
   return (h) => {
     const col = i++ % COLUMNS;
-    const pos = { x: col * COL_WIDTH, y: colY[col]! };
+    const pos = { x: colX[col]!, y: colY[col]! };
     colY[col] = snap(colY[col]! + h + GAP);
     return pos;
   };
@@ -266,7 +281,7 @@ function logicalGraph(
     nodes.push({ id: ref, type: 'ghost', position: positions.get(ref)!, data });
   }
 
-  const shown = new Set(nodes.map((n) => n.id));
+  const shown = new Map(nodes.map((n) => [n.id, n.data.name]));
   const fks = layer === 'logical' ? fkMappings(doc) : undefined;
   const edges: ViewEdge[] = doc.relationships
     .filter((r) => shown.has(r.from) && shown.has(r.to))
@@ -275,7 +290,7 @@ function logicalGraph(
       source: r.from,
       target: r.to,
       type: 'crowsfoot',
-      data: { label: r.name, ...ends(r.cardinality), ...marks(r), ...(fks ? { title: edgeTitle(doc, r, fks.get(r.id)) } : {}) },
+      data: { label: r.name, ...ends(r.cardinality), ...marks(r), title: relationshipSentence(r, shown.get(r.from)!, shown.get(r.to)!) + (fks ? `\n${edgeTitle(doc, r, fks.get(r.id))}` : '') },
     }));
   // Supertype -> subtype, so auto-layout ranks the supertype first. The id cannot clash with a rel_ id.
   for (const o of objects) {
@@ -289,7 +304,7 @@ function logicalGraph(
   for (const l of opts.registry?.links ?? []) {
     const [source, target] = [local(l.from), local(l.to)];
     if (shown.has(source) && shown.has(target) && (source !== l.from || target !== l.to)) {
-      edges.push({ id: l.id, source, target, type: 'crowsfoot', data: { label: l.relationship, ...ends(l.cardinality), ...marks(l) } });
+      edges.push({ id: l.id, source, target, type: 'crowsfoot', data: { label: l.relationship, ...ends(l.cardinality), ...marks(l), title: relationshipSentence(l, shown.get(source)!, shown.get(target)!) } });
     }
   }
   return { nodes, edges };
@@ -306,7 +321,6 @@ function physicalGraph(
   const height = (t: PhysicalObject): number => nodeHeight(t.columns.length);
   // A table sits where the diagram places it (D65), else where the object it realizes sits; the rest are placed after.
   const anchor = (t: PhysicalObject): { x: number; y: number } | undefined => positions.get(t.id) ?? positions.get(t.realizes[0]);
-  const place = placer(tables.flatMap((t) => (anchor(t) ? [{ y: anchor(t)!.y, h: height(t) }] : [])));
 
   // An FK realizes a local relationship or a registry link (`<modelId>:<lnk_ id>`); edges and FK tags show its name.
   const realized = (ref: string): { cardinality: Cardinality; name: string } | undefined => {
@@ -324,7 +338,7 @@ function physicalGraph(
     }
   }
 
-  const nodes: ViewNode[] = tables.map((t) => {
+  const drawn = tables.map((t): Omit<ViewNode, 'position'> => {
     const pk = new Set(t.primaryKey ?? []);
     const fkTo = new Map<string, NonNullable<ColRow['fkTo']>>();
     for (const f of t.foreignKeys ?? []) {
@@ -365,7 +379,6 @@ function physicalGraph(
     return {
       id: t.id,
       type: 'table',
-      position: anchor(t) ?? place(height(t)),
       data: {
         kind: 'table',
         id: t.id,
@@ -377,6 +390,11 @@ function physicalGraph(
       },
     };
   });
+  const place = placer(
+    tables.flatMap((t) => (anchor(t) ? [{ y: anchor(t)!.y, h: height(t) }] : [])),
+    drawn.filter((_, i) => !anchor(tables[i]!)).map(nodeWidth),
+  );
+  const nodes: ViewNode[] = drawn.map((n, i) => ({ ...n, position: anchor(tables[i]!) ?? place(height(tables[i]!)) }));
 
   const shown = new Set(nodes.map((n) => n.id));
   const edges: ViewEdge[] = tables.flatMap((t) =>

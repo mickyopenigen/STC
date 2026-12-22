@@ -96,8 +96,8 @@ describe('Keys section', () => {
 describe('logical edge tooltip', () => {
   it('says which end holds the FK and via which column', () => {
     const e = buildGraph(product, 'logical').edges[0]!;
-    expect(e.data).toMatchObject({ title: 'Loan holds the foreign key: Loan → Account via account_number' });
-    expect(edgeInteraction(e)).toMatchObject({ ariaLabel: 'Account loans. Loan holds the foreign key: Loan → Account via account_number' });
+    expect(e.data).toMatchObject({ title: 'Each Account has many Loan; each Loan belongs to one Account.\nLoan holds the foreign key: Loan → Account via account_number' });
+    expect(edgeInteraction(e)).toMatchObject({ ariaLabel: 'Account loans. Each Account has many Loan; each Loan belongs to one Account.\nLoan holds the foreign key: Loan → Account via account_number' });
     // jsdom does not lay out React Flow edges, so render the edge itself.
     const { container } = render(
       <ReactFlowProvider>
@@ -106,7 +106,7 @@ describe('logical edge tooltip', () => {
         </svg>
       </ReactFlowProvider>,
     );
-    expect(container.querySelector('g > title')!.textContent).toBe('Loan holds the foreign key: Loan → Account via account_number');
+    expect(container.querySelector('g > title')!.textContent).toBe('Each Account has many Loan; each Loan belongs to one Account.\nLoan holds the foreign key: Loan → Account via account_number');
   });
 });
 

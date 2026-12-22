@@ -257,10 +257,22 @@ describe('P3a acceptance criteria (CLI against examples/retail-lending)', () => 
     }
   });
 
+  it('import ddl prints a plain grouped report, and --json has no trace of it (#227)', async () => {
+    write('lending.sql', readFileSync(new URL('../../generators/test/fixtures/lending.sql', import.meta.url), 'utf8'));
+    const human = await stc('import', 'ddl', 'lending.sql', '--out', 'a.model.json');
+    expect(human.exitCode).toBe(0);
+    expectGolden(import.meta.url, 'import-ddl-lending.txt', human.stdout);
+    const r = await json('import', 'ddl', 'lending.sql', '--out', 'b.model.json');
+    expect(Object.keys(r.result)).toEqual(['ok', 'exitCode', 'data', 'diagnostics', 'writes']);
+    expect(Object.keys(r.result.data)).toEqual(['file', 'modelId', 'ops', 'residuals', 'unmapped']);
+  });
+
   describe('AC5: stc import unity-catalog against recorded information_schema responses', () => {
     const RECORDED = JSON.parse(readFileSync(new URL('fixtures/unity-catalog/product.json', import.meta.url), 'utf8')) as Record<string, unknown>;
     const QUERIES = unityCatalogQueries('main');
     const URL_ = 'https://dbc-fictional.cloud.databricks.invalid';
+    /** Without the list of rules not enforced, which names the value lists the import cannot see. */
+    const tablesOnly = (sql: string): string => sql.slice(sql.indexOf('\nCREATE TABLE'));
     const sent: { statement?: string; parameters?: unknown; warehouse_id?: string }[] = [];
     /** Serves RECORDED (or `status` with an error body) and checks every request's URL and token. */
     const uc = (env: Record<string, string>, status = 200) => {
@@ -276,17 +288,21 @@ describe('P3a acceptance criteria (CLI against examples/retail-lending)', () => 
         }
         return new Response(JSON.stringify(status === 200 ? RECORDED[key] : { error_code: 'PERMISSION_DENIED', message: 'No access to the warehouse.' }), { status });
       }) as typeof globalThis.fetch;
-      const run = (...argv: string[]) => runCli([...argv, '--json'], { ...createNodeHost(dir), env: (k: string) => env[k], fetch });
-      return async (...argv: string[]) => {
-        const r = await run('import', 'unity-catalog', '--warehouse', 'wh-fictional', '--catalog', 'main', '--schema', 'product', ...argv);
+      const host = { ...createNodeHost(dir), env: (k: string) => env[k], fetch };
+      const run = (...argv: string[]) => runCli([...argv, '--json'], host);
+      const args = ['import', 'unity-catalog', '--warehouse', 'wh-fictional', '--catalog', 'main', '--schema', 'product'];
+      const json = async (...argv: string[]) => {
+        const r = await run(...args, ...argv);
         return { ...r, result: JSON.parse(r.stdout) };
       };
+      return Object.assign(json, { human: (...argv: string[]) => runCli([...args, ...argv], host) });
     };
 
     it('AC5: round-trips the product schema via a ~/.databrickscfg profile, issuing only SELECTs', async () => {
       write('databrickscfg', `[DEFAULT]\nhost = https://elsewhere.invalid\n\n[dev]\nhost = ${URL_.slice('https://'.length)}/\ntoken = fictional-token\n`);
-      expect((await stc('compile', 'ddl-databricks', PRODUCT, '--out', 'build')).exitCode).toBe(0);
-      const before = read('build/deploy.sql');
+      // information_schema has no CHECK constraints, so they are left out on both sides.
+      expect((await stc('compile', 'ddl-databricks', PRODUCT, '--out', 'build', '--no-checks')).exitCode).toBe(0);
+      const before = tablesOnly(read('build/deploy.sql'));
       rmSync(join(dir, PRODUCT));
       const r = await uc({ DATABRICKS_CONFIG_FILE: join(dir, 'databrickscfg'), DATABRICKS_CONFIG_PROFILE: 'dev' })('--out', PRODUCT);
       expect(r.exitCode).toBe(0);
@@ -295,9 +311,19 @@ describe('P3a acceptance criteria (CLI against examples/retail-lending)', () => 
         Object.keys(QUERIES).map(() => [true, 'wh-fictional', [{ name: 'schema', value: 'product' }]]),
       );
       expect((await stc('physicalize', PRODUCT)).exitCode).toBe(0);
-      expect((await stc('compile', 'ddl-databricks', PRODUCT, '--out', 'again')).exitCode).toBe(0);
-      expect(read('again/deploy.sql')).toBe(before);
+      expect((await stc('compile', 'ddl-databricks', PRODUCT, '--out', 'again', '--no-checks')).exitCode).toBe(0);
+      expect(tablesOnly(read('again/deploy.sql'))).toBe(before);
     }, 10_000);
+
+    it('prints the same plain report as import ddl', async () => {
+      const r = await uc({ DATABRICKS_HOST: URL_, DATABRICKS_TOKEN: 'fictional-token' }).human('--out', 'uc.model.json');
+      expect(r.stdout).toBe(
+        'Imported into uc.model.json (model product, 11 op(s)).\n' +
+          '1 lost, 0 changed, 0 proposed, 0 harmless difference(s).\n' +
+          'Lost:\n' +
+          '  information_schema: CHECK constraints, CLUSTER BY and table properties are not in information_schema; not imported.\n',
+      );
+    });
 
     it('exits 2 without credentials and 3 on an API error, writing nothing', async () => {
       const before = read(PRODUCT);
@@ -324,11 +350,29 @@ describe('P3a acceptance criteria (CLI against examples/retail-lending)', () => 
 
   it('refuses a cross-model FK without a registry and writes nothing', async () => {
     rmSync(join(dir, 'registry.json'));
-    const r = await json('compile', 'ddl-databricks', CUSTOMER, '--out', 'build');
+    const r = await json('compile', 'ddl-databricks', CUSTOMER, '--out', 'build', '--no-checks');
     expect(r.result).toMatchObject({ exitCode: 1, diagnostics: [{ code: 'REF_CROSS_UNCHECKED', severity: 'error' }], writes: [] });
   });
 
-  // AC2: alter mode.
+  it('D74: catalog, schema and CHECKs come from the model settings; a flag wins, and --no-checks turns CHECKs off', async () => {
+    const deploy = async (...flags: string[]): Promise<string> => {
+      expect((await stc('compile', 'ddl-databricks', PRODUCT, '--out', 'build', ...flags)).exitCode).toBe(0);
+      return read('build/deploy.sql');
+    };
+    expect(await deploy()).toContain('ALTER TABLE `main`.`product`.`loan` ADD CONSTRAINT `loan_product_type_ck` CHECK');
+    expect(await deploy('--no-checks')).not.toContain('CHECK (');
+    const before = JSON.parse(read(PRODUCT));
+    const r = await json('apply', PRODUCT, ops([{ op: 'updateSettings', set: { ddl: { catalog: 'lending', schema: 'loans', checks: false } } }]));
+    expect(r.exitCode).toBe(0);
+    expect(JSON.parse(read(PRODUCT))).toEqual({ ...before, settings: { ...before.settings, ddl: { catalog: 'lending', checks: false, schema: 'loans' } } });
+    const saved = await deploy();
+    expect(saved).toContain('CREATE TABLE `lending`.`loans`.`loan`');
+    expect(saved).not.toContain('CHECK (');
+    expect(saved).toContain('--   loan.product_type: value list (CHECK constraints are off)');
+    expect(await deploy('--catalog', 'dev', '--checks')).toContain('ALTER TABLE `dev`.`loans`.`loan` ADD CONSTRAINT `loan_product_type_ck` CHECK');
+  });
+
+  // AC2: alter mode. The example predates formatVersion 1.12, so without a CHECK flag or setting alter re-adds every CHECK (D74).
   // D69: alter mode always writes both files.
   const EXPAND = "-- Generated by STC ddl-databricks 0.1.0 from model 'product', alter mode, expand step: run first. Do not edit; change the model and recompile.\n";
   const CONTRACT =
@@ -339,7 +383,7 @@ describe('P3a acceptance criteria (CLI against examples/retail-lending)', () => 
     write('product.v1.json', read(PRODUCT));
     expect((await stc('apply', PRODUCT, ops([{ op: 'addAttribute', objectId: 'obj_loan', name: 'Term months', logicalType: 'integer' }]))).exitCode).toBe(0);
     expect((await stc('physicalize', '--registry')).exitCode).toBe(0);
-    const r = await json('compile', 'ddl-databricks', PRODUCT, '--out', 'build', '--mode', 'alter', '--from', 'product.v1.json');
+    const r = await json('compile', 'ddl-databricks', PRODUCT, '--out', 'build', '--mode', 'alter', '--from', 'product.v1.json', '--no-checks');
     expect(r.result).toMatchObject({ exitCode: 0, diagnostics: [], data: { artifacts: BOTH } });
     expect(read('build/alter.expand.sql')).toBe(`${EXPAND}\nALTER TABLE \`main\`.\`product\`.\`loan\` ADD COLUMN \`term_months\` INT;\n`);
     expect(read('build/alter.contract.sql')).toBe(CONTRACT);
@@ -350,7 +394,7 @@ describe('P3a acceptance criteria (CLI against examples/retail-lending)', () => 
     const add = [{ op: 'addAttribute', objectId: 'obj_loan', name: 'Term months', logicalType: 'integer', fields: { nullable: false } }];
     expect((await stc('apply', PRODUCT, ops(add))).exitCode).toBe(0);
     expect((await stc('physicalize', '--registry')).exitCode).toBe(0);
-    const args = ['compile', 'ddl-databricks', PRODUCT, '--out', 'build', '--mode', 'alter', '--from', 'product.v1.json'];
+    const args = ['compile', 'ddl-databricks', PRODUCT, '--out', 'build', '--mode', 'alter', '--from', 'product.v1.json', '--no-checks'];
     const r = await json(...args);
     expect(r.result).toMatchObject({
       exitCode: 0,
@@ -377,7 +421,7 @@ describe('P3a acceptance criteria (CLI against examples/retail-lending)', () => 
     write('product.v1.json', read(PRODUCT));
     expect((await stc('apply', PRODUCT, ops([{ op: 'removeAttribute', id: 'att_maturity_date' }]))).exitCode).toBe(0);
     expect((await stc('physicalize', '--registry')).exitCode).toBe(0);
-    const args = ['compile', 'ddl-databricks', PRODUCT, '--out', 'build', '--mode', 'alter', '--from', 'product.v1.json'];
+    const args = ['compile', 'ddl-databricks', PRODUCT, '--out', 'build', '--mode', 'alter', '--from', 'product.v1.json', '--no-checks'];
     const r = await json(...args);
     expect(r.result).toMatchObject({ exitCode: 1, diagnostics: [{ code: 'DDL_DESTRUCTIVE_CHANGE', objectId: 'col_loan__maturity_date', file: PRODUCT }], writes: [] });
     expect((await json(...args, '--allow-destructive')).exitCode).toBe(0);
@@ -389,7 +433,7 @@ describe('P3a acceptance criteria (CLI against examples/retail-lending)', () => 
   it('AC2: alter --from a Git ref loads the model file at that revision', async () => {
     const repo = (...argv: string[]) => runCli([...argv, '--json'], createNodeHost(fileURLToPath(EXAMPLES)));
     const out = join(dir, 'build');
-    const r = await repo('compile', 'ddl-databricks', PRODUCT, '--out', out, '--mode', 'alter', '--from', 'HEAD');
+    const r = await repo('compile', 'ddl-databricks', PRODUCT, '--out', out, '--mode', 'alter', '--from', 'HEAD', '--no-checks');
     expect(r.exitCode).toBe(0);
     expect(readFileSync(join(out, 'alter.expand.sql'), 'utf8')).toBe(EXPAND);
     expect(readFileSync(join(out, 'alter.contract.sql'), 'utf8')).toBe(CONTRACT);

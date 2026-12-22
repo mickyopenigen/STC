@@ -6,10 +6,11 @@ import type { Layer, LogicalType, ModelDoc, ModelObject, ModelOpBatch, ObjectPhy
 import { objectParams, relationshipParams, type ParamMeta } from '@stc/schema/params';
 import type { Diagnostic } from '@stc/core';
 import * as edit from '../edit/ops.js';
-import { holderText, pairLine, pairText } from '../view/keys.js';
+import { holderText, objectName, pairLine, pairText } from '../view/keys.js';
 import { modelTags } from '../view/graph.js';
 import { plainText } from '../view/problems.js';
 import type { Selection } from './context.js';
+import { SentenceEditor } from './SentenceEditor.js';
 
 type Options = readonly (readonly [value: string, label: string])[];
 type FieldKind = 'text' | 'longtext' | 'number' | 'scalar' | 'bool' | 'list' | 'json' | { options: Options };
@@ -95,9 +96,6 @@ const relationshipFields = (objects: Options): FieldDef[] => [
   { key: 'description', label: 'Description', kind: 'longtext' },
   { key: 'from', label: 'From', kind: { options: objects }, required: true, help: 'The parent (the one side): its key is what the foreign key points at.' },
   { key: 'to', label: 'To', kind: { options: objects }, required: true, help: 'The child: it holds the foreign key column(s).' },
-  { key: 'cardinality', label: 'Cardinality', kind: opts(['1:1', '1:N', 'M:N']), required: true },
-  { key: 'fromOptional', label: 'From optional (a from need not have a to)', kind: 'bool', unsetLabel: '(unspecified)' },
-  { key: 'toOptional', label: 'To optional (a to need not have a from)', kind: 'bool', unsetLabel: '(unspecified)' },
 ];
 
 // Worked examples use the retail-lending Loan's ids (test/edit.test.tsx applies each one with core).
@@ -193,7 +191,20 @@ export function Field({ def, value, onCommit }: { def: FieldDef; value: unknown;
       />
     );
   } else {
-    input = <input id={id} key={shown} defaultValue={shown} onBlur={(e) => commit(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()} />;
+    input = (
+      <input
+        id={id}
+        key={shown}
+        defaultValue={shown}
+        onBlur={(e) => commit(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key !== 'Enter') return;
+          // Committing may open the rename question and focus its button; this Enter must not press it.
+          e.preventDefault();
+          e.currentTarget.blur();
+        }}
+      />
+    );
   }
   return (
     <div className="stc-field">
@@ -739,8 +750,8 @@ export function PropertiesPanel({ doc, selection, select, emit, diagnostics = []
     const offered = !isKind && doc.objects.some((o) => o.supertype === object.id) ? ['1:1', 'subtype.rollup', 'subtype.split'] : ['1:1'];
     // A pattern set anyway (hand-edited, imported, or left over from before it became a kind) stays visible with its error.
     const patterns = phys && !offered.includes(phys.pattern) ? [...offered, phys.pattern] : offered;
-    // A kind with its own non-1:1 pattern: core's error, in plain words, with a reset (#164, D70).
-    const ownPattern = isKind && phys && phys.pattern !== '1:1' ? diagnostics.find((d) => d.objectId === object.id && d.path.endsWith('/physicalization/pattern')) : undefined;
+    // A kind with its own non-1:1 pattern (#164, D70), or a subtype pattern without kinds (#234): core's problem, in plain words, with a reset.
+    const ownPattern = phys && phys.pattern !== '1:1' ? diagnostics.find((d) => d.objectId === object.id && d.path.endsWith('/physicalization/pattern') && (isKind || d.code === 'PHYS_PARAM_IGNORED')) : undefined;
     // Under split a kind's table links to its direct parent's (D70), which is not the root below the first level.
     const parent = via === 'subtype.split' && object.supertype !== root.id ? doc.objects.find((o) => o.id === object.supertype) : undefined;
     /**
@@ -748,8 +759,8 @@ export function PropertiesPanel({ doc, selection, select, emit, diagnostics = []
      * root has no subtype.* pattern yet: the pattern this object used for its own kinds if it had one, else a table
      * per kind. The object's own subtype.* pattern moves to the root (only the root may have one), keeping its history
      * and params on a 1:1 pattern. The root keeps its history (D68: a split supertype versions on its own).
-     * The root of the tree it leaves stops storing kinds, in the same batch, once it has none left (#224): core rejects
-     * a subtype.* pattern without kinds. A pattern with params that this gesture did not set is the user's own and stays.
+     * The root of the tree it leaves stops storing kinds, in the same batch, once it has none left (#224): core ignores
+     * a subtype.* pattern without kinds, with a warning. A pattern with params that this gesture did not set is the user's own and stays.
      */
     const setField = (k: string, v: unknown) => {
       if (k === 'supertype') setNotice(null);
@@ -880,7 +891,7 @@ export function PropertiesPanel({ doc, selection, select, emit, diagnostics = []
                 {plainText(doc, ownPattern) ?? ownPattern.message}{' '}
                 <button
                   type="button"
-                  onClick={() => emit(toOneToOne(object.id, phys))}
+                  onClick={() => emit(isKind ? toOneToOne(object.id, phys) : (ownPattern.fixes![0]!.ops as ModelOpBatch))}
                 >
                   {via ? `Reset to stored with ${root.name}` : 'Reset to its own table'}
                 </button>
@@ -951,6 +962,9 @@ export function PropertiesPanel({ doc, selection, select, emit, diagnostics = []
         >
           Delete relationship
         </button>
+        <section className="stc-panel-section" aria-label="In a sentence">
+          <SentenceEditor rel={rel} from={objectName(doc, rel.from)} to={objectName(doc, rel.to)} emit={emit} />
+        </section>
         <Fields defs={relationshipFields(objects)} values={rel} onCommit={(k, v) => emit(edit.setField('relationship', rel.id, k, v))} />
         <KeysSection doc={doc} rel={rel} fk={fk} select={select} emit={emit} />
         <PhysicalizationEditor target={rel.id} value={rel.physicalization} patterns={['bridge']} patternRequired={false} example={RELATIONSHIP_PARAMS_EXAMPLE}

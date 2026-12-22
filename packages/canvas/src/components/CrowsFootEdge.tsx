@@ -1,6 +1,7 @@
 import { memo } from 'react';
 import { BaseEdge, EdgeLabelRenderer, getSmoothStepPath, type Edge, type EdgeProps } from '@xyflow/react';
 import type { EdgeData, End, Mark } from '../view/graph.js';
+import type { Route } from '../view/route.js';
 import type { ProblemCounts } from '../view/problems.js';
 import { ProblemBadge } from './Problems.js';
 
@@ -44,12 +45,19 @@ export function CrowsFootMarkers() {
   );
 }
 
+/** The line and its label's place: as routed round the boxes, else (landscape, or an end being dragged) React Flow's own path. */
+function edgePath(props: EdgeProps, route: Route | undefined): [path: string, labelX: number, labelY: number] {
+  if (route) return [route.points.map((p, i) => `${i ? 'L' : 'M'}${p.x} ${p.y}`).join(''), route.label.x, route.label.y];
+  const [path, x, y] = getSmoothStepPath(props);
+  return [path, x, y];
+}
+
 export const CrowsFootEdge = memo(function CrowsFootEdge(props: EdgeProps<Edge<EdgeData>>) {
-  const [path, labelX, labelY] = getSmoothStepPath(props);
   const data = props.data!;
+  const [path, labelX, labelY] = edgePath(props, data.route);
   return (
     <>
-      {/* The title is the hover tooltip for the line too (which end holds the FK, #145). */}
+      {/* The title is the hover tooltip for the line too (the sentence, #209, and which end holds the FK, #145). */}
       <g>
         {data.title && <title>{data.title}</title>}
         <BaseEdge
@@ -61,7 +69,7 @@ export const CrowsFootEdge = memo(function CrowsFootEdge(props: EdgeProps<Edge<E
         />
       </g>
       <EdgeLabelRenderer>
-        <div className="stc-edge-label nodrag nopan" title={data.title} style={{ transform: `translate(-50%, -50%) translate(${labelX}px, ${labelY}px)` }}>
+        <div className={`stc-edge-label nodrag nopan${data.dim ? ' stc-dim' : ''}`} title={data.title} style={{ transform: `translate(-50%, -50%) translate(${labelX}px, ${labelY}px)` }}>
           {data.label}
           <ProblemBadge counts={data.problems as ProblemCounts | undefined} />
         </div>
@@ -71,8 +79,8 @@ export const CrowsFootEdge = memo(function CrowsFootEdge(props: EdgeProps<Edge<E
 });
 
 /** Supertype (source) -> subtype (target): a plain line with a hollow triangle at the supertype. Not a relationship. */
-export const GeneralisationEdge = memo(function GeneralisationEdge(props: EdgeProps<Edge<{ label: string }>>) {
-  const [path] = getSmoothStepPath(props);
+export const GeneralisationEdge = memo(function GeneralisationEdge(props: EdgeProps<Edge<{ label: string; route?: Route }>>) {
+  const [path] = edgePath(props, props.data?.route);
   return (
     <g>
       <title>{props.data?.label}</title>

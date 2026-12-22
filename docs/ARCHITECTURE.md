@@ -319,6 +319,7 @@ export type ModelOp =
   | { op: 'addDiagram'; id?: Id<'dgm'>; name: string; nodes?: { ref: Ref<'obj'>; x: number; y: number }[] }  // P1, #64
   | { op: 'updateDiagram'; id: Id<'dgm'>; set: { name: string } }
   | { op: 'removeDiagram'; id: Id<'dgm'> }   // inverse: addDiagram with the full diagram
+  | { op: 'updateSettings'; set?: { ddl?: DdlSettings }; unset?: 'ddl'[] }   // #213, D74; layout-only, no re-physicalize
   | /* updateAttribute, removeAttribute, add/update/removeRelationship, addVvl, updateVvl, addVvlValue,
        updateVvlValue, deprecateVvlValue, assignVvl, setLayers, addImport, removeImport (P0 list) */ never;
 export type RegistryOp =
@@ -453,6 +454,8 @@ Physicalization for P0:
 - Output is sorted by physical ID. Physical IDs are derived from logical IDs (Decision 5), so renames never change them.
 
 Pure workflows used by the CLI handlers: `apply` (`applyModelText` for a model, which also re-physicalizes in the same write unless `--no-physicalize` (D73); `applyText` for a registry), `add` (builds one op, then the same path as `apply`, then returns the assigned ID), `physicalize` (`physicalizeText`, with `--check` comparing text and printing `diff` restricted to the physical section), `validate` (builds the registry view, then calls `validateText` per file), `diff` (`load` ×2 then `diff`; JSON output; layout changes excluded unless `--include-layout`), and `registry` (registry ops through `applyText('registry', …)`).
+
+`unpinNames(model, id?, ctx)` returns the ops that remove pinned table, column and FK column names, for one element or the whole model, plus the pins it had to keep (D76). Callers apply them with `applyModelText(…, 'required')`, which refuses the batch when the physical layer cannot be generated; op messages and `Fix` carry the same `physicalize: 'required'`.
 
 Exit codes: usage errors (commander and input-schema failures) exit 2; `Host` failures exit 3; any `error` diagnostic exits 1.
 

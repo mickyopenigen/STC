@@ -10,6 +10,8 @@ CREATE TABLE `main`.`product`.`account` (
 USING DELTA
 COMMENT 'A customer account.';
 
+ALTER TABLE `main`.`product`.`account` ADD CONSTRAINT `account_currency_ck` CHECK (`currency` IN ('EUR', 'GBP', 'USD'));
+
 CREATE TABLE `main`.`product`.`loan` (
   `loan_sk` BIGINT NOT NULL,
   `loan_id` STRING NOT NULL,
@@ -22,5 +24,7 @@ CREATE TABLE `main`.`product`.`loan` (
 )
 USING DELTA
 COMMENT 'A loan drawn against an account.';
+
+ALTER TABLE `main`.`product`.`loan` ADD CONSTRAINT `loan_product_type_ck` CHECK (`product_type` IN ('PERSONAL_LOAN', 'MORTGAGE', 'CAR_LOAN', 'OVERDRAFT'));
 
 -- FK loan_account_number_fk to `main`.`product`.`account` (`account_number`) omitted: referenced columns are not its primary key.

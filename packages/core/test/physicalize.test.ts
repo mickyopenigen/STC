@@ -338,10 +338,41 @@ describe('subtype patterns', () => {
     expect(tables.find((t) => t.id === 'tbl_loan_application')?.foreignKeys?.[0]?.references).toEqual({ table: 'tbl_person', columns: ['col_person__party_sk'] });
   });
 
-  it('reports a subtype pattern without subtypes and a subtype with its own non-1:1 pattern', () => {
+  it.each(['subtype.rollup', 'subtype.split'] as const)('%s without kinds warns once and stores the object as 1:1, keeping history and params (D77)', (pattern) => {
     const d = doc(rollupText);
-    const lonely = { ...d, objects: d.objects.filter((o) => o.supertype === undefined) };
-    expect(physicalize(lonely).diagnostics.map((x) => [x.code, x.path])).toEqual([['PHYS_PARAM_INVALID', '/objects/2/physicalization/pattern']]);
+    const party = (physicalization: ModelDoc['objects'][number]['physicalization']): ModelDoc => ({
+      ...d,
+      objects: d.objects.filter((o) => o.supertype === undefined).map((o) => (o.id === 'obj_party' ? { ...o, physicalization } : o)),
+    });
+    const kept = { history: 'scd2' as const, params: { tableName: 'party_master', scd2: { validFrom: 'start_ts' } } };
+    const cases = [
+      [{ pattern }, { pattern: '1:1' }],
+      [{ pattern, params: { discriminatorColumn: 'kind' } }, { pattern: '1:1' }],
+      [{ ...kept, pattern, params: { ...kept.params, discriminatorColumn: 'kind' } }, { ...kept, pattern: '1:1' }],
+    ] as const;
+    for (const [set, plain] of cases) {
+      const r = physicalize(party(set));
+      expect(r.diagnostics.map((x) => [x.code, x.severity, x.path])).toEqual([['PHYS_PARAM_IGNORED', 'warning', '/objects/2/physicalization/pattern']]);
+      expect(r.diagnostics[0]?.fixes?.[0]?.ops).toEqual([{ op: 'setPhysicalization', target: 'obj_party', physicalization: plain }]);
+      expect(r.physical).toEqual(physicalize(party(plain)).physical);
+      expect(r.physical.find((t) => t.id === 'tbl_party')?.generatedBy.pattern).toBe('history' in plain ? 'scd2' : '1:1');
+    }
+    // A kind that is only conceptual is not stored, so it does not count.
+    const unticked: ModelDoc = { ...d, relationships: [], objects: d.objects.map((o) => (o.supertype ? { ...o, layers: ['conceptual'] } : o)) };
+    expect(physicalize(unticked).diagnostics.map((x) => x.code)).toEqual(['PHYS_PARAM_IGNORED']);
+  });
+
+  it('deleting the last kind leaves a model that physicalizes, with a warning and no drift (D77)', () => {
+    const d = doc(rollupText);
+    const model: ModelDoc = { ...d, objects: d.objects.filter((o) => o.id === 'obj_party' || o.id === 'obj_person'), relationships: [], physical: [], diagrams: [] };
+    const r = applyModelText(JSON.stringify(model), [{ op: 'removeObject', id: 'obj_person' }]);
+    if (!r.ok) throw new Error(JSON.stringify(r.errors));
+    expect(validateText('model', r.text, { gate: 'check' }).map((x) => [x.code, x.severity])).toEqual([['PHYS_PARAM_IGNORED', 'warning']]);
+    expect(doc(r.text).physical.map((t) => [t.id, t.generatedBy.pattern])).toEqual([['tbl_party', '1:1']]);
+  });
+
+  it('reports a subtype with its own non-1:1 pattern', () => {
+    const d = doc(rollupText);
     const own = { ...d, objects: d.objects.map((o) => (o.id === 'obj_person' ? { ...o, physicalization: { pattern: 'subtype.split' as const } } : o)) };
     expect(physicalize(own).diagnostics.map((x) => [x.code, x.path])).toEqual([['PHYS_PARAM_INVALID', '/objects/4/physicalization/pattern']]);
   });

@@ -253,7 +253,7 @@
       {
         "category": "lost",
         "item": "USE CATALOG lending",
-        "message": "Expected CREATE (near 'USE')."
+        "message": "Only CREATE TABLE, CREATE VIEW and ALTER TABLE ADD CONSTRAINT are imported (near 'USE')."
       },
       {
         "category": "lost",
@@ -270,13 +270,21 @@
       {
         "category": "lost",
         "item": "GRANT SELECT ON TABLE lending.servicing.branch TO `analysts`",
-        "message": "Expected CREATE (near 'GRANT')."
+        "message": "Only CREATE TABLE, CREATE VIEW and ALTER TABLE ADD CONSTRAINT are imported (near 'GRANT')."
       }
     ]
   },
   "plan": {
     "modelId": "servicing",
     "ops": [
+      {
+        "op": "updateSettings",
+        "set": {
+          "ddl": {
+            "catalog": "lending"
+          }
+        }
+      },
       {
         "op": "addVvl",
         "id": "vvl_channel",
@@ -557,7 +565,7 @@
       {
         "category": "lost",
         "item": "USE CATALOG lending",
-        "message": "Expected CREATE (near 'USE')."
+        "message": "Only CREATE TABLE, CREATE VIEW and ALTER TABLE ADD CONSTRAINT are imported (near 'USE')."
       },
       {
         "category": "lost",
@@ -574,13 +582,13 @@
       {
         "category": "lost",
         "item": "GRANT SELECT ON TABLE lending.servicing.branch TO `analysts`",
-        "message": "Expected CREATE (near 'GRANT')."
+        "message": "Only CREATE TABLE, CREATE VIEW and ALTER TABLE ADD CONSTRAINT are imported (near 'GRANT')."
       },
       {
         "category": "lost",
         "table": "recent_repayment",
         "item": "CREATE VIEW",
-        "message": "Views are not imported: physicalization has no view pattern."
+        "message": "Views are not imported."
       },
       {
         "category": "lost",
@@ -592,19 +600,19 @@
         "category": "changed",
         "table": "repayment",
         "item": "fx_rate DOUBLE",
-        "message": "No exact logical type; imported as decimal with a physicalType override."
+        "message": "No exact logical type; imported as decimal, and the column keeps its original type."
       },
       {
         "category": "proposed",
         "table": "repayment",
         "item": "CHECK (channel IN ('BRANCH', 'ONLINE', 'DIRECT_DEBIT'))",
-        "message": "Proposed VVL vvl_channel; review its labels."
+        "message": "Proposed the value list Channel; review its labels."
       },
       {
         "category": "changed",
         "table": "repayment",
         "item": "tags ARRAY<STRING>",
-        "message": "No exact logical type; imported as string with a physicalType override."
+        "message": "No exact logical type; imported as string, and the column keeps its original type."
       },
       {
         "category": "lost",
@@ -637,7 +645,7 @@
       "category": "lost",
       "table": "repayment",
       "item": "checks",
-      "message": "Source [{\"name\":\"repayment_amount_ck\",\"expr\":\"amount > 0\"},{\"name\":\"repayment_channel_ck\",\"column\":\"channel\",\"in\":[\"BRANCH\",\"ONLINE\",\"DIRECT_DEBIT\"]}]; regenerated [{\"name\":\"repayment_channel_ck\",\"column\":\"channel\",\"in\":[\"BRANCH\",\"ONLINE\",\"DIRECT_DEBIT\"]}]."
+      "message": "Source [{\"name\":\"repayment_amount_ck\",\"expr\":\"amount > 0\"},{\"name\":\"repayment_channel_ck\",\"column\":\"channel\",\"in\":[\"BRANCH\",\"ONLINE\",\"DIRECT_DEBIT\"]}]; regenerated [{\"name\":\"repayment_channel_ck\",\"column\":\"channel\",\"orNull\":true,\"in\":[\"BRANCH\",\"ONLINE\",\"DIRECT_DEBIT\"]}]."
     },
     {
       "category": "changed",

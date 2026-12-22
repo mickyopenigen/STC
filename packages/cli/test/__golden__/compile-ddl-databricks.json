@@ -9,19 +9,19 @@
       },
       {
         "mediaType": "application/sql",
-        "path": "tables/tbl_address.sql"
+        "path": "tables/address.sql"
       },
       {
         "mediaType": "application/sql",
-        "path": "tables/tbl_customer.sql"
+        "path": "tables/customer.sql"
       },
       {
         "mediaType": "application/sql",
-        "path": "tables/tbl_customer_address.sql"
+        "path": "tables/customer_address.sql"
       },
       {
         "mediaType": "application/sql",
-        "path": "tables/tbl_holds.sql"
+        "path": "tables/holds.sql"
       }
     ],
     "out": "build",
@@ -30,9 +30,9 @@
   "diagnostics": [],
   "writes": [
     "build/deploy.sql",
-    "build/tables/tbl_address.sql",
-    "build/tables/tbl_customer.sql",
-    "build/tables/tbl_customer_address.sql",
-    "build/tables/tbl_holds.sql"
+    "build/tables/address.sql",
+    "build/tables/customer.sql",
+    "build/tables/customer_address.sql",
+    "build/tables/holds.sql"
   ]
 }

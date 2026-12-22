@@ -17,6 +17,6 @@ ALTER TABLE `lending`.`products`.`loan` ADD CONSTRAINT `loan_product_type_ck` CH
 
 ALTER TABLE `lending`.`products`.`loan` ADD CONSTRAINT `loan_principal_ck` CHECK (`principal` >= 0 AND `principal` <= 5000000);
 
-ALTER TABLE `lending`.`products`.`loan` ADD CONSTRAINT `loan_maturity_date_ck` CHECK (`maturity_date` >= '2000-01-01');
+ALTER TABLE `lending`.`products`.`loan` ADD CONSTRAINT `loan_maturity_date_ck` CHECK (`maturity_date` IS NULL OR `maturity_date` >= '2000-01-01');
 
 ALTER TABLE `lending`.`products`.`loan` ADD CONSTRAINT `loan_account_number_fk` FOREIGN KEY (`account_number`) REFERENCES `lending`.`products`.`account` (`account_number`);

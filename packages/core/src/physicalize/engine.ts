@@ -7,6 +7,7 @@ import { modelRules } from '../model/rules.js';
 import type { RegistryView } from '../registry/view.js';
 import { diag, withDiagnosticLevels, type Diagnostic, type Fix } from '../validate/codes.js';
 import { physicalizationFix } from './fix.js';
+import { namePins, unpinOps } from './pins.js';
 import { namingProblem, physicalName } from './naming.js';
 import { bridge, pinMatches, withForeignKey, type BridgeInput, type Connection, type End } from './patterns/bridge.js';
 import { keyAttributes, oneToOne } from './patterns/one-to-one.js';
@@ -29,7 +30,7 @@ export interface PhysCtx {
   type(t: TypedValue, path: string, objectId: string): string;
   /** PHYS_PARAM_INVALID with the specific remedy, and fixes when one is machine-applicable. */
   invalid(path: string, objectId: string, message: string, hint: string, fixes?: Fix[]): void;
-  /** PHYS_PARAM_IGNORED: a param that does not apply to the pattern; generation proceeds without it. */
+  /** PHYS_PARAM_IGNORED: a param that does not apply to the pattern, or a subtype.* pattern without kinds; generation proceeds without it. */
   ignored(path: string, objectId: string, message: string, hint: string, fixes?: Fix[]): void;
   /** The object/relationship `params[key]`, else `settings[key]` (#85), with the pointer it came from ('' for a link param). */
   setting<K extends OverridableSetting>(key: K, params: Partial<Pick<Settings, K>> | undefined, paramsPath: string): { value: Settings[K]; path: string };
@@ -282,13 +283,17 @@ function context(model: ModelDoc): PhysCtx {
   };
 }
 
-/** Hint and fixes for a name that breaks the standard: a pinned name can be re-pinned in conforming form. */
+/** Hint and fixes for a name that breaks the standard: a pinned name can follow the logical name again, or be re-pinned in conforming form. */
 function namingRemedy(model: ModelDoc, name: string, path: string, objectId: string): [string, Fix[]] {
   if (path.startsWith('/settings/')) return [`Change ${path.slice(1).replace(/\//g, '.')} or settings.namingStandard.`, []];
   if (!path.includes('/physicalization/')) return [`Rename ${objectId}, or pin a conforming physical name in its physicalization params.`, []];
+  // Table, column and FK column pins can go. The generated name may clash with another, so the batch must physicalize.
+  const pins = namePins(model).filter((p) => p.path === path);
+  const follow: Fix[] = pins.length ? [{ title: `Follow the logical name instead of "${name}"`, ops: unpinOps(model, pins), physicalize: 'required' }] : [];
+  const pin = pins.length ? 'Follow the logical name, or pin' : 'Pin';
   const conforming = physicalName(name, model.settings.namingStandard);
-  if (conforming === name || namingProblem(conforming, model.settings.namingStandard)) return ['Pin a name that follows settings.namingStandard.', []];
-  return [`Pin "${conforming}" instead.`, physicalizationFix(model, path, `Pin "${conforming}" instead of "${name}"`, conforming)];
+  if (conforming === name || namingProblem(conforming, model.settings.namingStandard)) return [`${pin} a name that follows settings.namingStandard.`, follow];
+  return [`${pin} "${conforming}" instead.`, [...follow, ...physicalizationFix(model, path, `Pin "${conforming}" instead of "${name}"`, conforming)]];
 }
 
 /** Tables for logical objects, in object-ID order so collision suffixes are stable. */

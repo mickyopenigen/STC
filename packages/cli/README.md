@@ -12,7 +12,7 @@ The examples use the fictional retail-lending fixture in `test/fixtures/lending/
 - **Diagnostics** carry `code`, `severity`, `path` (JSON pointer), `objectId`, `message`, and `opIndex` (apply) and
   `file` where they apply. Codes come from core's catalogue, plus two shell codes: `CLI_USAGE` (exit 2) and `CLI_IO` (exit 3).
   Most also carry a `hint` (the specific remedy) and some carry `fixes`: `[{ title, ops, physicalize? }]`, an op batch
-  for that file that clears the diagnostic (run `stc physicalize` after it when `physicalize` is true). A fix for an
+  for that file that clears the diagnostic (run `stc physicalize` after it when `physicalize` is set; `"required"` means the fix is only good if that succeeds). A fix for an
   `OP_*` code includes the failing op and replaces it in its batch. `stc explain <CODE>` prints the long form.
 - **Human diagnostics** are grouped by file: `severity CODE path (op n): message`, then an indented `fix:` line (the
   hint, else the code's generic fix).
@@ -197,6 +197,8 @@ Diagrams are created, renamed and removed with `addDiagram { id?, name, nodes?, 
 and `removeDiagram { id }`; node positions change with `setLayout`. A diagram's `tags` filter shows the objects carrying any
 of those tags (D66); tag objects with `updateObject { id, set: { tags } }`. With `settings.tags` declared, an object tag
 outside it is the warning `TAG_UNDECLARED`.
+`updateSettings { set?: { ddl: { catalog?, schema?, checks? } }, unset?: ["ddl"] }` sets where the DDL puts the model's
+tables and whether it has CHECK constraints (D74); `set.ddl` replaces the whole setting.
 
 ```json
 $ stc apply product/product.model.json - --json --dry-run <<'EOF'
@@ -560,7 +562,30 @@ atomically under `--out` (default: the current directory).
 Target options are flags: `--allow-destructive` becomes `{ "allowDestructive": true }`. A flag whose schema
 property is a boolean takes no value; any other takes the next argument or `--flag=value`, and values are coerced
 to the schema's types. Put `--registry` after the file, or use `--registry=<path>`, so it does not take the file as
-its path. With `--json` the envelope lists the artifacts (without their content):
+its path.
+
+`stc compile --help` lists every target with its options, read from each target's `optionsSchema`;
+`stc compile <target> --help` lists only that target's. `--[no-]checks` means both `--checks` and `--no-checks` work:
+
+```console
+$ stc compile ddl-databricks --help
+…
+Options of target ddl-databricks:
+  --mode <create|alter>     create: DDL for every table. alter: only the changes
+                            since the --from version. (default: create)
+  --from <value>            The deployed version, as a model file or Git ref.
+                            Required with --mode alter.
+  --[no-]allow-destructive  With --mode alter: write changes that can lose data
+                            instead of refusing them. (default: false)
+  --catalog <value>         Catalog of the tables. Default: the model's
+                            settings.ddl.catalog, else main.
+  --schema <value>          Schema of the tables. Default: the model's
+                            settings.ddl.schema, else the model ID.
+  --[no-]checks             CHECK constraints from value lists and min/max.
+                            Default: the model's settings.ddl.checks, else true.
+```
+
+With `--json` the envelope lists the artifacts (without their content):
 
 ```json
 $ stc compile ddl-databricks customer/customer.model.json --out build --json
@@ -575,19 +600,19 @@ $ stc compile ddl-databricks customer/customer.model.json --out build --json
       },
       {
         "mediaType": "application/sql",
-        "path": "tables/tbl_address.sql"
+        "path": "tables/address.sql"
       },
       {
         "mediaType": "application/sql",
-        "path": "tables/tbl_customer.sql"
+        "path": "tables/customer.sql"
       },
       {
         "mediaType": "application/sql",
-        "path": "tables/tbl_customer_address.sql"
+        "path": "tables/customer_address.sql"
       },
       {
         "mediaType": "application/sql",
-        "path": "tables/tbl_holds.sql"
+        "path": "tables/holds.sql"
       }
     ],
     "out": "build",
@@ -596,10 +621,10 @@ $ stc compile ddl-databricks customer/customer.model.json --out build --json
   "diagnostics": [],
   "writes": [
     "build/deploy.sql",
-    "build/tables/tbl_address.sql",
-    "build/tables/tbl_customer.sql",
-    "build/tables/tbl_customer_address.sql",
-    "build/tables/tbl_holds.sql"
+    "build/tables/address.sql",
+    "build/tables/customer.sql",
+    "build/tables/customer_address.sql",
+    "build/tables/holds.sql"
   ]
 }
 ```
@@ -607,7 +632,7 @@ $ stc compile ddl-databricks customer/customer.model.json --out build --json
 #### Target `ddl-databricks`
 
 Compiles the model's **physical** layer (never the logical one) to Unity Catalog DDL: one
-`tables/<tableId>.sql` per table plus `deploy.sql`, which runs every `CREATE TABLE` (with its CHECKs) first and
+`tables/<table name>.sql` per table plus `deploy.sql`, which runs every `CREATE TABLE` (with its CHECKs) first and
 every foreign key last, so table order and FK cycles do not matter. Output is deterministic. Tables are Delta,
 with `NOT NULL`, comments from object and attribute descriptions, `PARTITIONED BY` / `CLUSTER BY` /
 `TBLPROPERTIES` from the physicalization params, and informational `PRIMARY KEY` / `FOREIGN KEY` constraints.
@@ -617,27 +642,60 @@ with `NOT NULL`, comments from object and attribute descriptions, `PARTITIONED B
 | `--mode create\|alter` | `create` | `create`: full DDL. `alter`: `alter.expand.sql` and `alter.contract.sql` from the `--from` version to this one (D69). |
 | `--from <file\|git-ref>` | | Required with `--mode alter`: a model file, or else a Git ref at which this model file is read (`git show <ref>:<file>`). |
 | `--allow-destructive` | off | Alter mode: emit destructive changes instead of refusing them. |
-| `--catalog <c>` | `main` | Unity Catalog catalog. |
-| `--schema <s>` | the model ID | Schema for this model's tables. Tables of other models (cross-model FKs) use their model ID. |
-| `--checks` | off | Adds `CHECK` constraints from attribute VVLs (`IN (...)` over every code) and `min`/`max`. |
+| `--catalog <c>` | `settings.ddl.catalog`, else `main` | Unity Catalog catalog, for this model's tables and those of other models. |
+| `--schema <s>` | `settings.ddl.schema`, else the model ID | Schema for this model's tables. Tables of other models (cross-model FKs) use their own setting. |
+| `--checks`, `--no-checks` | `settings.ddl.checks`, else on | `CHECK` constraints from attribute VVLs (`IN (...)` over every code) and `min`/`max`. |
 
-A cross-model FK (or, with `--checks`, a cross-model VVL) needs the registry; without one the compile exits 1
+Save the last three in the model with the `updateSettings` op, so the CLI and VS Code compile the same DDL (D74); a flag
+wins over the setting. A CHECK on a nullable column starts with `col IS NULL OR`, because Delta rejects a row whose CHECK
+is NULL. When the model has rules the DDL does not enforce, the header of `deploy.sql` lists them:
+
+```sql
+-- Rules in the model that this DDL does not enforce:
+--   loan.principal: unique
+--   loan.product_type: value list (CHECK constraints are off)
+```
+
+The list covers unique attributes, text patterns, attributes that only apply under a condition, object rules and empty
+value lists, plus value lists and `min`/`max` when checks are off. Primary and foreign keys are informational in
+Databricks and are not in the list.
+
+A cross-model FK (or, with checks on, a cross-model VVL) needs the registry; without one the compile exits 1
 with `REF_CROSS_UNCHECKED`. Each golden DDL file is parsed in CI with sqlglot's Databricks dialect
 (`python tools/check-ddl.py`).
+
+Table files are named after the physical table, so renaming a table renames its file; the table's ID stays in the
+file's header. Characters that Windows does not allow in file names, and names it reserves such as `con`, are written
+as `%XX`. Compile never deletes files: after a table is renamed or removed, its old file stays in `--out` until you
+delete it. That includes the `tables/tbl_*.sql` files that earlier versions wrote. Run `deploy.sql`, or compile into an
+empty folder, rather than running everything in `tables/`.
 
 **Alter mode** diffs the physical layers of the two versions (core's semantic diff, by ID) and emits only the
 statements that change, split into two files that it always writes both of (D69; the contract file may hold only
 its header). Run them in order, with your own fill in between:
 
-1. `alter.expand.sql` runs on a populated table and never tightens or drops a column: table and column renames,
+1. `alter.expand.sql` runs on a populated table and never tightens or drops a column: dropped CHECKs, table and column renames,
    dropped FKs, new columns (always nullable, because Delta rejects `NOT NULL` in `ADD COLUMN`), type widening
    (`ALTER COLUMN ... TYPE`, which needs `delta.enableTypeWidening`), `DROP NOT NULL`, comments, clustering, table
    properties and new tables.
 2. **The fill is yours.** Existing rows have no value in the new columns. STC never generates the `UPDATE` or
    `MERGE`, because the fill can carry business rules only your team knows.
 3. `alter.contract.sql`: `SET NOT NULL` on the new columns, then on existing columns that become `NOT NULL`,
-   dropped and re-added constraints (primary-key swaps, CHECKs), destructive drops, the rename and `SET NOT NULL` of
-   re-typed columns, then new FKs.
+   dropped and re-added primary keys, destructive drops, the rename and `SET NOT NULL` of re-typed columns, then new
+   CHECKs and new FKs.
+
+CHECKs in alter mode (D74):
+
+- An `ADD CONSTRAINT` fails if existing rows break the rule. Fix those rows first, or compile with `--no-checks`.
+- When the `--from` version is older than format 1.12, has no `settings.ddl.checks`, and you pass no flag, STC cannot tell
+  whether its CHECKs are deployed. It drops each one with `IF EXISTS` and adds it again. Save `checks` in the model to
+  stop this. A newer version without the setting had checks on.
+- Flags apply to both versions. If CHECKs were deployed with a flag that differs from the model setting, pass the same
+  flag here.
+
+A changed catalog or schema means the tables would be dropped and recreated, so it is refused without
+`--allow-destructive`. If the tables are already there (you deployed with a flag and then saved it in the model), pass
+`--catalog` / `--schema` and they are altered in place.
 
 When the contract file sets `NOT NULL` on new columns, the compile warns `ALTER_NEEDS_BACKFILL` (exit 0, both files
 written), naming each `table.column`; `--json` lists them in `details.columns` so a pipeline can build a checklist.
@@ -721,12 +779,32 @@ physicalize → validate), so nothing is written unless the result is valid and 
 - An FK to another imported table's primary key becomes a 1:N relationship, whose FK columns are then generated
   (pinned when renamed). FK columns in the primary key, `CLUSTER BY` or `PARTITIONED BY` stay attributes that
   declare `fkOf`, so they keep the key role and clustering (D43). A table made only of two FKs that form its primary key becomes an M:N bridge.
-- `CHECK (col IN (...))` becomes a proposed VVL; `col >= x` / `col <= x` become `min` / `max`.
+- `CHECK (col IN (...))` becomes a proposed VVL; `col >= x` / `col <= x` become `min` / `max`. A leading
+  `col IS NULL OR` is understood. A nullable column whose CHECK lacks it is reported as `changed`, because the
+  generated CHECK allows NULL.
+- A new model keeps the first table's catalog and schema in `settings.ddl` when they are not the defaults (D74).
 - Without `--into` it writes a new model file (`--out`, default `<id>.model.json`; `--id`, default the first
   table's schema) and refuses to overwrite one. `--into` adds only the tables its physical layer does not already
   have.
 
-`unmapped` lists what could not be carried as written: views, cross-model FKs (they need `stc registry link`), an FK whose key or clustering column has
+Without `--json` the command prints a summary line, then the differences in plain words. Every lost item is listed, once;
+differences in names or order only are counted:
+
+```console
+$ stc import ddl legacy.sql --out lending/lending.model.json --id lending
+Imported into lending/lending.model.json (model lending, 31 op(s)).
+2 lost, 1 changed, 1 proposed, 10 harmless difference(s).
+Lost:
+  OPEN_REMINDER: CREATE VIEW: Views are not imported.
+  PAYMENT: FOREIGN KEY (ACCT_NO, LINE_NO): The primary key of LOAN_SCHED contains a foreign key column, which a relationship cannot reference yet; kept as plain columns.
+Changed:
+  REMINDER: CHECK (STAT_CD IN ('OPEN', 'SENT')) now accepts NULL.
+Proposed, please review:
+  REMINDER: CHECK (STAT_CD IN ('OPEN', 'SENT')): Proposed the value list STAT_CD; review its labels.
+Harmless (only names or order differ): 9 renamed constraint(s), 1 table(s) with reordered columns.
+```
+
+With `--json`, `unmapped` lists what could not be carried as written: views, cross-model FKs (they need `stc registry link`), an FK whose key or clustering column has
 a different type from the key it references, an FK to a table whose own primary key contains an FK column (its columns stay plain attributes), other CHECKs, `LOCATION` and other clauses, and approximate types. `residuals` compares the source with
 the DDL the imported model compiles to; an empty list means `stc compile ddl-databricks` reproduces it exactly.
 
@@ -753,9 +831,22 @@ $ stc import ddl build/deploy.sql --out product/product.model.json --id product 
   "data": {
     "file": "product/product.model.json",
     "modelId": "product",
-    "ops": 11,
+    "ops": 13,
     "residuals": [],
-    "unmapped": []
+    "unmapped": [
+      {
+        "category": "proposed",
+        "item": "CHECK (`currency` IN ('EUR', 'GBP', 'USD'))",
+        "message": "Proposed the value list Currency; review its labels.",
+        "table": "account"
+      },
+      {
+        "category": "proposed",
+        "item": "CHECK (`product_type` IN ('PERSONAL_LOAN', 'MORTGAGE', 'CAR_LOAN', 'OVERDRAFT'))",
+        "message": "Proposed the value list Product type; review its labels.",
+        "table": "loan"
+      }
+    ]
   },
   "diagnostics": [],
   "writes": [
@@ -766,7 +857,7 @@ $ stc import ddl build/deploy.sql --out product/product.model.json --id product 
 
 ### `stc import unity-catalog --warehouse <id> --catalog <c> --schema <s> [--out <file> --id <modelId> | --into <model>]`
 
-Imports a Unity Catalog schema the same way as `stc import ddl` (same planner, same report, same `--into`/`--out`/`--id`
+Imports a Unity Catalog schema the same way as `stc import ddl` (same planner, same plain and `--json` reports, same `--into`/`--out`/`--id`
 rules; `--id` defaults to the schema). It reads `information_schema` (`tables`, `columns`, `table_constraints`,
 `key_column_usage`, `referential_constraints`) with four read-only `SELECT` statements through the Databricks SQL
 Statement API on the given SQL warehouse; it never writes to the workspace. Partition columns come from

@@ -4,9 +4,22 @@
   "data": {
     "file": "product/product.model.json",
     "modelId": "product",
-    "ops": 11,
+    "ops": 13,
     "residuals": [],
-    "unmapped": []
+    "unmapped": [
+      {
+        "category": "proposed",
+        "item": "CHECK (`currency` IN ('EUR', 'GBP', 'USD'))",
+        "message": "Proposed the value list Currency; review its labels.",
+        "table": "account"
+      },
+      {
+        "category": "proposed",
+        "item": "CHECK (`product_type` IN ('PERSONAL_LOAN', 'MORTGAGE', 'CAR_LOAN', 'OVERDRAFT'))",
+        "message": "Proposed the value list Product type; review its labels.",
+        "table": "loan"
+      }
+    ]
   },
   "diagnostics": [],
   "writes": [

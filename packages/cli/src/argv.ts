@@ -1,5 +1,5 @@
-import { Command, CommanderError } from 'commander';
-import { builtinTargets, createTargetRegistry, type TargetRegistry } from '@stc/generators';
+import { Command, CommanderError, Help } from 'commander';
+import { builtinTargets, createTargetRegistry, type CompileTarget, type TargetRegistry } from '@stc/generators';
 import { execute, usage, type CommandResult, type CommandSpec } from './command.js';
 import * as c from './commands.js';
 import { createNodeHost, type Host } from './host.js';
@@ -14,13 +14,38 @@ export interface CliOutput {
 const list = (v: string): string[] => v.split(',').filter(Boolean);
 const int = (v: string): number => Number(v);
 
+interface OptionSchema {
+  type?: unknown;
+  enum?: unknown[];
+  default?: unknown;
+  description?: string;
+}
+const optionsOf = (target: CompileTarget | undefined): Record<string, OptionSchema> =>
+  (target?.optionsSchema as { properties?: Record<string, OptionSchema> } | undefined)?.properties ?? {};
+
+/** The options of each target, from its optionsSchema, as `stc compile --help` lists them; the inverse of compileInput's flags. */
+function targetHelp(targets: readonly CompileTarget[]): string {
+  const help = new Help();
+  return targets
+    .map((t) => {
+      const items = Object.entries(optionsOf(t)).map(([key, p]) => {
+        const flag = key.replace(/[A-Z]/g, (ch) => `-${ch.toLowerCase()}`);
+        const term = p.type === 'boolean' ? `--[no-]${flag}` : `--${flag} <${p.enum?.join('|') ?? 'value'}>`;
+        return [term, [p.description, p.default !== undefined && `(default: ${String(p.default)})`].filter(Boolean).join(' ')] as const;
+      });
+      const width = Math.max(0, ...items.map(([term]) => term.length));
+      return [`\nOptions of target ${t.id}:`, ...items.map(([term, text]) => help.formatItem(term, width, text, help))].join('\n');
+    })
+    .join('\n');
+}
+
 /**
  * `<file> --mode alter --allow-destructive` -> `{ file, options: { mode: 'alter', allowDestructive: true } }`.
- * Flags are camelCased; a flag whose optionsSchema property is boolean takes no value, any other takes the next token
+ * Flags are camelCased; a flag whose optionsSchema property is boolean takes no value (`--no-<flag>` sets it false), any other takes the next token
  * (or `--flag=value`). Values stay strings; the compile command coerces them against the schema.
  */
 function compileInput(targets: TargetRegistry, target: string, rest: string[], o: object): object {
-  const props = (targets.get(target)?.optionsSchema as { properties?: Record<string, { type?: unknown }> } | undefined)?.properties ?? {};
+  const props = optionsOf(targets.get(target));
   const options: Record<string, string | boolean> = {};
   const files: string[] = [];
   for (let i = 0; i < rest.length; i++) {
@@ -31,8 +56,10 @@ function compileInput(targets: TargetRegistry, target: string, rest: string[], o
       continue;
     }
     const key = m[1]!.replace(/-([a-z])/g, (_, ch: string) => ch.toUpperCase());
+    const off = /^no[A-Z]/.test(key) ? key[2]!.toLowerCase() + key.slice(3) : undefined;
     if (m[2] !== undefined) options[key] = m[2];
     else if (props[key]?.type === 'boolean') options[key] = true;
+    else if (off !== undefined && props[off]?.type === 'boolean') options[off] = false;
     else if (i + 1 < rest.length) options[key] = rest[++i]!;
     else throw new CommanderError(2, 'stc.usage', `error: option '${tok}' needs a value`);
   }
@@ -153,7 +180,11 @@ export async function runCli(
     .alias('generate')
     .allowUnknownOption() // target options (from its optionsSchema) pass through to compileInput
     .option('--out <dir>', 'directory to write the artifacts under (default: current directory)')
-    .option('--registry [path]', 'resolve cross-model refs via registry.json (walks up when no path is given)');
+    .option('--registry [path]', 'resolve cross-model refs via registry.json (walks up when no path is given)')
+    .addHelpText('after', () => {
+      const named = targets.list().filter((t) => argv.includes(t.id));
+      return targetHelp(named.length ? named : targets.list());
+    });
   const imp = program.command('import').description('import an existing schema as logical objects (D29)');
   leaf(imp, 'ddl <file>', 'import Databricks DDL (CREATE TABLE/VIEW, ALTER TABLE ADD CONSTRAINT) into a new or existing model', c.importDdl, (file: string, o: object) => ({ file, ...o }))
     .option('--into <model>', 'add to this existing model file')
