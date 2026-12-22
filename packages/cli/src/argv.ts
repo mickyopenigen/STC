@@ -83,7 +83,7 @@ export async function runCli(
   leaf(program, 'show <file>', 'print a model', c.show, (file: string, o: object) => ({ file, ...o }))
     .option('--logical', 'the logical model view: leave out the generated physical layer and the diagrams')
     .option('--object <id>', 'one object only');
-  leaf(program, 'apply <file> <ops>', 'apply a JSON op batch, all or nothing', c.apply, (file: string, ops: string, o: object) => ({
+  leaf(program, 'apply <file> <ops>', 'apply a JSON op batch (a file, or - for stdin), all or nothing', c.apply, (file: string, ops: string, o: object) => ({
     file,
     ops,
     ...o,

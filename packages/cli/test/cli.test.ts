@@ -7,7 +7,9 @@ import { createTargetRegistry, type CompileTarget } from '@stc/generators';
 import { schemas } from '@stc/schema';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { expectGolden } from '../../../tools/golden.js';
-import { createNodeHost, gitShowError, HostError, runCli, type Host } from '../src/index.js';
+import { commands, createNodeHost, execute, gitShowError, HostError, runCli, type Host } from '../src/index.js';
+
+const { apply } = commands;
 
 const LENDING = new URL('./fixtures/lending/', import.meta.url);
 const CUSTOMER = 'customer/customer.model.json';
@@ -81,6 +83,31 @@ describe('stc apply', () => {
     writeFileSync(join(dir, 'ops.json'), '[');
     expect((await stc('apply', CUSTOMER, 'ops.json')).exitCode).toBe(1);
     expect((await stc('apply', CUSTOMER, 'none.json')).exitCode).toBe(3);
+  });
+
+  it('reads the op batch from stdin with -; parse errors name <stdin>; a bad op is exit 1 with opIndex', async () => {
+    const withStdin = (text: string): Host => ({ ...createNodeHost(dir), readStdin: async () => text });
+    const before = read(CUSTOMER);
+    const parseErr = JSON.parse((await runCli(['apply', CUSTOMER, '-', '--json'], withStdin('['))).stdout);
+    expect(parseErr).toMatchObject({ exitCode: 1, diagnostics: [{ file: '<stdin>' }] });
+    const bad = JSON.parse((await runCli(['apply', CUSTOMER, '-', '--json'], withStdin(JSON.stringify(ops(true))))).stdout);
+    expect(bad.diagnostics.map((d: { code: string; opIndex: number }) => [d.code, d.opIndex])).toEqual([['OP_TARGET_NOT_FOUND', 6]]);
+    expect(read(CUSTOMER)).toBe(before);
+    const r = await runCli(['apply', CUSTOMER, '-', '--json'], withStdin(JSON.stringify(ops(false))));
+    expect(r.exitCode).toBe(0);
+    expect(read(CUSTOMER)).toContain('att_field_9');
+  });
+
+  it('takes an inline op batch; - without a stdin (stc mcp) is a usage error', async () => {
+    const ctx = { host: createNodeHost(dir), targets: createTargetRegistry([]) };
+    const before = read(CUSTOMER);
+    const bad = await execute(apply, { file: CUSTOMER, ops: ops(true) }, ctx);
+    expect(bad).toMatchObject({ exitCode: 1, diagnostics: [{ code: 'OP_TARGET_NOT_FOUND', opIndex: 6 }] });
+    expect(read(CUSTOMER)).toBe(before);
+    const noStdin = await execute(apply, { file: CUSTOMER, ops: '-' }, { ...ctx, host: { ...ctx.host, readStdin: undefined } });
+    expect(noStdin).toMatchObject({ exitCode: 2, diagnostics: [{ code: 'CLI_USAGE' }] });
+    expect((await execute(apply, { file: CUSTOMER, ops: ops(false) }, ctx)).exitCode).toBe(0);
+    expect(read(CUSTOMER)).toContain('att_field_9');
   });
 
   it('checks cross-model refs through the registry found by walking up', async () => {

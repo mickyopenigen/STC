@@ -76,7 +76,7 @@ import {
 } from './command.js';
 import { irFromUnityCatalog, parseDatabricksDdl, planImport, renderDiffHtml, renderDiffMarkdown, unityCatalogQueries, verifyImport, type ImportIR, type ImportReportItem, type UcRows } from '@stc/generators';
 import { databricksAuth, runStatement, UcError } from './unity-catalog.js';
-import { HostError, type Host } from './host.js';
+import { HostError, STDIN, type Host } from './host.js';
 import { toJson } from './render.js';
 
 const def = (name: string): object => (schemas.commands.$defs as Record<string, object>)[name]!;
@@ -269,10 +269,17 @@ export const apply: CommandSpec<ApplyInput, ApplyData> = {
   inputSchema: def('apply'),
   validateInput: validateApplyInput,
   async run(input, ctx) {
-    const opsFile = abs(ctx.host, input.ops);
-    const parsed = parseJson(await ctx.host.readText(opsFile));
-    if (!parsed.ok) return fail(parsed.errors.map(inFile(rel(ctx.host, opsFile))));
-    return applyOpsToFile(ctx, abs(ctx.host, input.file), parsed.value, input.dryRun ?? false);
+    const { host } = ctx;
+    let ops: unknown = input.ops;
+    if (typeof input.ops === 'string') {
+      const stdin = input.ops === '-';
+      if (stdin && !host.readStdin) return usage('stdin is not available here; pass the op batch inline as an array.');
+      const source = stdin ? STDIN : abs(host, input.ops);
+      const parsed = parseJson(stdin ? await host.readStdin!() : await host.readText(source));
+      if (!parsed.ok) return fail(parsed.errors.map(inFile(stdin ? STDIN : rel(host, source))));
+      ops = parsed.value;
+    }
+    return applyOpsToFile(ctx, abs(host, input.file), ops, input.dryRun ?? false);
   },
   renderHuman: renderApplied,
 };
