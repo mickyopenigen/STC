@@ -301,6 +301,30 @@ async function importDdlCommand(sqlUri?: vscode.Uri): Promise<void> {
   if (await vscode.window.showWarningMessage(`${left.length} item(s) in the DDL could not be carried over exactly.`, 'Show details')) output.show();
 }
 
+/**
+ * Copies the bundled example into a folder the user picks, so the installed files stay as they are, and opens it.
+ * A Uri `parent` skips the folder dialog (tests).
+ */
+async function openSample(sample: vscode.Uri, parent?: unknown): Promise<void> {
+  if (!(parent instanceof vscode.Uri))
+    parent = (
+      await vscode.window.showOpenDialog({
+        title: 'Choose a folder for your copy of the sample',
+        openLabel: 'Copy sample here',
+        defaultUri: vscode.workspace.workspaceFolders?.[0]?.uri ?? vscode.Uri.file(homedir()),
+        canSelectFiles: false,
+        canSelectFolders: true,
+      })
+    )?.[0];
+  if (!(parent instanceof vscode.Uri)) return;
+  const target = vscode.Uri.joinPath(parent, 'stc-sample');
+  // Never replace a copy the user may have edited.
+  if (await vscode.workspace.fs.stat(target).then(() => true, () => false))
+    return void vscode.window.showErrorMessage('This folder already has an stc-sample folder. Open the models in it, or choose another folder.');
+  await vscode.workspace.fs.copy(sample, target, { overwrite: false });
+  await vscode.commands.executeCommand('vscode.openWith', vscode.Uri.joinPath(target, 'product/product.model.json'), VIEW_TYPE);
+}
+
 /** Writes the model's Databricks DDL (deploy.sql and tables/*.sql) into a chosen folder and opens deploy.sql. */
 async function compileDdlCommand(modelUri?: vscode.Uri): Promise<void> {
   modelUri ??= activeModelUri();
@@ -374,6 +398,7 @@ export function activate(context: vscode.ExtensionContext): TestApi | undefined 
     vscode.languages.registerHoverProvider({ pattern: '**/*.model.json' }, explainHover),
     vscode.commands.registerCommand('stc.openRegistryLandscape', openRegistryLandscape),
     vscode.commands.registerCommand('stc.importDdl', importDdlCommand),
+    vscode.commands.registerCommand('stc.openSample', (parent?: unknown) => openSample(vscode.Uri.joinPath(context.extensionUri, 'dist/sample'), parent)),
     vscode.commands.registerCommand('stc.compileDdl', compileDdlCommand),
     vscode.commands.registerCommand('stc.reopenAsText', () => vscode.commands.executeCommand('workbench.action.reopenTextEditor')),
     vscode.workspace.registerTextDocumentContentProvider(SCHEMA_SCHEME, {
