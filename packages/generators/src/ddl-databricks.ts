@@ -1,5 +1,5 @@
 import { diag, diff, modelKind, parseRef, withDiagnosticLevels, type Diagnostic, type RegistryView } from '@stc/core';
-import type { Attribute, ModelDoc, PhysicalObject, Vvl } from '@stc/schema';
+import type { Attribute, ModelDoc, NamingStandard, PhysicalObject, Vvl } from '@stc/schema';
 import type { Artifact, CompileTarget } from './index.js';
 
 export interface DdlDatabricksOptions {
@@ -208,13 +208,23 @@ function widens(from: string, to: string): boolean {
   return !!da && !!db && a !== b && Number(db[2]) >= Number(da[2]) && Number(db[1]) - Number(db[2]) >= Number(da[1]) - Number(da[2]);
 }
 
+/** `<name>_new`, then `_new2`, `_new3`...: cut to maxLength, never reserved or taken (Databricks names ignore case). */
+function tempName(name: string, taken: Set<string>, ns: NamingStandard = {}): string {
+  for (let i = 1; ; i++) {
+    const sfx = `_new${i > 1 ? i : ''}`;
+    const t = (ns.maxLength === undefined ? name : name.slice(0, Math.max(0, ns.maxLength - sfx.length)).replace(/_+$/, '')) + sfx;
+    if (!taken.has(t.toLowerCase()) && !(ns.reservedWords ?? []).some((w) => w.toLowerCase() === t.toLowerCase())) return t;
+  }
+}
+
 /**
  * ALTER statements taking the deployed `from` version to `model`, driven by core's semantic diff of the physical
  * section, split expand/contract (D69). Comments and constraints derive from the logical layer too, so they are
  * compared as rendered. expand must run on a populated table, so it never tightens or drops a column: renames, dropped
  * FKs, column and table changes (new columns nullable), new tables. contract runs after the team's fill: SET NOT NULL
  * on new columns, then on existing ones, dropped and re-added constraints, destructive drops, then new FKs (last, so
- * every referenced table and key exists).
+ * every referenced table and key exists). A non-widening type change adds the new column in expand (under a temporary
+ * name while an old column holds its name) and drops the old one in contract, so the team can fill the new one from it.
  */
 function alter(
   from: ModelDoc,
@@ -237,7 +247,11 @@ function alter(
   };
   const renames: string[] = [], dropFks: string[] = [], alters: string[] = [], creates: string[] = [];
   const fills: string[] = [], tightens: string[] = [], dropCons: string[] = [], addCons: string[] = [], destructive: string[] = [], addFks: string[] = [];
+  const retypes: string[] = [];
   const unfilled: { table: string; column: string }[] = [];
+  /** Per table, lower-cased names a temporary column must avoid; retyped column IDs skip the comment pass. */
+  const taken = new Map<string, Set<string>>();
+  const retyped = new Set<string>();
   const setNotNull = (x: Table, name: string): string => `ALTER TABLE ${x.full} ALTER COLUMN ${q(name)} SET NOT NULL;`;
   const constraints = (xs: Con[], ys: Con[], full: string, drop: string[], add: string[]): void => {
     const key = (c: Con): string => `${c.name}\u0000${c.body}`;
@@ -293,13 +307,25 @@ function alter(
       }
       if (c.kind !== 'changed') continue;
       const [x, y] = [column(a!, c.id), column(b, c.id)];
-      if (x.name !== y.name) renames.push(`ALTER TABLE ${b.full} RENAME COLUMN ${q(x.name)} TO ${q(y.name)};`);
       if (x.physicalType !== y.physicalType && !widens(x.physicalType, y.physicalType)) {
         refuse(c.id, `Column ${y.name} of ${b.full} changes type ${x.physicalType} -> ${y.physicalType}, which is not a widening, so it would be dropped and re-added.`);
-        // shortcut: the re-added column is empty, so its SET NOT NULL fails on a populated table; a fill between them needs a third step.
-        destructive.push(`ALTER TABLE ${b.full} DROP COLUMN ${q(y.name)};`, `ALTER TABLE ${b.full} ADD COLUMN ${b.loose.get(c.id)};`, ...(y.nullable ? [] : [setNotNull(b, y.name)]));
+        // The old column keeps its name until contract, so the new one needs a temporary name while an old column holds its own.
+        const names = taken.get(b.t.id) ?? new Set([...a!.t.columns, ...b.t.columns].map((o) => o.name.toLowerCase()));
+        taken.set(b.t.id, names);
+        const clash = a!.t.columns.some((o) => o.name.toLowerCase() === y.name.toLowerCase());
+        const name = clash ? tempName(y.name, names, model.settings.namingStandard) : y.name;
+        names.add(name.toLowerCase());
+        retyped.add(c.id);
+        alters.push(`ALTER TABLE ${b.full} ADD COLUMN ${q(name)}${b.loose.get(c.id)!.slice(q(y.name).length)};`);
+        destructive.push(`ALTER TABLE ${b.full} DROP COLUMN ${q(x.name)};`);
+        if (clash) retypes.push(`ALTER TABLE ${b.full} RENAME COLUMN ${q(name)} TO ${q(y.name)};`);
+        if (!y.nullable) {
+          retypes.push(setNotNull(b, y.name));
+          unfilled.push({ table: b.t.name, column: name });
+        }
         continue;
       }
+      if (x.name !== y.name) renames.push(`ALTER TABLE ${b.full} RENAME COLUMN ${q(x.name)} TO ${q(y.name)};`);
       if (x.physicalType !== y.physicalType) alters.push(`ALTER TABLE ${b.full} ALTER COLUMN ${q(y.name)} TYPE ${y.physicalType};`);
       if (x.nullable && !y.nullable) tightens.push(setNotNull(b, y.name));
       else if (!x.nullable && y.nullable) alters.push(`ALTER TABLE ${b.full} ALTER COLUMN ${q(y.name)} DROP NOT NULL;`);
@@ -311,7 +337,7 @@ function alter(
     if (!a || !surviving(b.t.id)) continue;
     if (a.comment !== b.comment) alters.push(`COMMENT ON TABLE ${b.full} IS ${lit(b.comment ?? '')};`);
     for (const c of b.t.columns)
-      if (a.comments.has(c.id) && a.comments.get(c.id) !== b.comments.get(c.id)) alters.push(`ALTER TABLE ${b.full} ALTER COLUMN ${q(c.name)} COMMENT ${lit(b.comments.get(c.id) ?? '')};`);
+      if (a.comments.has(c.id) && !retyped.has(c.id) && a.comments.get(c.id) !== b.comments.get(c.id)) alters.push(`ALTER TABLE ${b.full} ALTER COLUMN ${q(c.name)} COMMENT ${lit(b.comments.get(c.id) ?? '')};`);
     constraints(a.fks, b.fks, b.full, dropFks, addFks);
     constraints([...(a.pk ? [a.pk] : []), ...a.checks], [...(b.pk ? [b.pk] : []), ...b.checks], b.full, dropCons, addCons);
   }
@@ -332,7 +358,7 @@ function alter(
     : [];
   return {
     expand: [...renames, ...dropFks, ...alters, ...creates],
-    contract: [...fills, ...tightens, ...dropCons, ...addCons, ...destructive, ...addFks],
+    contract: [...fills, ...tightens, ...dropCons, ...addCons, ...destructive, ...retypes, ...addFks],
     refusals,
     backfill,
   };

@@ -19,7 +19,7 @@ ALTER TABLE `main`.`product`.`loan` ADD CONSTRAINT `loan_product_type_ck` CHECK 
 
 ALTER TABLE `main`.`product`.`account` DROP COLUMN `opened_on`;
 
-ALTER TABLE `main`.`product`.`account` ADD COLUMN `opened_on` STRING;
+ALTER TABLE `main`.`product`.`account` RENAME COLUMN `opened_on_new` TO `opened_on`;
 
 ALTER TABLE `main`.`product`.`account` ALTER COLUMN `opened_on` SET NOT NULL;
 
