@@ -39,9 +39,9 @@ async function stateAfter(uri: vscode.Uri, pred: (s: StateMessage) => boolean, t
   }
 }
 
-async function until(check: () => boolean, what: string, timeout = 5000): Promise<void> {
+async function until(check: () => boolean, what: string, timeout = 5000, poll?: () => Promise<void>): Promise<void> {
   const end = performance.now() + timeout;
-  while (!check()) {
+  while ((await poll?.(), !check())) {
     if (performance.now() > end) throw new Error(`timed out waiting for ${what}`);
     await new Promise((r) => setTimeout(r, 20));
   }
@@ -173,6 +173,46 @@ const tests: [string, () => Promise<void>][] = [
       await vscode.commands.executeCommand('undo');
       await until(() => doc().getText() === text, 'undo of the rename');
       await doc().save();
+    },
+  ],
+  [
+    '#185: model and registry files opened as text get schema checks and completion, with no "Unable to load schema"',
+    async () => {
+      const cases = [
+        { uri: customer(), from: '"formatVersion": "1.9"', after: '"settings": {', suggests: 'namingStandard' },
+        { uri: vscode.Uri.joinPath(root(), 'registry.json'), from: '"formatVersion": "1.0"', after: '"models": [\n    {\n      "', suggests: 'ontology' },
+      ];
+      const label = (i: vscode.CompletionItem) => (typeof i.label === 'string' ? i.label : i.label.label);
+      const json = (uri: vscode.Uri) => vscode.languages.getDiagnostics(uri).filter((d) => d.source !== 'stc');
+      for (const c of cases) {
+        const editor = await vscode.window.showTextDocument(await vscode.workspace.openTextDocument(c.uri));
+        const text = editor.document.getText();
+        // A property-name position: inside `settings: {}`, or the first key of the registry's first model.
+        const at = editor.document.positionAt(text.indexOf(c.after) + c.after.length);
+        let items: string[] = [];
+        // The JSON language server starts lazily; poll until its schema-driven completion arrives.
+        await until(() => items.includes(c.suggests), `${c.suggests} offered in ${c.uri.path}`, 15_000, async () => {
+          items = (await vscode.commands.executeCommand<vscode.CompletionList>('vscode.executeCompletionItemProvider', c.uri, at)).items.map(label);
+        }).catch((e: Error) => assert.fail(`${e.message}; got ${items.join(', ')}`));
+
+        const start = text.indexOf(c.from);
+        assert.ok(await editor.edit((e) => e.replace(new vscode.Range(editor.document.positionAt(start), editor.document.positionAt(start + c.from.length)), '"formatVersion": 1')));
+        await until(() => json(c.uri).some((d) => /string/i.test(d.message)), `a schema type error in ${c.uri.path}`, 15_000);
+        assert.deepEqual(json(c.uri).filter((d) => /unable to load|problems loading/i.test(d.message)).map((d) => d.message), []);
+        await vscode.commands.executeCommand('undo');
+        await until(() => editor.document.getText() === text, 'undo of the bad formatVersion');
+        await editor.document.save();
+      }
+    },
+  ],
+  [
+    '#185: New Model from the Explorer right-click menu, with no editor open, writes the file and opens its canvas',
+    async () => {
+      await vscode.commands.executeCommand('workbench.action.closeAllEditors');
+      const uri = vscode.Uri.joinPath(root(), 'product/ledger.model.json');
+      // The Explorer passes the clicked folder; the name argument stands in for the input box.
+      await stateAfter(uri, (s) => s.doc?.model.name === 'Ledger', () => vscode.commands.executeCommand('stc.newModel', vscode.Uri.joinPath(root(), 'product'), 'Ledger'), 30_000);
+      assert.match(readFileSync(uri.fsPath, 'utf8'), /"name": "Ledger"/);
     },
   ],
 ];
