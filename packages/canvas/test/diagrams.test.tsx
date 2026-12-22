@@ -242,7 +242,7 @@ describe('diagrams filtered by tag (#109, D66)', () => {
     fireEvent.click(screen.getByText('Add object'));
     fireEvent.submit((screen.getByLabelText('New object name') as HTMLInputElement).form!);
     await act(async () => {});
-    expect(posted).toEqual([[{ op: 'addObject', name: 'New object', layers: ['logical'], fields: { tags: ['party'] } }]]);
+    expect(posted).toEqual([[{ op: 'addObject', name: 'New object', layers: ['logical'], fields: { tags: ['party'] } }, expect.objectContaining({ op: 'setLayout', diagramId: 'dgm_parties' })]]);
     expect(shown()).toEqual(['obj_customer', 'obj_new_object']);
   });
 

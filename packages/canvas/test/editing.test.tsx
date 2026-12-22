@@ -175,6 +175,45 @@ describe('Add object', () => {
     expect(screen.queryByLabelText('New object name')).toBeNull();
   });
 
+  it('on a diagram, places the new object beside the selected one in the same batch (#214)', () => {
+    const doc = withDiagrams('customer');
+    const { ops } = setup(doc);
+    fireEvent.click([...document.querySelectorAll<HTMLElement>('.stc-node-header')].find((e) => e.textContent === 'Customer')!);
+    fireEvent.click(screen.getByRole('button', { name: 'Add object' }));
+    const input = screen.getByLabelText('New object name') as HTMLInputElement;
+    fireEvent.change(input, { target: { value: 'Address' } }); // taken as an id, so core gives it a suffix
+    fireEvent.submit(input.form!);
+    const batch = ops()[0]!.ops;
+    expect(batch.map((o) => o.op)).toEqual(['addObject', 'setLayout']);
+    const r = applyText('model', serialize(doc, modelKind), batch);
+    if (!r.ok) throw new Error(JSON.stringify(r.errors));
+    const after = JSON.parse(r.text) as ModelDoc;
+    const added = after.objects.find((o) => !doc.objects.some((x) => x.id === o.id))!;
+    const spot = after.diagrams[0]!.nodes.find((n) => n.ref === added.id)!;
+    expect(Math.abs(spot.x) + Math.abs(spot.y)).toBeLessThanOrEqual(460); // one place away from Customer at 0, 0
+  });
+
+  it('without a diagram, adding an object moves none of the others and saves no positions (#214)', () => {
+    const doc = exampleModel('customer');
+    const posted: CanvasToHost[] = [];
+    const props = { layer: 'logical' as const, onLayerChange: () => {}, host: { post: (m: CanvasToHost) => void posted.push(m) } };
+    const { container, rerender } = render(<Canvas state={stateOf(doc, 7)} {...props} />);
+    const places = () => Object.fromEntries([...container.querySelectorAll<HTMLElement>('.react-flow__node')].map((e) => [e.dataset.id, e.style.transform]));
+    const before = places();
+    fireEvent.click(screen.getByRole('button', { name: 'Add object' }));
+    const input = screen.getByLabelText('New object name') as HTMLInputElement;
+    fireEvent.change(input, { target: { value: 'Aardvark' } });
+    fireEvent.submit(input.form!);
+    const batch = posted.flatMap((m) => (m.type === 'ops' ? m.ops : []));
+    expect(batch.map((o) => o.op)).toEqual(['addObject']);
+    const r = applyText('model', serialize(doc, modelKind), batch);
+    if (!r.ok) throw new Error(JSON.stringify(r.errors));
+    rerender(<Canvas state={stateOf(JSON.parse(r.text) as ModelDoc, 8)} {...props} />);
+    const after = places();
+    expect(after).toMatchObject(before);
+    expect(Object.values(before)).not.toContain(after.obj_aardvark);
+  });
+
   it('after a rejected add, a later state adding an unrelated object selects nothing', () => {
     const doc = exampleModel('customer');
     const first = stateOf(doc, 7);
