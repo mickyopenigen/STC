@@ -252,12 +252,18 @@ describe('A shortcut (#119)', () => {
       expect(input.value).toBe(name);
       if (i === 0) fireEvent.keyDown(input, { key: 'Escape' }); // keeps the default name
       else {
-        fireEvent.change(input, { target: { value: 'Nickname' } });
+        // The bar names a new attribute, so it takes the shorthand of the panel's box (#215).
+        const sent = posted.length;
+        fireEvent.change(input, { target: { value: 'Nickname: text' } });
+        fireEvent.submit(input.form!);
+        expect(screen.getByText(/^"text" is not a type\./)).toBeTruthy();
+        expect(posted).toHaveLength(sent);
+        fireEvent.change(input, { target: { value: 'Nickname*: string(40)' } });
         fireEvent.submit(input.form!);
       }
     }
     const added = (JSON.parse(text) as ModelDoc).objects.find((o) => o.id === 'obj_customer')!.attributes.find((a) => a.name === 'New attribute 2')!;
-    expect(posted.at(-1)).toEqual({ type: 'ops', baseVersion: 9, ops: [{ op: 'updateAttribute', id: added.id, set: { name: 'Nickname' } }] });
+    expect(posted.at(-1)).toEqual({ type: 'ops', baseVersion: 9, ops: [{ op: 'updateAttribute', id: added.id, set: { name: 'Nickname', logicalType: 'string', length: 40, keyRole: 'primary' } }] });
   });
 });
 

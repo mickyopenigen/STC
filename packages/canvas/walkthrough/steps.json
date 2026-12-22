@@ -150,6 +150,12 @@
         "e": "Rows appear on the box with name and type."
       },
       {
+        "id": "attr-typed",
+        "t": "In the Attribute name box type Full Address: money and press Enter. Correct it to Email*: string(254), press Shift+Enter, type Joined On: date and press Enter. Then undo.",
+        "e": "The first try adds nothing and names the type that is wrong. The second adds both in one change, Email as a key; one undo removes both.",
+        "s": "The type dropdown goes back to string after each add."
+      },
+      {
         "id": "attr-types",
         "t": "Open the type dropdown and read the list.",
         "e": "string, integer, bigint, decimal, boolean, date, timestamp, timestamp_tz, binary, uuid."

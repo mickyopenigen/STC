@@ -9,7 +9,7 @@ import { PropertiesPanel } from '../src/components/PropertiesPanel.js';
 import { GeneralisationEdge } from '../src/components/CrowsFootEdge.js';
 import * as edit from '../src/edit/ops.js';
 import type { CanvasToHost, StateMessage } from '../src/protocol.js';
-import { buildGraph } from '../src/view/graph.js';
+import { buildGraph, typeLabel } from '../src/view/graph.js';
 import { plainText } from '../src/view/problems.js';
 import { exampleModel, exampleRegistry } from './examples.js';
 
@@ -134,6 +134,42 @@ describe('canvas actions emit one op batch each', () => {
     expect((button('Move Customer number up') as HTMLButtonElement).disabled).toBe(true);
     fireEvent.click(button('Delete Email'));
     expect(batch()).toEqual([{ op: 'removeAttribute', id: 'att_email' }]);
+  });
+
+  it('adds typed lines as one batch; a type on a line wins over the dropdown, which then resets (#215)', () => {
+    const { batch, posted } = setup();
+    selectObject('Customer');
+    const box = field('New attribute name');
+    expect(document.getElementById(box.getAttribute('aria-describedby')!)!.textContent).toBe('due_date: date sets the type, loan_number* a key.');
+    fireEvent.change(box, { target: { value: 'Loan number*: string(16)\nDue date: date\n\nPrincipal' } });
+    fireEvent.change(field('New attribute type'), { target: { value: 'decimal' } });
+    fireEvent.change(field('New attribute precision'), { target: { value: '10' } });
+    expect(fireEvent.keyDown(box, { key: 'Enter', shiftKey: true })).toBe(true); // a new line
+    expect(posted).toEqual([]);
+    fireEvent.keyDown(box, { key: 'Enter' });
+    const add = { op: 'addAttribute', objectId: 'obj_customer' };
+    expect(batch()).toEqual([
+      { ...add, name: 'Loan number', logicalType: 'string', fields: { length: 16, keyRole: 'primary' } },
+      { ...add, name: 'Due date', logicalType: 'date' },
+      { ...add, name: 'Principal', logicalType: 'decimal', fields: { precision: 10, scale: 2 } },
+    ]);
+    expect([box.value, field('New attribute type').value]).toEqual(['', 'string']);
+    fireEvent.change(field('New attribute type'), { target: { value: 'decimal' } });
+    expect(field('New attribute precision').value).toBe('18');
+  });
+
+  it('adds nothing while a line has an unknown type: says which line, and keeps the text (#215)', () => {
+    const { posted } = setup();
+    selectObject('Customer');
+    const box = field('New attribute name');
+    fireEvent.change(box, { target: { value: 'Due date: date\nAmount: money' } });
+    fireEvent.click(button('Add attribute'));
+    expect(posted).toEqual([]);
+    expect(box.value).toBe('Due date: date\nAmount: money');
+    expect(screen.getByText(/^Line 2: "money" is not a type\. Use string, integer/)).toBeTruthy();
+    expect(box.getAttribute('aria-invalid')).toBe('true');
+    fireEvent.change(box, { target: { value: 'Amount: decimal' } });
+    expect(screen.queryByText(/is not a type/)).toBeNull();
   });
 
   it('sets attribute type, key, nullability and VVL from the selected row', () => {
@@ -299,6 +335,26 @@ describe('op builders', () => {
       { op: 'addRelationship', id: 'rel_address_customer', name: 'Address Customer', from: 'obj_customer', to: 'obj_address', cardinality: '1:N', fromOptional: true, toOptional: false },
     ]);
     expect(apply(d, ops).relationships).toHaveLength(d.relationships.length + 1);
+  });
+
+  it('parseAttributes reads the shorthand, and types as rows show them (#215)', () => {
+    const one = (text: string) => {
+      const r = edit.parseAttributes(text);
+      return r.problems[0] ?? r.attributes[0];
+    };
+    expect(one('due_date: date')).toEqual({ name: 'due_date', logicalType: 'date', fields: {} });
+    expect(one(' loan_number * ')).toEqual({ name: 'loan_number', fields: { keyRole: 'primary' } });
+    expect(one('Loan number*:STRING( 16 )')).toEqual({ name: 'Loan number', logicalType: 'string', fields: { length: 16, keyRole: 'primary' } });
+    expect(one('a: b: date')).toEqual({ name: 'a: b', logicalType: 'date', fields: {} });
+    expect(one('x: decimal')).toEqual({ name: 'x', logicalType: 'decimal', fields: { precision: 18, scale: 2 } });
+    expect(one('x: decimal(10)')).toEqual({ name: 'x', logicalType: 'decimal', fields: { precision: 10, scale: 0 } });
+    const types = [...edit.LOGICAL_TYPES.map((logicalType) => ({ logicalType, ...(logicalType === 'decimal' ? { precision: 9, scale: 4 } : {}) })), { logicalType: 'string' as const, length: 3 }];
+    for (const { logicalType, ...fields } of types) expect(one(`x: ${typeLabel({ logicalType, ...fields })}`)).toEqual({ name: 'x', logicalType, fields });
+    for (const bad of ['money', 'date(3)', 'string(0)', 'string(3,2)', 'decimal(0,0)', 'decimal(18,2', 'string(16)*', 'constructor']) expect(one(`x: ${bad}`)).toContain(`"${bad}" is not a type. Use string, `);
+    expect(one('x:')).toMatch(/^there is no type after "x:"\. Use /);
+    expect(one('*: date')).toBe('there is no attribute name in "*: date".');
+    expect(edit.parseAttributes('a\r\n\r\nb: x\r\n: date').problems.map((p) => p.slice(0, 8))).toEqual(['Line 3: ', 'Line 4: ']);
+    expect(edit.parseAttributes(' \n')).toEqual({ attributes: [], problems: [] });
   });
 
   // D23: no builder can name a physical element.

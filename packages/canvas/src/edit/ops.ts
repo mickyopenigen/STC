@@ -46,12 +46,56 @@ export function removeObject(doc: ModelDoc, id: string): ModelOpBatch {
   ];
 }
 
-export const addAttribute = (objectId: string, name: string, logicalType: LogicalType, fields?: { precision: number; scale: number }): ModelOpBatch => [
-  { op: 'addAttribute', objectId, name, logicalType, ...(fields ? { fields } : {}) },
+export type NewAttributeFields = Partial<Pick<Attribute, 'length' | 'precision' | 'scale' | 'keyRole'>>;
+
+export const addAttribute = (objectId: string, name: string, logicalType: LogicalType, fields: NewAttributeFields = {}): ModelOpBatch => [
+  { op: 'addAttribute', objectId, name, logicalType, ...(Object.keys(fields).length ? { fields } : {}) },
 ];
 
 /** The decimal(precision, scale) a new decimal gets unless the user says otherwise. */
 export const DECIMAL_DEFAULT = { precision: 18, scale: 2 } as const;
+
+/** A type as the canvas shows it (typeLabel): `date`, `string(3)`, `decimal(18,2)`. Undefined when it is not one. */
+function parseType(text: string): { logicalType: LogicalType; fields: NewAttributeFields } | undefined {
+  const m = /^(\w+)\s*(?:\(\s*(\d+)\s*(?:,\s*(\d+)\s*)?\))?$/.exec(text);
+  const logicalType = LOGICAL_TYPES.find((t) => t === m?.[1]!.toLowerCase());
+  if (!m || !logicalType) return undefined;
+  if (m[2] === undefined) return { logicalType, fields: logicalType === 'decimal' ? { ...DECIMAL_DEFAULT } : {} };
+  if (Number(m[2]) < 1) return undefined;
+  if (logicalType === 'decimal') return { logicalType, fields: { precision: Number(m[2]), scale: Number(m[3] ?? 0) } };
+  return logicalType === 'string' && m[3] === undefined ? { logicalType, fields: { length: Number(m[2]) } } : undefined;
+}
+
+export interface TypedAttribute {
+  name: string;
+  /** Only when the line gives one. */
+  logicalType?: LogicalType;
+  fields: NewAttributeFields;
+}
+
+/**
+ * The attribute-name shorthand (#215), one attribute per line: `due_date: date`, `loan_number*` (part of the primary
+ * key), `loan_number*: string(16)`. The last colon starts the type. Add nothing while there are `problems`.
+ */
+export function parseAttributes(text: string): { attributes: TypedAttribute[]; problems: string[] } {
+  const attributes: TypedAttribute[] = [];
+  const problems: string[] = [];
+  const lines = text.split(/\r\n|\r|\n/);
+  for (const [i, line] of lines.entries()) {
+    if (!line.trim()) continue;
+    const at = lines.length > 1 ? `Line ${i + 1}: ` : '';
+    const colon = line.lastIndexOf(':');
+    const typeText = colon < 0 ? '' : line.slice(colon + 1).trim();
+    const left = (colon < 0 ? line : line.slice(0, colon)).trim();
+    const name = left.replace(/\s*\*$/, '');
+    const type = parseType(typeText);
+    if (!name) problems.push(`${at}there is no attribute name in "${line.trim()}".`);
+    else if (colon >= 0 && !type)
+      problems.push(`${at}${typeText ? `"${typeText}" is not a type` : `there is no type after "${left}:"`}. Use ${LOGICAL_TYPES.join(', ')}, with a size only as in string(16) or decimal(18,2).`);
+    else attributes.push({ name, ...(type ? { logicalType: type.logicalType } : {}), fields: { ...type?.fields, ...(name !== left ? { keyRole: 'primary' } : {}) } });
+  }
+  return { attributes, problems };
+}
 
 /**
  * A type change as one op that keeps the attribute schema-valid: decimal requires precision and scale (kept

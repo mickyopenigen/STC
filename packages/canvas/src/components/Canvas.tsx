@@ -1,9 +1,9 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { Background, Controls, Panel, ReactFlow, useConnection, useOptionsStore, type ColorMode, type Connection, type Edge, type Node, type NodeChange, type OnConnectStartParams, type ReactFlowInstance } from '@xyflow/react';
 import type { Diagnostic } from '@stc/core';
 import { diagramView } from '@stc/core/query';
 import type { DiagramNode, ModelDoc, ModelOp } from '@stc/schema';
-import { addAttribute, addDiagram, addObject, connect, editDiagram, newAttributeName, newObjectId, newObjectName, parseTags, removeAttribute, removeObject } from '../edit/ops.js';
+import { addAttribute, addDiagram, addObject, connect, editDiagram, newAttributeName, newObjectId, newObjectName, parseAttributes, parseTags, removeAttribute, removeObject } from '../edit/ops.js';
 import type { HostPort, StateMessage } from '../protocol.js';
 import { buildGraph, connectEnd, GRID, modelTags, neighbourhood, pickDiagram, VIEW_LAYERS, type ViewEdge, type ViewLayer } from '../view/graph.js';
 import { plainText, problemCounts, problemTarget, where, withNames, type ProblemCounts, type ProblemTarget } from '../view/problems.js';
@@ -173,6 +173,7 @@ const tagList = (tags: readonly string[]): string => tags.map((t) => `"${t}"`).j
 /**
  * Inline name prompt for renames and diagrams. Posts nothing itself; an empty name submits nothing. With `tags` (a
  * diagram's filter as text) it also asks which tags the diagram shows; `known` lists the model's tags as a hint.
+ * `check` returns what is wrong with a name: it shows, and nothing is submitted.
  */
 function NameForm(props: {
   label: string;
@@ -180,10 +181,14 @@ function NameForm(props: {
   submit: string;
   tags?: string;
   known?: readonly string[];
+  hint?: ReactNode;
+  check?(name: string): string | undefined;
   onSubmit(name: string, tags: string[]): void;
   onCancel(): void;
   children?: ReactNode;
 }) {
+  const [problem, setProblem] = useState<string>();
+  const hintId = useId();
   return (
     <form
       className="stc-inline-form stc-rename"
@@ -191,7 +196,9 @@ function NameForm(props: {
         e.preventDefault();
         const data = new FormData(e.currentTarget);
         const name = String(data.get('name') ?? '').trim();
-        if (name) props.onSubmit(name, parseTags(String(data.get('tags') ?? '')));
+        const wrong = name ? props.check?.(name) : undefined;
+        setProblem(wrong);
+        if (name && !wrong) props.onSubmit(name, parseTags(String(data.get('tags') ?? '')));
       }}
       onKeyDown={(e) => {
         if (e.key !== 'Escape') return;
@@ -202,7 +209,7 @@ function NameForm(props: {
       {props.children}
       <label>
         {props.label}{' '}
-        <input name="name" defaultValue={props.initial} autoFocus onFocus={(e) => e.currentTarget.select()} />
+        <input name="name" defaultValue={props.initial} aria-describedby={props.hint ? hintId : undefined} aria-invalid={!!problem} autoFocus onFocus={(e) => e.currentTarget.select()} />
       </label>
       {props.tags !== undefined && (
         <label title="Separate tags with commas. Leave empty to show every object.">
@@ -217,6 +224,16 @@ function NameForm(props: {
       <button type="button" onClick={props.onCancel}>
         Cancel
       </button>
+      {props.hint && (
+        <span id={hintId} className="stc-muted">
+          {props.hint}
+        </span>
+      )}
+      {problem && (
+        <span className="stc-field-error" role="alert">
+          {problem}
+        </span>
+      )}
     </form>
   );
 }
@@ -722,10 +739,15 @@ export function Canvas({ state, layer, onLayerChange, host, rejected, landscapeR
           initial={(renamingObject ?? renamingAttr ?? renamingDiagram)!.name}
           submit={renamingDiagram ? 'Save' : 'Rename'}
           {...(renamingDiagram ? { tags: (renamingDiagram.tags ?? []).join(', '), known: modelTags(doc!) } : {})}
+          {...(renamingAttr
+            ? { hint: <><code>due_date: date</code> sets the type, <code>loan_number*</code> a key.</>, check: (name: string) => parseAttributes(name).problems[0] }
+            : {})}
           onCancel={() => setRenaming(null)}
           onSubmit={(name, tags) => {
             if (renamingObject && name !== renamingObject.name) emit([{ op: 'updateObject', id: renamingObject.id, set: { name } }]);
-            if (renamingAttr && name !== renamingAttr.name) emit([{ op: 'updateAttribute', id: renamingAttr.id, set: { name } }]);
+            // Only an attribute just added is named here, so it takes the same shorthand as the panel's box (#215).
+            const typed = renamingAttr && name !== renamingAttr.name ? parseAttributes(name).attributes[0] : undefined;
+            if (typed) emit([{ op: 'updateAttribute', id: renamingAttr!.id, set: { name: typed.name, ...(typed.logicalType ? { logicalType: typed.logicalType } : {}), ...typed.fields } }]);
             const ops = renamingDiagram ? editDiagram(renamingDiagram, name, tags) : [];
             if (ops.length) emit(ops);
             setRenaming(null);
