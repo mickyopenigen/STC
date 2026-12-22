@@ -2,6 +2,7 @@ import { execFile } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { access, mkdir, open, readFile, rename, rm } from 'node:fs/promises';
 import { basename, dirname, join, resolve } from 'node:path';
+import { text as readAll } from 'node:stream/consumers';
 import { promisify } from 'node:util';
 
 const execFileAsync = promisify(execFile);
@@ -16,12 +17,17 @@ export interface Host {
   findUp(name: string, from: string): Promise<string | undefined>;
   /** `path` as committed at Git revision `ref` (`git show <ref>:<path>`). */
   gitShow(ref: string, path: string): Promise<string>;
+  /** All of stdin. Absent where stdin is not the user's (`stc mcp`: it is the protocol channel), so `-` is a usage error there. */
+  readStdin?(): Promise<string>;
   cwd(): string;
   /** An environment variable (credentials for `stc import unity-catalog`). */
   env(name: string): string | undefined;
   /** HTTP for the Databricks SQL Statement API; tests replace it with recorded responses. */
   fetch: typeof fetch;
 }
+
+/** How stdin is named in diagnostics (`file`) and HostErrors. */
+export const STDIN = '<stdin>';
 
 /** Why `gitShow` failed, so a command can add its own hint. */
 export type GitShowFailure = 'noGit' | 'notRepo' | 'unknownRef' | 'notInRef';
@@ -70,6 +76,13 @@ export function createNodeHost(cwd: string = process.cwd()): Host {
         return await readFile(path, 'utf8');
       } catch (e) {
         throw new HostError(path, e);
+      }
+    },
+    async readStdin() {
+      try {
+        return await readAll(process.stdin);
+      } catch (e) {
+        throw new HostError(STDIN, e);
       }
     },
     async writeTextAtomic(path, text) {

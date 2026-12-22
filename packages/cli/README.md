@@ -119,11 +119,14 @@ $ stc show product/product.model.json --object obj_account --json
 }
 ```
 
-### `stc apply <file> <ops.json> [--dry-run]`
+### `stc apply <file> <ops.json|-> [--dry-run]`
 
 Applies a JSON op batch (`stc schema ops`) to a model or registry, all or nothing. On success `data` has the
 ops as applied (with assigned IDs) and their exact `inverse`. On failure nothing is written and each
 diagnostic names the failing op's `opIndex`. `--dry-run` does everything except the write.
+`-` reads the batch from stdin (no temp file); a JSON parse error then has `file: "<stdin>"`. In the command layer
+`ApplyInput.ops` may also be the op array itself; that is how `stc mcp` passes it, and `-` there is a usage error
+(exit 2), since stdin is the protocol channel.
 `addObject { id?, name, layers, fields?, attributes?, physicalization? }` creates an object with its attributes
 (`{ id?, name, logicalType, fields? }`, IDs assigned in array order) and physicalization in one op whose inverse is one
 `removeObject` (D72).
@@ -131,6 +134,38 @@ Diagrams are created, renamed and removed with `addDiagram { id?, name, nodes?, 
 and `removeDiagram { id }`; node positions change with `setLayout`. A diagram's `tags` filter shows the objects carrying any
 of those tags (D66); tag objects with `updateObject { id, set: { tags } }`. With `settings.tags` declared, an object tag
 outside it is the warning `TAG_UNDECLARED`.
+
+```json
+$ stc apply product/product.model.json - --json --dry-run <<'EOF'
+[{ "op": "addObject", "name": "Branch", "layers": ["logical"] }]
+EOF
+{
+  "ok": true,
+  "exitCode": 0,
+  "data": {
+    "applied": [
+      {
+        "id": "obj_branch",
+        "layers": [
+          "logical"
+        ],
+        "name": "Branch",
+        "op": "addObject"
+      }
+    ],
+    "changed": true,
+    "dryRun": true,
+    "inverse": [
+      {
+        "id": "obj_branch",
+        "op": "removeObject"
+      }
+    ]
+  },
+  "diagnostics": [],
+  "writes": []
+}
+```
 
 ```json
 $ stc apply product/product.model.json ops.json --json   # op 1 names obj_nope

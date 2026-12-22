@@ -272,7 +272,7 @@ stc init <name>
 stc validate <file|--registry> [--strict] --json   # --strict: FMT_NOT_CANONICAL is an error (D57)
 stc show <file> [--object id] --json
 stc context [--question "…"] --json
-stc apply <file> <ops.json> [--dry-run]                     # D57
+stc apply <file> <ops.json|-> [--dry-run]                   # D57; - reads stdin (#197); over MCP ops are inline
 stc add entity|attribute|vvl|rel …
 stc physicalize <file|--registry> [--check]                 # --registry: D44
 stc registry add|link|list

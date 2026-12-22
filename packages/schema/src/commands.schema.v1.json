@@ -169,7 +169,7 @@
     },
     "apply": {
       "title": "ApplyInput",
-      "description": "stc apply <file> <ops.json> [--dry-run]",
+      "description": "stc apply <file> <ops.json|-> [--dry-run]",
       "type": "object",
       "properties": {
         "file": {
@@ -177,9 +177,16 @@
           "minLength": 1
         },
         "ops": {
-          "description": "Path to the op batch JSON.",
-          "type": "string",
-          "minLength": 1
+          "description": "Path to the op batch JSON, \"-\" for stdin (CLI only), or the op batch inline. Items are not typed here so core's op validation reports them (exit 1 with opIndex).",
+          "anyOf": [
+            {
+              "type": "string",
+              "minLength": 1
+            },
+            {
+              "type": "array"
+            }
+          ]
         },
         "dryRun": {
           "type": "boolean"
