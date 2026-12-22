@@ -2,7 +2,8 @@
 // All model logic is core's; this file only moves text between VS Code and core (never shells out to `stc`).
 import { randomBytes } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
-import { dirname, resolve } from 'node:path';
+import { homedir } from 'node:os';
+import { basename, dirname, join, resolve } from 'node:path';
 import * as vscode from 'vscode';
 import {
   applyText,
@@ -241,13 +242,20 @@ async function physicalize(doc: vscode.TextDocument): Promise<void> {
   await refreshProblems(doc);
 }
 
-async function newModel(): Promise<void> {
-  const folder = activeModelUri() ? vscode.Uri.joinPath(activeModelUri()!, '..') : vscode.workspace.workspaceFolders?.[0]?.uri;
-  if (!folder) return void vscode.window.showWarningMessage('Open a folder first.');
-  const name = await vscode.window.showInputBox({ prompt: 'Model name', validateInput: (v) => (slugify(v) ? undefined : 'Enter a name.') });
-  if (!name) return;
+/**
+ * The Explorer right-click passes the folder; otherwise the model goes next to the active model, else in the first
+ * workspace folder, else (no folder open) wherever the user saves it. A string `name` skips the prompt (tests).
+ */
+async function newModel(target?: unknown, name?: unknown): Promise<void> {
+  const folder =
+    target instanceof vscode.Uri ? target : activeModelUri() ? vscode.Uri.joinPath(activeModelUri()!, '..') : vscode.workspace.workspaceFolders?.[0]?.uri;
+  if (typeof name !== 'string') name = await vscode.window.showInputBox({ prompt: 'Model name', validateInput: (v) => (slugify(v) ? undefined : 'Enter a name.') });
+  if (typeof name !== 'string' || !slugify(name)) return;
   const id = slugify(name);
-  const uri = vscode.Uri.joinPath(folder, `${id}.model.json`);
+  const uri = folder
+    ? vscode.Uri.joinPath(folder, `${id}.model.json`)
+    : await vscode.window.showSaveDialog({ title: 'Save the new model as', defaultUri: vscode.Uri.file(join(homedir(), `${id}.model.json`)), filters: { 'STC model': ['model.json'] } });
+  if (!uri) return;
   const exists = await vscode.workspace.fs.stat(uri).then(() => true, () => false);
   if (exists) return void vscode.window.showErrorMessage(`${id}.model.json already exists.`);
   const doc: ModelDoc = {
@@ -330,6 +338,26 @@ async function openRegistryLandscape(): Promise<void> {
   sessions.get(uri.toString())?.showLandscape();
 }
 
+/** Serves the bundled dist/schemas/<name> files to the JSON language service. */
+const SCHEMA_SCHEME = 'stc-schema';
+/** The `$schema` URLs STC writes into files (D53 placeholder host). */
+const SCHEMA_URLS = ['model', 'registry', 'dq'].map((k) => `https://schemas.stc.invalid/${k}.schema.v1.json`);
+
+/**
+ * The JSON text editor loads a file's own `$schema` URL ahead of any jsonValidation match, and the placeholder host
+ * never resolves ("Unable to load schema"). Only the `json.schemas` setting can key a schema by URL, so each STC URL
+ * is added to the user's settings as a `$ref` to the bundled file. Existing entries are left alone.
+ * shortcut: edits user settings; drop this once the schemas have a real host (#189).
+ */
+async function registerSchemaUrls(): Promise<void> {
+  const json = vscode.workspace.getConfiguration('json');
+  const current = json.inspect<{ url?: string }[]>('schemas')?.globalValue ?? [];
+  const missing = SCHEMA_URLS.filter((url) => !current.some((s) => s.url === url));
+  if (!missing.length) return;
+  const added = missing.map((url) => ({ url, schema: { $ref: `${SCHEMA_SCHEME}://schemas/${basename(url)}` } }));
+  await json.update('schemas', [...current, ...added], vscode.ConfigurationTarget.Global);
+}
+
 export function activate(context: vscode.ExtensionContext): TestApi | undefined {
   problems = vscode.languages.createDiagnosticCollection('stc');
   output = vscode.window.createOutputChannel('STC');
@@ -348,7 +376,12 @@ export function activate(context: vscode.ExtensionContext): TestApi | undefined 
     vscode.commands.registerCommand('stc.importDdl', importDdlCommand),
     vscode.commands.registerCommand('stc.compileDdl', compileDdlCommand),
     vscode.commands.registerCommand('stc.reopenAsText', () => vscode.commands.executeCommand('workbench.action.reopenTextEditor')),
+    vscode.workspace.registerTextDocumentContentProvider(SCHEMA_SCHEME, {
+      provideTextDocumentContent: async (uri) =>
+        new TextDecoder().decode(await vscode.workspace.fs.readFile(vscode.Uri.joinPath(context.extensionUri, 'dist/schemas', basename(uri.path)))),
+    }),
   );
+  registerSchemaUrls().catch((e: unknown) => output.appendLine(`Could not register the STC JSON schemas in settings: ${String(e)}`));
   if (process.env.STC_EXTENSION_TEST !== '1') return undefined;
   return {
     onPost: (listener) => (testPosts.add(listener), new vscode.Disposable(() => testPosts.delete(listener))),
