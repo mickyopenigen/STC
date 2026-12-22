@@ -1,12 +1,13 @@
 // The Import / Compile Databricks DDL commands (#184) produce exactly what `stc import ddl` and
 // `stc compile ddl-databricks` (create mode) produce for the same input.
-import { cpSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { createNodeHost, runCli } from '@stc/cli';
-import { compileDdl, importDdl } from '../src/ddl.js';
+import { compileDdl, ddlSettingOp, importDdl, readDdlSettings } from '../src/ddl.js';
 import { workspaceRegistry } from '../src/registry.js';
+import { batchEdit } from '../src/session.js';
 import { exampleText, MODELS } from './fake.js';
 
 const SQL = join(import.meta.dirname, '../../generators/test/fixtures/lending.sql');
@@ -50,6 +51,34 @@ describe('Compile Databricks DDL', () => {
     if (!r.ok) throw new Error(r.errors[0]!.message);
     expect(r.artifacts.map((a) => a.path)).toContain('deploy.sql');
     for (const a of r.artifacts) expect(a.content).toBe(readFileSync(join(dir, 'build', a.path), 'utf8'));
+  });
+
+  it('changing a setting saves it in the model, so the DDL and stc compile without flags both use it (D74)', async () => {
+    const dir = temp();
+    cpSync(MODELS, dir, { recursive: true });
+    const model = join(dir, 'product/product.model.json');
+    const view = (await workspaceRegistry(join(dir, 'product'), read))?.view;
+    let text = readFileSync(model, 'utf8');
+    expect(readDdlSettings(text)).toEqual({ catalog: 'main', schema: 'product', checks: true });
+    const change = (c: Parameters<typeof ddlSettingOp>[1]): void => {
+      const r = batchEdit(text, [ddlSettingOp(text, c)], view);
+      if (!r.ok) throw new Error(r.errors[0]!.message);
+      if (r.edit) text = text.slice(0, r.edit.start) + r.edit.text + text.slice(r.edit.end);
+    };
+    const original = text;
+    change({ catalog: 'lending' });
+    change({ schema: 'loans' });
+    change({ checks: false });
+    expect(readDdlSettings(text)).toEqual({ catalog: 'lending', schema: 'loans', checks: false });
+    const r = compileDdl(text, view);
+    if (!r.ok) throw new Error(r.errors[0]!.message);
+    writeFileSync(model, text);
+    expect((await runCli(['compile', 'ddl-databricks', model, '--out', 'build'], createNodeHost(dir))).exitCode).toBe(0);
+    for (const a of r.artifacts) expect(a.content).toBe(readFileSync(join(dir, 'build', a.path), 'utf8'));
+    expect(r.artifacts[0]!.content).toContain('CREATE TABLE `lending`.`loans`.`loan`');
+    change({ catalog: undefined, schema: undefined });
+    change({ checks: undefined });
+    expect(text).toBe(original);
   });
 
   it('refuses a model with errors and returns them', () => {

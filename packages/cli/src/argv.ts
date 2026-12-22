@@ -16,7 +16,7 @@ const int = (v: string): number => Number(v);
 
 /**
  * `<file> --mode alter --allow-destructive` -> `{ file, options: { mode: 'alter', allowDestructive: true } }`.
- * Flags are camelCased; a flag whose optionsSchema property is boolean takes no value, any other takes the next token
+ * Flags are camelCased; a flag whose optionsSchema property is boolean takes no value (`--no-<flag>` sets it false), any other takes the next token
  * (or `--flag=value`). Values stay strings; the compile command coerces them against the schema.
  */
 function compileInput(targets: TargetRegistry, target: string, rest: string[], o: object): object {
@@ -31,8 +31,10 @@ function compileInput(targets: TargetRegistry, target: string, rest: string[], o
       continue;
     }
     const key = m[1]!.replace(/-([a-z])/g, (_, ch: string) => ch.toUpperCase());
+    const off = /^no[A-Z]/.test(key) ? key[2]!.toLowerCase() + key.slice(3) : undefined;
     if (m[2] !== undefined) options[key] = m[2];
     else if (props[key]?.type === 'boolean') options[key] = true;
+    else if (off !== undefined && props[off]?.type === 'boolean') options[off] = false;
     else if (i + 1 < rest.length) options[key] = rest[++i]!;
     else throw new CommanderError(2, 'stc.usage', `error: option '${tok}' needs a value`);
   }

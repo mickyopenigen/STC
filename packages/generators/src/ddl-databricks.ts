@@ -8,11 +8,11 @@ export interface DdlDatabricksOptions {
   from?: ModelDoc;
   /** alter: emit drops, non-widening type changes and re-partitioning instead of refusing them. */
   allowDestructive?: boolean;
-  /** Unity Catalog catalog; default `main`. */
+  /** Unity Catalog catalog of every table; default the owning model's `settings.ddl.catalog`, else `main`. */
   catalog?: string;
-  /** Schema for this model's tables; default the model ID. Other models' tables use their model ID. */
+  /** Schema for this model's tables; default `settings.ddl.schema`, else the model ID. Other models' tables use their own. */
   schema?: string;
-  /** Emit CHECK constraints from VVLs and min/max. */
+  /** Emit CHECK constraints from VVLs and min/max; default `settings.ddl.checks`, else true. */
   checks?: boolean;
 }
 
@@ -22,6 +22,9 @@ const VERSION = '0.1.0';
 const q = (name: string): string => '`' + name.replace(/`/g, '``') + '`';
 /** Spark SQL string literal: backslash escapes, and `''` would concatenate, so escape `'` as `\'`. */
 const lit = (s: string): string => "'" + s.replace(/\\/g, '\\\\').replace(/'/g, "\\'").replace(/\n/g, '\\n').replace(/\r/g, '\\r') + "'";
+/** Where a model's tables go and whether they get CHECKs: its `settings.ddl` with the defaults filled in (D74). */
+export const ddlSettings = (model: ModelDoc): { catalog: string; schema: string; checks: boolean } => ({ catalog: 'main', schema: model.model.id, checks: true, ...model.settings.ddl });
+const checksOn = (model: ModelDoc, options: DdlDatabricksOptions): boolean => options.checks ?? ddlSettings(model).checks;
 const value = (v: number | string): string => (typeof v === 'number' ? String(v) : lit(v));
 
 /**
@@ -39,9 +42,10 @@ export const ddlDatabricks: CompileTarget<DdlDatabricksOptions> = {
       mode: { enum: ['create', 'alter'], default: 'create' },
       from: { type: 'string', minLength: 1, description: 'alter: git ref or model file of the deployed version.' },
       allowDestructive: { type: 'boolean', default: false },
-      catalog: { type: 'string', minLength: 1, default: 'main' },
-      schema: { type: 'string', minLength: 1 },
-      checks: { type: 'boolean', default: false },
+      // No schema defaults for these: a filled-in default would hide the model's settings.ddl (D74).
+      catalog: { type: 'string', minLength: 1, description: "Default: the model's settings.ddl.catalog, else main." },
+      schema: { type: 'string', minLength: 1, description: "Default: the model's settings.ddl.schema, else the model ID." },
+      checks: { type: 'boolean', description: "CHECK constraints from value lists and min/max. Default: the model's settings.ddl.checks, else true." },
     },
     additionalProperties: false,
     if: { properties: { mode: { const: 'alter' } }, required: ['mode'] },
@@ -68,7 +72,7 @@ export const ddlDatabricks: CompileTarget<DdlDatabricksOptions> = {
     const fks = (x: Table): string[] => [...x.fks.map((c) => addCon(x.full, c)), ...x.omitted];
     // FKs last in deploy.sql so every referenced table already exists, whatever the order or cycles.
     return [
-      sql(model, 'deploy.sql', '', [...tables.flatMap(createOf), ...tables.flatMap(fks)]),
+      sql(model, 'deploy.sql', '', [...tables.flatMap(createOf), ...tables.flatMap(fks)], tables.flatMap((x) => x.unenforced)),
       ...tables.map((x) => sql(model, `tables/${x.t.id}.sql`, `, table ${x.t.id}`, [...createOf(x), ...fks(x)])),
     ];
   },
@@ -77,18 +81,18 @@ export const ddlDatabricks: CompileTarget<DdlDatabricksOptions> = {
 /** Cross-model table and VVL names cannot be resolved without a registry; refuse rather than guess. */
 function unresolvable(model: ModelDoc, options: DdlDatabricksOptions): Diagnostic[] {
   const diags: Diagnostic[] = [];
-  const refuse = (path: string, objectId: string, ref: string): void => {
-    diags.push({ code: 'REF_CROSS_UNCHECKED', severity: 'error', path, objectId, message: `${ref} needs the registry to compile.`, hint: 'Pass --registry.' });
+  const refuse = (path: string, objectId: string, ref: string, hint = 'Pass --registry.'): void => {
+    diags.push({ code: 'REF_CROSS_UNCHECKED', severity: 'error', path, objectId, message: `${ref} needs the registry to compile.`, hint });
   };
   model.physical.forEach((t, i) =>
     (t.foreignKeys ?? []).forEach((fk, j) => {
       if (parseRef(fk.references.table).modelId) refuse(`/physical/${i}/foreignKeys/${j}/references/table`, t.id, fk.references.table);
     }),
   );
-  if (options.checks)
+  if (checksOn(model, options))
     model.objects.forEach((o, i) =>
       o.attributes.forEach((a, j) => {
-        if (a.vvlRef && parseRef(a.vvlRef).modelId) refuse(`/objects/${i}/attributes/${j}/vvlRef`, a.id, a.vvlRef);
+        if (a.vvlRef && parseRef(a.vvlRef).modelId) refuse(`/objects/${i}/attributes/${j}/vvlRef`, a.id, a.vvlRef, 'Pass --registry, or turn CHECK constraints off with --no-checks.');
       }),
     );
   return diags;
@@ -97,6 +101,8 @@ function unresolvable(model: ModelDoc, options: DdlDatabricksOptions): Diagnosti
 interface Con {
   name: string;
   body: string;
+  /** checks: the column's type, as Delta cannot retype a column a CHECK names. */
+  type?: string;
 }
 /** One physical table, rendered: everything create and alter mode emit for it. */
 interface Table {
@@ -112,10 +118,11 @@ interface Table {
   fks: Con[];
   /** SQL comments for FKs left out because they do not reference the target's primary key (Unity Catalog would reject them). */
   omitted: string[];
+  /** Model rules no statement here enforces, for the deploy.sql header. */
+  unenforced: string[];
 }
 
 function render(model: ModelDoc, registry: RegistryView | undefined, options: DdlDatabricksOptions): Table[] {
-  const catalog = options.catalog ?? 'main';
   const local = [...model.objects, ...model.relationships, ...model.vvls, ...model.physical, ...model.objects.flatMap((o) => o.attributes)];
   const resolve = (ref: string): unknown => {
     const { modelId, id } = parseRef(ref);
@@ -128,7 +135,9 @@ function render(model: ModelDoc, registry: RegistryView | undefined, options: Dd
   };
   const tableName = (ref: string): string => {
     const m = parseRef(ref).modelId;
-    return [catalog, m && m !== model.model.id ? m : (options.schema ?? model.model.id), (resolve(ref) as PhysicalObject).name].map(q).join('.');
+    const own = !m || m === model.model.id;
+    const ddl = ddlSettings(own ? model : registry!.model(m)!);
+    return [options.catalog ?? ddl.catalog, (own ? options.schema : undefined) ?? ddl.schema, (resolve(ref) as PhysicalObject).name].map(q).join('.');
   };
   const description = (ref: string | undefined): string | undefined => (ref ? (resolve(ref) as { description?: string } | undefined)?.description : undefined);
 
@@ -141,16 +150,33 @@ function render(model: ModelDoc, registry: RegistryView | undefined, options: Dd
     const defs = new Map(t.columns.map((c) => def(c, c.nullable)));
     const loose = new Map(t.columns.map((c) => def(c, true)));
     const checks: Con[] = [];
-    if (options.checks)
-      for (const c of t.columns) {
-        const a = c.realizes ? (resolve(c.realizes) as Attribute | undefined) : undefined;
-        if (!a) continue;
-        const conds: string[] = [];
-        if (a.vvlRef) conds.push(`${q(c.name)} IN (${(resolve(a.vvlRef) as Vvl).values.map((v) => lit(v.code)).join(', ')})`);
-        if (a.min !== undefined) conds.push(`${q(c.name)} >= ${value(a.min)}`);
-        if (a.max !== undefined) conds.push(`${q(c.name)} <= ${value(a.max)}`);
-        if (conds.length) checks.push({ name: `${t.name}_${c.name}_ck`, body: `CHECK (${conds.join(' AND ')})` });
+    const unenforced: string[] = [];
+    const on = checksOn(model, options);
+    for (const c of t.columns) {
+      const a = c.realizes ? (resolve(c.realizes) as Attribute | undefined) : undefined;
+      if (!a) continue;
+      const skip = (rule: string): void => void unenforced.push(`${t.name}.${c.name}: ${rule}`);
+      if (a.unique || a.keyRole === 'alternate') skip('unique');
+      if (a.pattern !== undefined) skip('text pattern');
+      if (a.applicableWhen) skip('only applies under a condition');
+      if (!on) {
+        if (a.vvlRef) skip('value list (CHECK constraints are off)');
+        if (a.min !== undefined || a.max !== undefined) skip('minimum or maximum (CHECK constraints are off)');
+        continue;
       }
+      const codes = a.vvlRef ? (resolve(a.vvlRef) as Vvl).values : [];
+      if (a.vvlRef && !codes.length) skip('value list (the list is empty)');
+      const conds: string[] = [];
+      if (codes.length) conds.push(`${q(c.name)} IN (${codes.map((v) => lit(v.code)).join(', ')})`);
+      if (a.min !== undefined) conds.push(`${q(c.name)} >= ${value(a.min)}`);
+      if (a.max !== undefined) conds.push(`${q(c.name)} <= ${value(a.max)}`);
+      if (!conds.length) continue;
+      const all = conds.join(' AND ');
+      // Delta rejects a row whose CHECK is NULL, so a nullable column must allow NULL explicitly.
+      const body = c.nullable ? `${q(c.name)} IS NULL OR ${conds.length > 1 ? `(${all})` : all}` : all;
+      checks.push({ name: `${t.name}_${c.name}_ck`, body: `CHECK (${body})`, type: c.physicalType });
+    }
+    for (const id of t.realizes) for (const r of model.objects.find((o) => o.id === id)?.rules ?? []) unenforced.push(`${t.name}: rule "${r.name}"`);
     const fks: Con[] = [];
     const omitted: string[] = [];
     for (const fk of t.foreignKeys ?? []) {
@@ -165,7 +191,7 @@ function render(model: ModelDoc, registry: RegistryView | undefined, options: Dd
       else fks.push({ name, body: `FOREIGN KEY (${cols(t, fk.columns)}) REFERENCES ${tableName(fk.references.table)} (${refCols})` });
     }
     const pk = t.primaryKey?.length ? { name: `${t.name}_pk`, body: `PRIMARY KEY (${cols(t, t.primaryKey)})` } : undefined;
-    return { t, full: tableName(t.id), comment: description(t.realizes[0]), defs, loose, comments, pk, checks, fks, omitted };
+    return { t, full: tableName(t.id), comment: description(t.realizes[0]), defs, loose, comments, pk, checks, fks, omitted, unenforced };
   });
 }
 
@@ -191,9 +217,10 @@ function createOf(x: Table): string[] {
   return [create, ...x.checks.map((c) => addCon(x.full, c))];
 }
 
-function sql(model: ModelDoc, path: string, what: string, statements: string[]): Artifact {
+function sql(model: ModelDoc, path: string, what: string, statements: string[], unenforced: string[] = []): Artifact {
   const header = `-- Generated by STC ddl-databricks ${VERSION} from model '${model.model.id}'${what}. Do not edit; change the model and recompile.\n`;
-  return { path, mediaType: 'application/sql', content: header + statements.map((s) => `\n${s}\n`).join('') };
+  const notes = unenforced.length ? `--\n-- Rules in the model that this DDL does not enforce:\n${unenforced.map((u) => `--   ${u.replace(/\s+/g, ' ')}\n`).join('')}` : '';
+  return { path, mediaType: 'application/sql', content: header + notes + statements.map((s) => `\n${s}\n`).join('') };
 }
 
 const INTS = ['TINYINT', 'SMALLINT', 'INT', 'BIGINT'];
@@ -225,6 +252,8 @@ function tempName(name: string, taken: Set<string>, ns: NamingStandard = {}): st
  * on new columns, then on existing ones, dropped and re-added constraints, destructive drops, then new FKs (last, so
  * every referenced table and key exists). A non-widening type change adds the new column in expand (under a temporary
  * name while an old column holds its name) and drops the old one in contract, so the team can fill the new one from it.
+ * Delta refuses to rename, retype or drop a column a CHECK names, so changed CHECKs are dropped first of all in expand
+ * and added after every column change in contract (D74).
  */
 function alter(
   from: ModelDoc,
@@ -238,6 +267,15 @@ function alter(
   const changes = diff(from, model, modelKind).filter((c) => c.section === 'physical');
   // Delta cannot re-partition in place.
   const recreate = new Set(changes.filter((c) => c.entity === 'physicalObject' && c.fields?.some((f) => f.path === '/partitionBy')).map((c) => c.id));
+  // Nor can a table move to another catalog or schema.
+  const place = (x: Table): string => x.full.slice(0, -q(x.t.name).length);
+  const moved = new Set(tables.filter((b) => before.has(b.t.id) && place(before.get(b.t.id)!) !== place(b)).map((b) => b.t.id));
+  for (const id of moved) {
+    recreate.add(id);
+    if (!changes.some((c) => c.entity === 'physicalObject' && c.id === id)) changes.push({ kind: 'changed', section: 'physical', entity: 'physicalObject', id });
+  }
+  /** Before 1.12 CHECKs were off unless a flag asked for them, so such a version does not say whether they are deployed. */
+  const unsure = options.checks === undefined && from.settings.ddl?.checks === undefined && Number(from.formatVersion.split('.')[1]) < 12;
   const surviving = (id: string): boolean => before.has(id) && after.has(id) && !recreate.has(id);
   const column = (x: Table, id: string): PhysicalObject['columns'][number] => x.t.columns.find((c) => c.id === id)!;
 
@@ -247,16 +285,16 @@ function alter(
   };
   const renames: string[] = [], dropFks: string[] = [], alters: string[] = [], creates: string[] = [];
   const fills: string[] = [], tightens: string[] = [], dropCons: string[] = [], addCons: string[] = [], destructive: string[] = [], addFks: string[] = [];
-  const retypes: string[] = [];
+  const retypes: string[] = [], dropChecks: string[] = [], addChecks: string[] = [];
   const unfilled: { table: string; column: string }[] = [];
   /** Per table, lower-cased names a temporary column must avoid; retyped column IDs skip the comment pass. */
   const taken = new Map<string, Set<string>>();
   const retyped = new Set<string>();
   const setNotNull = (x: Table, name: string): string => `ALTER TABLE ${x.full} ALTER COLUMN ${q(name)} SET NOT NULL;`;
-  const constraints = (xs: Con[], ys: Con[], full: string, drop: string[], add: string[]): void => {
-    const key = (c: Con): string => `${c.name}\u0000${c.body}`;
+  const constraints = (xs: Con[], ys: Con[], full: string, drop: string[], add: string[], old = full): void => {
+    const key = (c: Con): string => `${c.name}\u0000${c.body}\u0000${c.type ?? ''}`;
     const [ka, kb] = [new Set(xs.map(key)), new Set(ys.map(key))];
-    for (const x of xs) if (!kb.has(key(x))) drop.push(`ALTER TABLE ${full} DROP CONSTRAINT ${q(x.name)};`);
+    for (const x of xs) if (!kb.has(key(x))) drop.push(`ALTER TABLE ${old} DROP CONSTRAINT ${q(x.name)};`);
     for (const y of ys) if (!ka.has(key(y))) add.push(addCon(full, y));
   };
 
@@ -264,7 +302,14 @@ function alter(
     if (c.entity === 'physicalObject') {
       const [a, b] = [before.get(c.id), after.get(c.id)];
       if (a && !surviving(c.id)) {
-        refuse(c.id, recreate.has(c.id) ? `Table ${a.full} changes its partitioning, so it would be dropped and recreated.` : `Table ${a.full} would be dropped.`);
+        refuse(
+          c.id,
+          b && moved.has(c.id)
+            ? `Table ${a.full} moves to ${b.full}, so it would be dropped and recreated. If it is already deployed there, pass --catalog and --schema to alter it in place.`
+            : recreate.has(c.id)
+              ? `Table ${a.full} changes its partitioning, so it would be dropped and recreated.`
+              : `Table ${a.full} would be dropped.`,
+        );
         destructive.push(`DROP TABLE ${a.full};`);
       }
       if (b && !surviving(c.id)) {
@@ -339,8 +384,18 @@ function alter(
     for (const c of b.t.columns)
       if (a.comments.has(c.id) && !retyped.has(c.id) && a.comments.get(c.id) !== b.comments.get(c.id)) alters.push(`ALTER TABLE ${b.full} ALTER COLUMN ${q(c.name)} COMMENT ${lit(b.comments.get(c.id) ?? '')};`);
     constraints(a.fks, b.fks, b.full, dropFks, addFks);
-    constraints([...(a.pk ? [a.pk] : []), ...a.checks], [...(b.pk ? [b.pk] : []), ...b.checks], b.full, dropCons, addCons);
+    constraints(a.pk ? [a.pk] : [], b.pk ? [b.pk] : [], b.full, dropCons, addCons);
+    // Dropped under the old table name: these run before the renames.
+    if (unsure) {
+      dropChecks.push(...a.checks.map((c) => `ALTER TABLE ${a.full} DROP CONSTRAINT IF EXISTS ${q(c.name)};`));
+      addChecks.push(...b.checks.map((c) => addCon(b.full, c)));
+    } else constraints(a.checks, b.checks, b.full, dropChecks, addChecks, a.full);
   }
+  if (unsure && dropChecks.length)
+    dropChecks.unshift(
+      '-- The earlier version does not say whether its CHECK constraints are deployed, so they are all dropped here and\n-- the current ones are added in alter.contract.sql. Save the CHECK constraints setting in the model to stop this.',
+    );
+  if (addChecks.length) addChecks.unshift('-- Adding a CHECK constraint fails if existing rows break the rule: fix those rows first, or compile with --no-checks.');
   const list = unfilled.map((u) => `${u.table}.${u.column}`).join(', ');
   const backfill = unfilled.length
     ? [
@@ -357,8 +412,8 @@ function alter(
       ]
     : [];
   return {
-    expand: [...renames, ...dropFks, ...alters, ...creates],
-    contract: [...fills, ...tightens, ...dropCons, ...addCons, ...destructive, ...retypes, ...addFks],
+    expand: [...dropChecks, ...renames, ...dropFks, ...alters, ...creates],
+    contract: [...fills, ...tightens, ...dropCons, ...addCons, ...destructive, ...retypes, ...addChecks, ...addFks],
     refusals,
     backfill,
   };

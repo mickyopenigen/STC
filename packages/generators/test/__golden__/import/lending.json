@@ -278,6 +278,14 @@
     "modelId": "servicing",
     "ops": [
       {
+        "op": "updateSettings",
+        "set": {
+          "ddl": {
+            "catalog": "lending"
+          }
+        }
+      },
+      {
         "op": "addVvl",
         "id": "vvl_channel",
         "name": "Channel",
@@ -637,7 +645,7 @@
       "category": "lost",
       "table": "repayment",
       "item": "checks",
-      "message": "Source [{\"name\":\"repayment_amount_ck\",\"expr\":\"amount > 0\"},{\"name\":\"repayment_channel_ck\",\"column\":\"channel\",\"in\":[\"BRANCH\",\"ONLINE\",\"DIRECT_DEBIT\"]}]; regenerated [{\"name\":\"repayment_channel_ck\",\"column\":\"channel\",\"in\":[\"BRANCH\",\"ONLINE\",\"DIRECT_DEBIT\"]}]."
+      "message": "Source [{\"name\":\"repayment_amount_ck\",\"expr\":\"amount > 0\"},{\"name\":\"repayment_channel_ck\",\"column\":\"channel\",\"in\":[\"BRANCH\",\"ONLINE\",\"DIRECT_DEBIT\"]}]; regenerated [{\"name\":\"repayment_channel_ck\",\"column\":\"channel\",\"orNull\":true,\"in\":[\"BRANCH\",\"ONLINE\",\"DIRECT_DEBIT\"]}]."
     },
     {
       "category": "changed",

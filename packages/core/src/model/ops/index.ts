@@ -25,6 +25,7 @@ import { updateAttribute } from './updateAttribute.js';
 import { updateDiagram } from './updateDiagram.js';
 import { updateObject } from './updateObject.js';
 import { updateRelationship } from './updateRelationship.js';
+import { updateSettings } from './updateSettings.js';
 import { updateVvl } from './updateVvl.js';
 import { updateVvlValue } from './updateVvlValue.js';
 import { guardPhysical } from './util.js';
@@ -57,4 +58,5 @@ export const modelOps: OpFamily<ModelDoc, ModelOp> = guardPhysical({
   removeDiagram,
   addImport,
   removeImport,
+  updateSettings,
 });

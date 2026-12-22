@@ -470,7 +470,7 @@
       "category": "changed",
       "table": "REMINDER",
       "item": "checks",
-      "message": "Source [{\"name\":\"CK_REM_STAT\",\"column\":\"STAT_CD\",\"in\":[\"OPEN\",\"SENT\"]}]; regenerated [{\"name\":\"REMINDER_STAT_CD_ck\",\"column\":\"STAT_CD\",\"in\":[\"OPEN\",\"SENT\"]}]."
+      "message": "Source [{\"name\":\"CK_REM_STAT\",\"column\":\"STAT_CD\",\"in\":[\"OPEN\",\"SENT\"]}]; regenerated [{\"name\":\"REMINDER_STAT_CD_ck\",\"column\":\"STAT_CD\",\"orNull\":true,\"in\":[\"OPEN\",\"SENT\"]}]."
     },
     {
       "category": "changed",

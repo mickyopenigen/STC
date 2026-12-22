@@ -387,11 +387,12 @@ export const CODES = {
     severity: 'error',
     gates: ['check'],
     description:
-      'An alter-mode DDL compile would drop a table or column, change a column type other than by widening, or re-partition a table; refused unless allowDestructive.',
+      'An alter-mode DDL compile would drop a table or column, change a column type other than by widening, re-partition a table, or move it to another catalog or schema; refused unless allowDestructive.',
     fix: 'Review the data impact, then compile again with --allow-destructive, or revert the model change.',
     explain:
-      'In alter mode the DDL target compares two physical layers and emits ALTER statements. Dropping a table or column, changing a type other than by widening, or re-partitioning can lose data, so it is refused by default. ' +
-      'If the model change is intended, review the data impact and compile again with --allow-destructive; otherwise revert the change that caused it.',
+      'In alter mode the DDL target compares two physical layers and emits ALTER statements. Dropping a table or column, changing a type other than by widening, re-partitioning, or moving a table to another catalog or schema can lose data, so it is refused by default. ' +
+      'If the model change is intended, review the data impact and compile again with --allow-destructive; otherwise revert the change that caused it. ' +
+      'If the tables are already in the new catalog and schema, pass --catalog and --schema to alter them in place.',
   },
   ALTER_NEEDS_BACKFILL: {
     severity: 'warning',

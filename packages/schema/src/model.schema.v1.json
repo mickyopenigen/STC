@@ -318,6 +318,27 @@
             }
           }
         },
+        "ddl": {
+          "title": "DdlSettings",
+          "description": "Defaults for stc compile ddl-databricks and the VS Code Compile command; a CLI flag wins over them. Additive: model formatVersion 1.12 (D74).",
+          "type": "object",
+          "properties": {
+            "catalog": {
+              "description": "Unity Catalog catalog of this model's tables. Default: main.",
+              "$ref": "#/$defs/catalogName"
+            },
+            "schema": {
+              "description": "Schema of this model's tables. Default: the model ID.",
+              "$ref": "#/$defs/catalogName"
+            },
+            "checks": {
+              "description": "Emit CHECK constraints from valid value lists and min/max. Default: true.",
+              "type": "boolean"
+            }
+          },
+          "minProperties": 1,
+          "additionalProperties": false
+        },
         "tags": {
           "description": "Declared object tags. When present, an object tag outside this list is TAG_UNDECLARED, a warning (D66).",
           "$ref": "#/$defs/tags"
@@ -335,6 +356,11 @@
         }
       },
       "additionalProperties": false
+    },
+    "catalogName": {
+      "description": "A Unity Catalog name: no spaces, periods or slashes.",
+      "type": "string",
+      "pattern": "^[^\\s./]+$"
     },
     "namingStandard": {
       "title": "NamingStandard",
