@@ -62,7 +62,7 @@ function subtypes(input: ObjectInput, ctx: PhysCtx, rollup: boolean): ObjectInpu
     // D68: under rollup the root's history decides; under split each kind table versions on its own.
     if (p?.history && rollup) ctx.ignored(`${sp}/physicalization/history`, s.id, `${s.id} keeps history (${p.history}) but is rolled up into ${o.id}'s table, so ${o.id}'s history setting decides for it.`, `Turn off history on ${s.id}; set it on ${o.id} instead.`, physicalizationFix(ctx.model, `${sp}/physicalization/history`, `Turn off history on ${s.id}`));
     const q = p?.params;
-    if (rollup && (q?.partitionBy || q?.clusterBy || q?.tableProperties || q?.surrogateKey || q?.auditColumns || q?.scd2)) {
+    if (rollup && (q?.tableName || q?.partitionBy || q?.clusterBy || q?.tableProperties || q?.surrogateKey || q?.auditColumns || q?.scd2)) {
       ctx.ignored(`${sp}/physicalization/params`, s.id, `${s.id} is rolled up into ${o.id}'s table, so only params.columns apply to it.`, `Remove every param except columns from ${s.id}.`);
     }
   }

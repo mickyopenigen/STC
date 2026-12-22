@@ -122,7 +122,7 @@ export function objectTable(o: ModelObject, path: string, ctx: PhysCtx, pattern:
   const primaryKey = sk.length ? sk.map((c) => c.id) : scd2 && keys.length ? [...keys, versions[0]!.id] : keys;
   return {
     id,
-    name: ctx.name(tableName(o.name, ns), `${path}/name`, o.id),
+    name: params.tableName !== undefined ? ctx.name(params.tableName, `${paramsPath}/tableName`, o.id) : ctx.name(tableName(o.name, ns), `${path}/name`, o.id),
     realizes: [o.id],
     // A 1:1 table with history keeps generatedBy scd2 (its pattern before D68), so existing physical layers are unchanged.
     generatedBy: { pattern: pattern === '1:1' && scd2 ? 'scd2' : pattern, engineVersion: ctx.engineVersion },

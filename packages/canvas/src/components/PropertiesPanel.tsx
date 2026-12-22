@@ -437,6 +437,12 @@ function ObjectParamsForm({ object, via, onChange }: { object: ModelObject; via:
   const attrs: Options = object.attributes.map((a) => [a.id, a.name] as const);
   return (
     <>
+      {show('tableName') && (
+        <>
+          <Field def={{ key: 'tableName', label: m.tableName.title, kind: 'text', help: m.tableName.description }} value={params.tableName} onCommit={set('tableName')} />
+          {!uses('tableName') && <Ignored m={m.tableName} />}
+        </>
+      )}
       {show('surrogateKey') && (
         <Group m={m.surrogateKey} ignored={!uses('surrogateKey')}>
           <Field
