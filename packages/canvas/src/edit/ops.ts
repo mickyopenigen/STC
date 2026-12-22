@@ -139,7 +139,8 @@ export interface ConnectEnd {
 
 /**
  * A 1:N relationship with the parent on the one side (`from`, SPEC §6), so the child holds the FK. Each parent has
- * zero or more; each child belongs to exactly one (#220). Named after child, then parent; no pattern (D62). With a
+ * zero or more; each child belongs to exactly one (#220), or at most one
+ * when an object links to itself: the top of a tree has no parent (#261). Named after child, then parent; no pattern (D62). With a
  * child attribute, that attribute is declared as the FK (fkOf, D43) of the parent's key, in the same batch.
  */
 export function connect(doc: ModelDoc, child: ConnectEnd, parent: ConnectEnd): ModelOpBatch {
@@ -147,7 +148,7 @@ export function connect(doc: ModelDoc, child: ConnectEnd, parent: ConnectEnd): M
   const [to, from] = [owner(child), owner(parent)];
   const name = [to, from].map((id) => doc.objects.find((o) => o.id === id)?.name ?? id).join(' ');
   const id = uniqueId('rel', name, new Set(doc.relationships.map((r) => r.id)));
-  const add: ModelOp = { op: 'addRelationship', id, name, from, to, cardinality: '1:N', fromOptional: true, toOptional: false };
+  const add: ModelOp = { op: 'addRelationship', id, name, from, to, cardinality: '1:N', fromOptional: true, toOptional: from === to };
   if (!child.attr) return [add];
   return [add, { op: 'updateAttribute', id: child.attr, set: { fkOf: { relationship: id, ...(parent.attr ? { attr: parent.attr } : {}) } } }];
 }
