@@ -139,10 +139,48 @@ describe('ddl-databricks alter mode', () => {
       Object.assign(attr(m, 'att_opened_on'), { logicalType: 'string' });
       Object.assign(attr(m, 'att_interest_rate'), { scale: 2 });
     });
-    expect(alter(m).refusals.map((d) => d.objectId)).toEqual(['tbl_loan', 'col_account__opened_on']);
+    expect(alter(m).refusals.map((d) => d.objectId)).toEqual(['tbl_loan', 'col_account__opened_on', null]);
     const allowed = alter(m, { allowDestructive: true });
-    expect(allowed.refusals).toEqual([]);
+    expect(allowed.refusals.map((d) => d.code)).toEqual(['ALTER_NEEDS_BACKFILL']);
     golden('alter-destructive', allowed.artifacts);
+  });
+
+  it('re-adds a narrowed NOT NULL column in expand under a temporary name, and drops, renames and sets NOT NULL in contract (#170)', () => {
+    const narrow = (newName?: string) =>
+      next((m) => {
+        Object.assign(attr(m, 'att_opened_on'), { logicalType: 'string', ...(newName ? { name: newName } : {}) });
+      });
+    const refused = alter(narrow());
+    expect(refused.refusals.map((d) => [d.code, d.objectId])).toEqual([
+      ['DDL_DESTRUCTIVE_CHANGE', 'col_account__opened_on'],
+      ['ALTER_NEEDS_BACKFILL', null],
+    ]);
+    const r = alter(narrow(), { allowDestructive: true });
+    expect(r.refusals.map((d) => [d.code, d.details])).toEqual([['ALTER_NEEDS_BACKFILL', { columns: [{ table: 'account', column: 'opened_on_new' }] }]]);
+    const [expand, contract] = r.artifacts.map((a) => a.content.split('\n').filter((l) => l.startsWith('ALTER')));
+    const t = 'ALTER TABLE `main`.`product`.`account`';
+    expect(expand).toEqual([`${t} ADD COLUMN \`opened_on_new\` STRING;`]);
+    expect(contract).toEqual([`${t} DROP COLUMN \`opened_on\`;`, `${t} RENAME COLUMN \`opened_on_new\` TO \`opened_on\`;`, `${t} ALTER COLUMN \`opened_on\` SET NOT NULL;`]);
+
+    // The temporary name fits maxLength and skips reserved words, case-insensitively; a nullable column needs no fill.
+    const tight = alter(
+      next((m) => {
+        m.settings.namingStandard = { maxLength: 14, reservedWords: ['MATURITY_D_NEW'] };
+        Object.assign(attr(m, 'att_maturity_date'), { logicalType: 'string' });
+      }),
+      { allowDestructive: true },
+    );
+    expect(tight.refusals).toEqual([]);
+    expect(tight.artifacts.map((a) => a.content.split('\n').filter((l) => l.startsWith('ALTER')))).toEqual([
+      ['ALTER TABLE `main`.`product`.`loan` ADD COLUMN `maturity_new2` STRING;'],
+      ['ALTER TABLE `main`.`product`.`loan` DROP COLUMN `maturity_date`;', 'ALTER TABLE `main`.`product`.`loan` RENAME COLUMN `maturity_new2` TO `maturity_date`;'],
+    ]);
+    // A rename with a free target name needs no temporary name: the old column keeps its own until contract.
+    const renamed = alter(narrow('Opened text'), { allowDestructive: true });
+    expect(renamed.artifacts.map((a) => a.content.split('\n').filter((l) => l.startsWith('ALTER')))).toEqual([
+      [`${t} ADD COLUMN \`opened_text\` STRING;`],
+      [`${t} DROP COLUMN \`opened_on\`;`, `${t} ALTER COLUMN \`opened_text\` SET NOT NULL;`],
+    ]);
   });
 
   it.each(['DDL_DESTRUCTIVE_CHANGE', 'ALTER_NEEDS_BACKFILL'])('runs the %s catalogue fixture from core', (code) => {

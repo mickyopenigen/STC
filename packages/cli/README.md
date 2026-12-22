@@ -465,7 +465,8 @@ its header). Run them in order, with your own fill in between:
 2. **The fill is yours.** Existing rows have no value in the new columns. STC never generates the `UPDATE` or
    `MERGE`, because the fill can carry business rules only your team knows.
 3. `alter.contract.sql`: `SET NOT NULL` on the new columns, then on existing columns that become `NOT NULL`,
-   dropped and re-added constraints (primary-key swaps, CHECKs), destructive drops, then new FKs.
+   dropped and re-added constraints (primary-key swaps, CHECKs), destructive drops, the rename and `SET NOT NULL` of
+   re-typed columns, then new FKs.
 
 When the contract file sets `NOT NULL` on new columns, the compile warns `ALTER_NEEDS_BACKFILL` (exit 0, both files
 written), naming each `table.column`; `--json` lists them in `details.columns` so a pipeline can build a checklist.
@@ -504,8 +505,12 @@ $ stc compile ddl-databricks product/product.model.json --mode alter --from main
 A dropped table or column, a type change that is not a widening (integers up, `FLOAT` to `DOUBLE`, `DATE` to
 `TIMESTAMP_NTZ`, `DECIMAL` keeping or growing scale and integer digits), or a partitioning change (the table is
 dropped and recreated) is refused with `DDL_DESTRUCTIVE_CHANGE` (exit 1, nothing written) unless
-`--allow-destructive`; the drop then goes in the contract file, and a narrowed column is dropped and re-added there
-(its `SET NOT NULL` fails if the table has rows: the old values are gone). A `--from` that is neither a file nor a
+`--allow-destructive`; the drop then goes in the contract file. A type change that is not a widening adds the new
+column (nullable) in the expand file and keeps the old one, so your fill can convert the old values by your own
+rules; the contract file drops the old column, renames the new one, then sets `NOT NULL`. While the old column still
+holds the name, the new one gets a temporary name: `<name>_new` (then `_new2`, `_new3`, ...), cut to fit
+`namingStandard.maxLength` and never a reserved word or another column's name. A `NOT NULL` one is listed by that
+temporary name in `ALTER_NEEDS_BACKFILL`, since that is the column you fill. A `--from` that is neither a file nor a
 known ref exits 3.
 
 ```json
