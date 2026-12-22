@@ -2,6 +2,7 @@
 // The TextDocument is the source of truth: the canvas sends op batches, the host applies them through core and
 // writes the result back as one minimal edit (one undo step), then posts fresh state.
 import { applyModelText, CODES, load, modelKind, validateText, type Diagnostic, type RegistryView } from '@stc/core';
+import { vvlUsesElsewhere } from '@stc/core/query';
 import type { CanvasToHost, GhostObject, HostToCanvas, ImportedVvl, StateMessage } from '@stc/canvas';
 import type { ModelDoc } from '@stc/schema';
 
@@ -24,6 +25,7 @@ export function buildState(text: string, version: number, registry?: RegistryVie
   const diagnostics = withHints(validateText('model', text, { gate: 'validate', registry }));
   const ghosts = loaded.ok && registry ? ghostsFor(loaded.doc, registry) : [];
   const importedVvls = loaded.ok && registry ? importedVvlsFor(loaded.doc, registry) : [];
+  const usesElsewhere = loaded.ok && registry ? vvlUsesElsewhere(loaded.doc, registry) : [];
   return {
     type: 'state',
     version,
@@ -33,6 +35,7 @@ export function buildState(text: string, version: number, registry?: RegistryVie
     physicalStale: diagnostics.some((d) => d.code === 'PHYSICAL_DRIFT' || d.code === 'PHYSICAL_ENGINE_VERSION'),
     ...(ghosts.length ? { ghosts } : {}),
     ...(importedVvls.length ? { importedVvls } : {}),
+    ...(usesElsewhere.length ? { vvlUsesElsewhere: usesElsewhere } : {}),
   };
 }
 
@@ -91,6 +94,7 @@ export class Session {
   /** Op batches run one at a time, so each sees the version the previous one produced. */
   private queue: Promise<void> = Promise.resolve();
   private postedVersion = -1;
+  private last: StateMessage | undefined;
   private pendingLandscape = false;
 
   constructor(
@@ -104,7 +108,8 @@ export class Session {
     const registry = await this.registry();
     const version = this.doc.version;
     this.postedVersion = version;
-    this.post(buildState(this.doc.getText(), version, registry));
+    this.last = buildState(this.doc.getText(), version, registry);
+    this.post(this.last);
     if (this.pendingLandscape) this.showLandscape();
   }
 
@@ -117,6 +122,14 @@ export class Session {
   /** For (debounced) document changes: skips the version an op batch already posted (the canvas's own echo). */
   async refresh(): Promise<void> {
     if (this.doc.version !== this.postedVersion) await this.postState();
+  }
+
+  /** Another model or the registry changed: posts state again only when that changes who uses this model's lists. */
+  async refreshUses(): Promise<void> {
+    if (!this.last?.doc) return;
+    const registry = await this.registry();
+    const uses = registry ? vvlUsesElsewhere(this.last.doc, registry) : [];
+    if (JSON.stringify(uses) !== JSON.stringify(this.last.vvlUsesElsewhere ?? [])) await this.postState();
   }
 
   /** Handles one canvas message; resolves once its effects (edit, posts) are done. */

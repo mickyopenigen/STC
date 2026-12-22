@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import type { ModelDoc } from '@stc/schema';
 import { describe, expect, it } from 'vitest';
 import { applyOps as applyOpsFn, applyText, createRegistryView, load, modelKind, physicalizeText, registryKind } from '../src/index.js';
-import { diagramView, drivenBy, fkMappings, vvlKey, vvlUsage } from '../src/query/index.js';
+import { diagramView, drivenBy, fkMappings, vvlKey, vvlUsage, vvlUsesElsewhere } from '../src/query/index.js';
 
 const models = new URL('../../../examples/retail-lending/models/', import.meta.url);
 const reg = load(readFileSync(new URL('registry.json', models), 'utf8'), registryKind);
@@ -35,6 +35,20 @@ describe('vvlUsage', () => {
     const usage = vvlUsage(docOf(r.text), registry);
     expect(usage.has('reference:vvl_currency')).toBe(false);
     expect(usage.get('reference:vvl_country')).toHaveLength(1);
+  });
+
+  it('names where other registered models use this one\'s VVLs, including an import no attribute uses', () => {
+    const reference = docs.get('reference')!;
+    const product = structuredClone(docs.get('product')!);
+    product.imports = [{ model: 'reference', vvls: ['vvl_country', 'vvl_currency', 'vvl_product_type'] }];
+    const uses = vvlUsesElsewhere(reference, createRegistryView(reg.doc, new Map(docs).set('product', product)));
+    expect(uses).toEqual([
+      { vvlId: 'vvl_country', modelId: 'customer', modelName: 'Customer', objectName: 'Address', attributeName: 'Country', path: '/objects/0/attributes/4/vvlRef' },
+      { vvlId: 'vvl_currency', modelId: 'product', modelName: 'Product', objectName: 'Account', attributeName: 'Currency', path: '/objects/0/attributes/2/vvlRef' },
+      { vvlId: 'vvl_product_type', modelId: 'product', modelName: 'Product', objectName: 'Loan', attributeName: 'Product type', path: '/objects/1/attributes/1/vvlRef' },
+      { vvlId: 'vvl_country', modelId: 'product', modelName: 'Product', path: '/imports/0/vvls/0' },
+    ]);
+    expect(vvlUsesElsewhere(product, registry)).toEqual([]);
   });
 
   it('keys a local or qualified ref the same way', () => {
