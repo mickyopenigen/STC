@@ -77,7 +77,7 @@ export function where(doc: ModelDoc, pointer: string): string {
     if (/^\d+$/.test(k)) {
       const name = (node as { name?: unknown } | undefined)?.name;
       if (typeof name === 'string' && !inParams) out.push(name);
-    } else if (!UNNAMED.has(k)) out.push(label(k));
+    } else if (!UNNAMED.has(k) && !(k === 'physicalization' && keys.includes('history'))) out.push(label(k)); // Keep history sits outside Physicalization
   }
   return out.join(' › ') || 'Model';
 }
@@ -207,7 +207,7 @@ export function plainText(doc: ModelDoc, d: Diagnostic): string | undefined {
   // The one PHYS_PARAM_INVALID at the object itself: a table per kind, and no key to link the kinds by. With history only a business key will do (D68).
   if (d.code === 'PHYS_PARAM_INVALID' && d.path === `/objects/${doc.objects.indexOf(o)}` && root.physicalization?.pattern === 'subtype.split')
     return o.physicalization?.history === 'scd2'
-      ? `${o.name} keeps history, so each of its kinds links to it by its key, and it has none. Set Key to Primary on an attribute, or set History to None.`
+      ? `${o.name} keeps history, so each of its kinds links to it by its key, and it has none. Set Key to Primary on an attribute, or set Keep history to No.`
       : `Each kind of ${o.name} links to it by its key, and it has none. Set Key to Primary on an attribute, or set ${KEY_KIND} under Physicalization.`;
   if (d.path.endsWith('surrogateKey/strategy')) {
     if (d.code === 'PHYS_PARAM_INVALID') return `${o.name} keeps history but has no key, so its versions cannot be told apart. Set Key to Primary on an attribute, or set ${KEY_KIND} to a generated number or UUID.`;
@@ -216,11 +216,11 @@ export function plainText(doc: ModelDoc, d: Diagnostic): string | undefined {
   if (d.code !== 'PHYS_PARAM_IGNORED') return undefined;
   if (d.path.endsWith('/physicalization/pattern')) return `${o.name} has no kinds, so its "Store kinds as" setting is ignored and it is stored in its own table. Reset it, or make another object a kind of ${o.name}.`;
   if (d.path.endsWith('/params/discriminatorColumn')) return `${o.name}: Kind column name only applies when kinds are stored as one table for all kinds, so it is ignored. Clear it.`;
-  if (d.path.endsWith('/params/scd2')) return `${o.name}: ${objectParams.scd2.title} only apply when it keeps history, so they are ignored. Clear them, or set History to Keep every version.`;
+  if (d.path.endsWith('/params/scd2')) return `${o.name}: ${objectParams.scd2.title} only apply when it keeps history, so they are ignored. Clear them, or set Keep history to "Keep every version (SCD2)".`;
   if (root === o) return undefined;
   const sup = root.name;
   const rolled = `${o.name} is stored in ${sup}'s table (one table for all kinds)`;
-  if (d.path.endsWith('/physicalization/history')) return `${rolled}, so ${sup}'s history setting decides for it. Turn history off on ${o.name}.`;
+  if (d.path.endsWith('/physicalization/history')) return `${rolled}, so ${sup}'s Keep history setting decides for it. Set Keep history to No on ${o.name}.`;
   if (d.path.endsWith('/physicalization/params')) return `${rolled}, so only its column names can be changed. Clear its other settings.`;
   if (d.path.endsWith('/params/surrogateKey')) return `${o.name} shares ${sup}'s key, so it cannot have its own surrogate key. Clear it.`;
   return undefined;

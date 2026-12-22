@@ -293,9 +293,9 @@ const steps = {
   'obj-temporal': async () => {
     const options = await field('Keep history').locator('option').allInnerTexts();
     const rej = await choose('Keep history', 'scd2');
-    const v = (await obj('Customer')).temporalPattern;
-    const ok = options.join() === 'Overwrite (not set),Keep every version (SCD2),Snapshot,Event log' && v === 'scd2';
-    return (ok ? PASS : FAIL)(`Options: ${options.join(', ')}; temporalPattern = ${v} ${rej}`);
+    const v = (await obj('Customer')).physicalization?.history;
+    const ok = options.join() === 'No,Keep every version (SCD2)' && v === 'scd2';
+    return (ok ? PASS : FAIL)(`Options: ${options.join(', ')}; physicalization.history = ${v} ${rej}`);
   },
   'obj-bk': async () => {
     const key = await pop().getByText(/^Key: /).innerText();
@@ -819,7 +819,7 @@ const steps = {
     const was = (await obj('Customer')).physicalization;
     const rej = await act(async () => {
       if (was?.pattern !== '1:1') await p.selectOption('1:1');
-      await region.getByLabel('History', { exact: true }).selectOption('scd2');
+      await field('Keep history').selectOption('scd2');
     });
     const v = (await obj('Customer')).physicalization;
     return (v?.pattern === '1:1' && v.history === 'scd2' ? PASS : FAIL)(`Options: ${o.join(', ')}; was ${JSON.stringify(was)}, now ${JSON.stringify(v)} ${rej}`);
@@ -1233,8 +1233,8 @@ const steps = {
     const offered = [];
     for (const name of ['Account', 'Loan Account']) {
       await openProps(name);
-      offered.push((await field('History').locator('option').allInnerTexts()).join(' / '));
-      rej += await choose('History', 'scd2');
+      offered.push((await field('Keep history').locator('option').allInnerTexts()).join(' / '));
+      rej += await choose('Keep history', 'scd2');
     }
     await closeProps();
     const d = await doc();
@@ -1243,7 +1243,7 @@ const steps = {
     const shown = await table('loan_account').locator('.stc-row').allInnerTexts().catch(() => []);
     await layer('Logical');
     const versioned = (t) => ['valid_from', 'valid_to', 'is_current'].every((c) => cols(t).includes(c));
-    const ok = offered.every((o) => o === 'None / Keep every version (SCD2)') && versioned('account') && versioned('loan_account') && cols('loan_account').includes('loan_account_sk') && shown.some((r) => /loan_account_sk/.test(r)) && !rej;
+    const ok = offered.every((o) => o === 'No / Keep every version (SCD2)') && versioned('account') && versioned('loan_account') && cols('loan_account').includes('loan_account_sk') && shown.some((r) => /loan_account_sk/.test(r)) && !rej;
     return (ok ? PASS : FAIL)(`History options: ${offered.join(' | ')}; account: ${cols('account').join(', ')}; loan_account: ${cols('loan_account').join(', ')}${rej ? `; rejected ${rej}` : ''}.`);
   },
   // #181 (D70): kinds of kinds. Term Loan is a kind of Loan Account, which is a kind of Account; Account decides.
@@ -1258,7 +1258,7 @@ const steps = {
     rej += await addAttr('Term Months', 'integer');
     rej += await choose('Is a kind of', { label: 'Loan Account' });
     const said = await pop().getByText(/Stored with/).innerText().catch(() => '(no note)');
-    const history = await field('History').count();
+    const history = await field('Keep history').count();
     await openProps('Account');
     const options = await field('Is a kind of').locator('option').allInnerTexts();
     await closeProps();

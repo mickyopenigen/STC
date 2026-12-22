@@ -31,13 +31,13 @@ export const objectFields = (supertypes: Options): FieldDef[] => [
   { key: 'grain', label: 'Grain', kind: 'longtext', advanced: true },
   { key: 'volumeEstimate', label: 'Volume estimate', kind: 'number', advanced: true },
   {
-    key: 'temporalPattern',
+    // physicalization.history (D68), which the panel reads and writes. The object's temporalPattern is only a note and is not shown (#256).
+    key: 'history',
     label: 'Keep history',
-    kind: { options: [['scd2', 'Keep every version (SCD2)'], ['snapshot', 'Snapshot'], ['event', 'Event log']] },
-    unsetLabel: 'Overwrite (not set)',
+    kind: { options: [['scd2', 'Keep every version (SCD2)']] },
+    unsetLabel: 'No',
     advanced: true,
-    // Nothing generated reads it; physicalization.history (D68) is what adds the version columns.
-    help: 'A note for readers of the model; it changes no tables. To store every version in the table, set History under Physicalization.',
+    help: '"Keep every version" stores a new row each time a record changes, instead of overwriting the old one. It adds columns for when each version started, when it ended and which one is current, and by default a generated key for each version.',
   },
   { key: 'realizes', label: 'Implements (object IDs)', kind: 'list', advanced: true },
   {
