@@ -19,6 +19,7 @@ import {
 import type { SourceLocation } from '@stc/core/query';
 import type { CanvasToHost, HostToCanvas } from '@stc/canvas';
 import type { ModelDoc } from '@stc/schema';
+import { compileDdl, importDdl } from './ddl.js';
 import { workspaceRegistry, type ReadText } from './registry.js';
 import { batchEdit, minimalEdit, Session, withHints } from './session.js';
 
@@ -27,6 +28,7 @@ const VIEW_TYPE = 'stc.modelEditor';
 const DEBOUNCE_MS = 100;
 
 let problems: vscode.DiagnosticCollection;
+let output: vscode.OutputChannel;
 /** What Problems shows per document URI, with the core diagnostic behind each entry (for quick fixes and hovers). */
 const reported = new Map<string, [vscode.Diagnostic, Diagnostic][]>();
 
@@ -267,6 +269,53 @@ async function newModel(): Promise<void> {
   await vscode.commands.executeCommand('vscode.openWith', uri, VIEW_TYPE);
 }
 
+/** Asks for a .sql file (unless right-clicked), then where to save the new model; opens it on the canvas. */
+async function importDdlCommand(sqlUri?: vscode.Uri): Promise<void> {
+  sqlUri ??= (await vscode.window.showOpenDialog({ title: 'Choose a Databricks DDL file to import', filters: { 'SQL files': ['sql'] } }))?.[0];
+  if (!sqlUri) return;
+  const r = importDdl(new TextDecoder().decode(await vscode.workspace.fs.readFile(sqlUri)));
+  if (!r.ok) return void vscode.window.showErrorMessage(`Could not import this file: ${r.errors[0]!.message}`);
+  const uri = await vscode.window.showSaveDialog({
+    title: 'Save the new model as',
+    defaultUri: vscode.Uri.joinPath(sqlUri, '..', `${r.modelId}.model.json`),
+    filters: { 'STC model': ['model.json'] },
+  });
+  if (!uri) return;
+  // Create only (like `stc import ddl` without --into): never replace an existing model.
+  if (await vscode.workspace.fs.stat(uri).then(() => true, () => false))
+    return void vscode.window.showErrorMessage(`${vscode.workspace.asRelativePath(uri)} already exists. Choose a new file name.`);
+  await vscode.workspace.fs.writeFile(uri, new TextEncoder().encode(r.text));
+  await vscode.commands.executeCommand('vscode.openWith', uri, VIEW_TYPE);
+  const left = [...r.unmapped.map((u) => ['Not imported', u] as const), ...r.residuals.map((u) => ['Imported differently', u] as const)];
+  if (!left.length) return;
+  output.appendLine(`Import of ${vscode.workspace.asRelativePath(sqlUri)} into ${vscode.workspace.asRelativePath(uri)}:`);
+  for (const [what, u] of left) output.appendLine(`  ${what}: ${u.table ? `${u.table}: ` : ''}${u.item}: ${u.message}`);
+  if (await vscode.window.showWarningMessage(`${left.length} item(s) in the DDL could not be carried over exactly.`, 'Show details')) output.show();
+}
+
+/** Writes the model's Databricks DDL (deploy.sql and tables/*.sql) into a chosen folder and opens deploy.sql. */
+async function compileDdlCommand(modelUri?: vscode.Uri): Promise<void> {
+  modelUri ??= activeModelUri();
+  if (!modelUri) return void vscode.window.showWarningMessage('Open a *.model.json file first.');
+  const text = (await vscode.workspace.openTextDocument(modelUri)).getText();
+  const r = compileDdl(text, (await registryFor(modelUri))?.view);
+  if (!r.ok) {
+    setProblems(modelUri, text, withHints(r.errors));
+    return void vscode.window.showErrorMessage(`Fix the model first: ${r.errors[0]!.message} (see the Problems panel).`);
+  }
+  const [out] =
+    (await vscode.window.showOpenDialog({
+      title: 'Choose a folder for the SQL files',
+      openLabel: 'Save SQL here',
+      defaultUri: vscode.Uri.joinPath(modelUri, '..'),
+      canSelectFiles: false,
+      canSelectFolders: true,
+    })) ?? [];
+  if (!out) return;
+  for (const a of r.artifacts) await vscode.workspace.fs.writeFile(vscode.Uri.joinPath(out, a.path), new TextEncoder().encode(a.content));
+  await vscode.window.showTextDocument(vscode.Uri.joinPath(out, 'deploy.sql'));
+}
+
 /** Opens the active model's canvas (or the registry's first model) in the landscape view. */
 async function openRegistryLandscape(): Promise<void> {
   let uri = activeModelUri();
@@ -283,8 +332,10 @@ async function openRegistryLandscape(): Promise<void> {
 
 export function activate(context: vscode.ExtensionContext): TestApi | undefined {
   problems = vscode.languages.createDiagnosticCollection('stc');
+  output = vscode.window.createOutputChannel('STC');
   context.subscriptions.push(
     problems,
+    output,
     vscode.window.registerCustomEditorProvider(VIEW_TYPE, canvasProvider(context), { webviewOptions: { retainContextWhenHidden: true } }),
     vscode.commands.registerCommand('stc.newModel', newModel),
     vscode.commands.registerCommand('stc.validate', () => withActiveModel(validate)),
@@ -294,6 +345,8 @@ export function activate(context: vscode.ExtensionContext): TestApi | undefined 
     vscode.languages.registerCodeActionsProvider({ pattern: '**/*.model.json' }, quickFixes, { providedCodeActionKinds: [vscode.CodeActionKind.QuickFix] }),
     vscode.languages.registerHoverProvider({ pattern: '**/*.model.json' }, explainHover),
     vscode.commands.registerCommand('stc.openRegistryLandscape', openRegistryLandscape),
+    vscode.commands.registerCommand('stc.importDdl', importDdlCommand),
+    vscode.commands.registerCommand('stc.compileDdl', compileDdlCommand),
     vscode.commands.registerCommand('stc.reopenAsText', () => vscode.commands.executeCommand('workbench.action.reopenTextEditor')),
   );
   if (process.env.STC_EXTENSION_TEST !== '1') return undefined;

@@ -145,6 +145,9 @@ importers:
       '@stc/core':
         specifier: workspace:*
         version: link:../core
+      '@stc/generators':
+        specifier: workspace:*
+        version: link:../generators
       '@stc/schema':
         specifier: workspace:*
         version: link:../schema
