@@ -12,7 +12,7 @@ The examples use the fictional retail-lending fixture in `test/fixtures/lending/
 - **Diagnostics** carry `code`, `severity`, `path` (JSON pointer), `objectId`, `message`, and `opIndex` (apply) and
   `file` where they apply. Codes come from core's catalogue, plus two shell codes: `CLI_USAGE` (exit 2) and `CLI_IO` (exit 3).
   Most also carry a `hint` (the specific remedy) and some carry `fixes`: `[{ title, ops, physicalize? }]`, an op batch
-  for that file that clears the diagnostic (run `stc physicalize` after it when `physicalize` is true). A fix for an
+  for that file that clears the diagnostic (run `stc physicalize` after it when `physicalize` is set; `"required"` means the fix is only good if that succeeds). A fix for an
   `OP_*` code includes the failing op and replaces it in its batch. `stc explain <CODE>` prints the long form.
 - **Human diagnostics** are grouped by file: `severity CODE path (op n): message`, then an indented `fix:` line (the
   hint, else the code's generic fix).

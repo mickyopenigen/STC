@@ -9,10 +9,13 @@ import {
   applyText,
   attachRanges,
   CODES,
+  load,
+  modelKind,
   parseJson,
   physicalizeText,
   pointerSpan,
   slugify,
+  unpinNames,
   validateText,
   type Diagnostic,
   type Fix,
@@ -99,6 +102,13 @@ const quickFixes: vscode.CodeActionProvider = {
         a.command = { command: 'stc.applyFix', title: fix.title, arguments: [document.uri, document.version, fix] };
         actions.set(fix.title, a);
       }
+    }
+    const pinned = stc.filter((v) => v.code === 'NAMING_STYLE' && coreDiagnostic(document.uri, v)?.path.includes('/physicalization/'));
+    if (pinned.length) {
+      const a = new vscode.CodeAction('Follow the logical names in the whole model', vscode.CodeActionKind.QuickFix);
+      a.diagnostics = pinned;
+      a.command = { command: 'stc.unpinNames', title: a.title, arguments: [document.uri] };
+      actions.set(a.title, a);
     }
     return [...actions.values()];
   },
@@ -240,6 +250,31 @@ async function physicalize(doc: vscode.TextDocument): Promise<void> {
   const e = minimalEdit(text, r.text);
   await replace(doc, e.start, e.end, e.text);
   await refreshProblems(doc);
+}
+
+/** Drops every pinned table and column name, so names come from the logical model again: one edit, one undo step (#212). */
+async function followLogicalNames(doc: vscode.TextDocument): Promise<void> {
+  const registry = (await registryFor(doc.uri))?.view;
+  const text = doc.getText();
+  const loaded = load(text, modelKind);
+  if (!loaded.ok) {
+    setProblems(doc.uri, text, withHints(loaded.errors));
+    return void vscode.window.showErrorMessage(`Fix the model first: ${loaded.errors[0]!.message}`);
+  }
+  const { ops, unpinned, kept } = unpinNames(loaded.doc, undefined, { registry });
+  if (!unpinned.length && !kept.length) return void vscode.window.showInformationMessage('No table or column name is pinned; they all follow the logical names.');
+  if (unpinned.length) {
+    const r = batchEdit(text, ops, registry, 'required');
+    if (!r.ok) return void vscode.window.showErrorMessage(`Names were not changed: ${r.errors[0]!.message}`);
+    if (r.edit) await replace(doc, r.edit.start, r.edit.end, r.edit.text);
+    await refreshProblems(doc);
+  }
+  const done = `${unpinned.length} pinned name(s) now follow the logical names.`;
+  if (!kept.length) return void vscode.window.showInformationMessage(`${done} Tables that are already deployed need an alter script. Undo reverts this.`);
+  output.appendLine(`Pinned names kept in ${vscode.workspace.asRelativePath(doc.uri)}:`);
+  for (const { pin, errors } of kept) output.appendLine(`  ${pin.name}: ${errors[0]!.message}`);
+  const why = `${kept.length} stayed pinned, because the generated name is already used or not allowed: ${kept.slice(0, 5).map((k) => k.pin.name).join(', ')}${kept.length > 5 ? ', …' : ''}.`;
+  if (await vscode.window.showWarningMessage(`${done} ${why}`, 'Show details')) output.show();
 }
 
 /**
@@ -393,6 +428,7 @@ export function activate(context: vscode.ExtensionContext): TestApi | undefined 
     vscode.commands.registerCommand('stc.validate', () => withActiveModel(validate)),
     // Quick fixes pass the document; the palette acts on the active model.
     vscode.commands.registerCommand('stc.physicalize', (uri?: vscode.Uri) => (uri ? vscode.workspace.openTextDocument(uri).then(physicalize) : withActiveModel(physicalize))),
+    vscode.commands.registerCommand('stc.unpinNames', (uri?: vscode.Uri) => (uri ? vscode.workspace.openTextDocument(uri).then(followLogicalNames) : withActiveModel(followLogicalNames))),
     vscode.commands.registerCommand('stc.applyFix', applyFix),
     vscode.languages.registerCodeActionsProvider({ pattern: '**/*.model.json' }, quickFixes, { providedCodeActionKinds: [vscode.CodeActionKind.QuickFix] }),
     vscode.languages.registerHoverProvider({ pattern: '**/*.model.json' }, explainHover),

@@ -77,14 +77,16 @@ export type ApplyModelTextResult =
 /**
  * applyText on a model, then re-physicalize in the same edit (D63 canvas, D73 CLI) unless the batch is layout-only
  * and not `force`d. `physicalized` says whether the physical section was regenerated. A refusal keeps the logical
- * edit and the previous physical section, and comes back as `warnings` (ARCHITECTURE Decision 4).
+ * edit and the previous physical section, and comes back as `warnings` (ARCHITECTURE Decision 4); with `force`
+ * 'required' it refuses the whole batch instead (D76: following a logical name must not leave a clash behind).
  */
-export function applyModelText(text: string, ops: unknown, ctx: OpContext = {}, force = false): ApplyModelTextResult {
+export function applyModelText(text: string, ops: unknown, ctx: OpContext = {}, force: boolean | 'required' = false): ApplyModelTextResult {
   const r = applyText('model', text, ops, ctx);
   if (!r.ok) return r;
   const done = (out: string, physicalized: boolean, warnings: Diagnostic[]): ApplyModelTextResult => ({ ...r, text: out, changed: out !== text, physicalized, warnings });
   if (!force && layoutOnly(ops as { op: string }[])) return done(r.text, false, []);
   const p = physicalizeText(r.text, ctx);
+  if (!p.ok && force === 'required') return p;
   return p.ok ? done(p.text, true, []) : done(r.text, false, p.errors.map((d) => ({ ...d, severity: 'warning' as const })));
 }
 

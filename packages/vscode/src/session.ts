@@ -73,13 +73,14 @@ export function minimalEdit(a: string, b: string): { start: number; end: number;
 /**
  * The one edit an op batch makes to `text` (null when nothing changes): ops through core, re-physicalized after a
  * logical batch or when `physicalize` (a Fix's flag) (D63). Shared by canvas batches and Problems-panel quick fixes.
- * A physicalize refusal leaves the logical edit standing; validation surfaces the problem.
+ * A physicalize refusal leaves the logical edit standing and validation surfaces the problem; with 'required' it
+ * refuses the batch.
  */
 export function batchEdit(
   text: string,
   ops: unknown,
   registry?: RegistryView,
-  physicalize = false,
+  physicalize: boolean | 'required' = false,
 ): { ok: true; edit: ReturnType<typeof minimalEdit> | null } | { ok: false; errors: Diagnostic[] } {
   const r = applyModelText(text, ops, { registry }, physicalize);
   if (!r.ok) return r;
@@ -122,11 +123,11 @@ export class Session {
   receive(message: CanvasToHost): Promise<void> {
     if (message.type === 'ready') return this.postState();
     if (message.type !== 'ops') return Promise.resolve();
-    this.queue = this.queue.then(() => this.applyBatch(message.ops, message.baseVersion, message.physicalize === true));
+    this.queue = this.queue.then(() => this.applyBatch(message.ops, message.baseVersion, message.physicalize));
     return this.queue;
   }
 
-  private async applyBatch(ops: unknown, baseVersion: number, physicalize: boolean): Promise<void> {
+  private async applyBatch(ops: unknown, baseVersion: number, physicalize?: true | 'required'): Promise<void> {
     if (baseVersion !== this.doc.version) {
       this.post({ type: 'rejected', baseVersion, diagnostics: [] });
       return this.postState();
