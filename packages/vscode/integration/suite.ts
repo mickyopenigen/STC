@@ -57,6 +57,39 @@ let opened: StateMessage;
 
 const tests: [string, () => Promise<void>][] = [
   [
+    '#208: a new model and every example open with zero problems, and stay so once VS Code closes cached documents',
+    async () => {
+      const examples = await vscode.workspace.findFiles('**/*.model.json');
+      const fresh = vscode.Uri.joinPath(root(), 'fresh.model.json');
+      const found = () => [...examples, fresh].flatMap((u) => vscode.languages.getDiagnostics(u).map((d) => `${u.path}: ${d.message}`));
+      const settled = () => new Promise((r) => setTimeout(r, 2000)); // JSON validation has no "done" event
+      const addObject = (name: string) =>
+        stateAfter(fresh, (s) => names(s).includes(name), () => {
+          const baseVersion = vscode.workspace.textDocuments.find((d) => d.uri.toString() === fresh.toString())!.version;
+          return api.send(fresh.toString(), { type: 'ops', baseVersion, ops: [{ op: 'addObject', name, layers: ['logical'] }] as never });
+        });
+      for (const uri of examples) await stateAfter(uri, (s) => s.doc !== null, () => vscode.commands.executeCommand('vscode.openWith', uri, 'stc.modelEditor'), 30_000);
+      await stateAfter(fresh, (s) => s.doc !== null, () => vscode.commands.executeCommand('stc.newModel', root(), 'Fresh'), 30_000);
+      await settled();
+      // Any JSON setting change makes JSON support take the schema settings afresh, as in a user's first session.
+      await vscode.workspace.getConfiguration('json').update('maxItemsComputed', 5001, vscode.ConfigurationTarget.Workspace);
+      await addObject('Branch');
+      await settled();
+      assert.deepEqual(found(), []);
+
+      // VS Code closes a document nobody shows after 3 minutes, or once some 60 newer ones exist (the quick way). When
+      // the schema was such a document, JSON support then went back to the placeholder host and warned on every file.
+      const filler = vscode.workspace.registerTextDocumentContentProvider('stc-filler', { provideTextDocumentContent: () => '' });
+      for (let i = 0; i < 70; i++) await vscode.workspace.openTextDocument(vscode.Uri.parse(`stc-filler:/${i}.txt`));
+      filler.dispose();
+      await until(() => !vscode.workspace.textDocuments.some((d) => d.uri.path === '/0.txt'), 'VS Code to close cached documents');
+      await addObject('Teller');
+      await settled();
+      assert.deepEqual(found(), []);
+      await vscode.commands.executeCommand('workbench.action.closeAllEditors');
+    },
+  ],
+  [
     'AC1: a model opens on the canvas (webview ready -> state) without errors',
     async () => {
       const t = performance.now();
