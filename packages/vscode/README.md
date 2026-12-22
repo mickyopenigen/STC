@@ -15,13 +15,17 @@ The VS Code extension (P1). It opens `*.model.json` in the STC canvas (`@stc/can
 
 | Command | Does |
 |---|---|
-| `STC: New Model` | Prompts for a name and writes `<slug>.model.json` next to the active model, or in the first workspace folder. It goes through the same load, validate and serialize path as `stc init`, then opens the file on the canvas. |
+| `STC: New Model` | Also in **File > New File…**, on the Explorer right-click menu for a folder, and as a button in the Explorer when no folder is open. Prompts for a name and writes `<slug>.model.json` in the right-clicked folder, else next to the active model, else in the first workspace folder; with no folder open it asks where to save. It goes through the same load, validate and serialize path as `stc init`, then opens the file on the canvas. |
 | `STC: Validate` | Validates the active model against the workspace registry and puts the results in the Problems panel. |
 | `STC: Physicalize` | Regenerates the physical section (`physicalizeText`) as one undoable edit and saves it. A refusal goes to the Problems panel. |
 | `STC: Open Registry Landscape` | Opens the active model's canvas (or, with none active, the first model in the workspace registry) in the landscape view: registry models as clusters with the links between them. |
 | `STC: Import Databricks DDL…` | Also on the Explorer right-click menu for `*.sql` files. Reads the DDL, asks where to save the new `.model.json` (it never replaces an existing file), and opens it on the canvas. Anything that could not be carried over exactly is listed in the **STC** output channel, with a notification. It runs the same steps as `stc import ddl` (`@stc/generators`, in-process). Adding to an existing model (`--into`) stays CLI-only. |
 | `STC: Compile Databricks DDL…` | Also on the editor title bar of a `*.model.json`. Asks for a folder, writes `deploy.sql` and `tables/*.sql` into it (replacing files of the same name), and opens `deploy.sql`, like `stc compile ddl-databricks --mode create`. A model with errors is refused and the errors go to the Problems panel. Alter mode stays CLI-only. |
-| `STC: Reopen as Text` | Reopens the canvas tab in the JSON text editor. It is also on the editor title bar. |
+| `STC: Reopen as Text` | Reopens the canvas tab in the JSON text editor. It is also on the editor title bar. The text editor checks and completes the file against the bundled JSON Schemas (see below). |
+
+## JSON Schemas in the text editor
+
+The build copies `@stc/schema`'s JSON Schemas to `dist/schemas`, and `jsonValidation` maps `*.model.json` to the model schema. That alone is not enough: VS Code loads a file's own `$schema` URL first, and the placeholder host `https://schemas.stc.invalid/` (D53) never resolves ("Unable to load schema"). Only the `json.schemas` setting can give a schema for a URL, so on activation the extension adds one entry per STC `$schema` URL (model, registry, DQ) to the **user** settings, each a `$ref` to `stc-schema://schemas/<file>`, which the extension serves from `dist/schemas`. Entries already there are left alone. Remove this once the schemas have a real host (#189). `registry.json` is not in `jsonValidation`: the name is too common, and STC's registry files name their schema in `$schema`.
 
 ## Build and run
 
@@ -48,11 +52,12 @@ Models have no diagrams until an op can create one (#64), so the diagram criteri
 
 **Performance trend.** `test/perf.test.ts` appends each measurement (`host.open`, `host.sync`, `canvas.render`, `canvas.update`, `canvas.panStep`) as a JSON line to `$STC_PERF_LOG`. CI sets it, prints the lines in the job summary and uploads them as the `perf-<os>` artifact. Budgets are soft in CI (2x).
 
-**Integration (`pnpm --filter @stc/vscode test:integration`).** Downloads VS Code 1.95.3 into `.vscode-test/`, builds `integration/suite.ts` and runs it against a temporary repository of the examples with a second branch. It covers open, op batch to saved edit, undo/redo, text edit to state within 500 ms, branch checkout, the landscape command, Problems ranges, and a Problems quick fix with its hover. The extension returns a test API from `activate` only when `STC_EXTENSION_TEST=1`. Run `pnpm -r build` first; on Linux without a display use `xvfb-run -a`. CI runs it on Linux.
+**Integration (`pnpm --filter @stc/vscode test:integration`).** Downloads VS Code 1.95.3 into `.vscode-test/`, builds `integration/suite.ts` and runs it against a temporary repository of the examples with a second branch. It covers open, op batch to saved edit, undo/redo, text edit to state within 500 ms, branch checkout, the landscape command, Problems ranges, a Problems quick fix with its hover, schema checks and completion for a model and `registry.json` opened as text (no "Unable to load schema"), and New Model from the Explorer menu with no editor open. The extension returns a test API from `activate` only when `STC_EXTENSION_TEST=1`. Run `pnpm -r build` first; on Linux without a display use `xvfb-run -a`. CI runs it on Linux.
 
 Unit tests:
 
 - `test/session.test.ts` covers the protocol: stale `baseVersion`, rejected batches, one edit and one undo entry per batch, byte parity with `applyText`, echo skipping and batch ordering. It also checks that diagnostic ranges land on the right lines.
 - `test/registry.test.ts` covers registry discovery and dirty-document overrides.
+- `test/manifest.test.ts` checks the New Model menu, New File and welcome entries, and that the schemas `jsonValidation` and `stc-schema:` point at are in `dist/schemas` with the `$id` the extension registers.
 - `test/ddl.test.ts` checks that the Import and Compile Databricks DDL commands produce the same model, unmapped items and SQL files as `stc import ddl` and `stc compile ddl-databricks --mode create`, and that compile refuses a model with errors.
 - `test/perf.test.ts` times a generated 500-object / 10,000-attribute model: host open (< 3 s), op batch to state (< 500 ms), canvas first render (< 3 s), canvas re-render after an edit (< 500 ms) and a pan step (< 50 ms).

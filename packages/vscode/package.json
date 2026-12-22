@@ -10,7 +10,10 @@
   "engines": {
     "vscode": "^1.95.0"
   },
-  "activationEvents": [],
+  "activationEvents": [
+    "workspaceContains:**/*.model.json",
+    "onFileSystem:stc-schema"
+  ],
   "contributes": {
     "customEditors": [
       {
@@ -27,8 +30,7 @@
     "commands": [
       {
         "command": "stc.newModel",
-        "title": "New Model",
-        "category": "STC"
+        "title": "New Model",        "category": "STC"
       },
       {
         "command": "stc.validate",
@@ -74,12 +76,35 @@
       ],
       "explorer/context": [
         {
+          "command": "stc.newModel",
+          "when": "explorerResourceIsFolder",
+          "group": "navigation@10"
+        },
+        {
           "command": "stc.importDdl",
           "when": "resourceExtname == .sql",
           "group": "stc"
         }
+      ],
+      "file/newFile": [
+        {
+          "command": "stc.newModel",
+          "group": "file"
+        }
       ]
-    }
+    },
+    "viewsWelcome": [
+      {
+        "view": "explorer",
+        "contents": "Start a new data model and design it on a canvas.\n[New Model](command:stc.newModel)"
+      }
+    ],
+    "jsonValidation": [
+      {
+        "fileMatch": "*.model.json",
+        "url": "./dist/schemas/model.schema.v1.json"
+      }
+    ]
   },
   "scripts": {
     "build": "tsc -p tsconfig.json && vite build",

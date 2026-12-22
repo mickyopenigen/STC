@@ -39,7 +39,9 @@ try {
     extensionDevelopmentPath: pkg,
     extensionTestsPath: join(pkg, 'dist-integration/suite.cjs'),
     extensionTestsEnv: { STC_EXTENSION_TEST: '1' },
-    launchArgs: [workspace, '--disable-extensions', '--disable-workspace-trust', '--skip-welcome', '--skip-release-notes'],
+    // No --disable-extensions: it also disables the built-in JSON language features the #185 test needs; the
+    // extensions dir is the isolated .vscode-test/extensions, so only built-ins load.
+    launchArgs: [workspace, '--disable-workspace-trust', '--skip-welcome', '--skip-release-notes'],
   });
 } catch (e) {
   console.error(e);
