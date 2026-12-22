@@ -1,8 +1,10 @@
 // The fields of the properties panel: labels and help. React-free, so view/problems.ts can name a field too.
-import { objectParams as schemaObjectParams, relationshipParams as schemaRelationshipParams, type ParamMeta } from '@stc/schema/params';
+import { objectParams as schemaObjectParams, relationshipParams as schemaRelationshipParams, type ParamMeta as SchemaParamMeta } from '@stc/schema/params';
 import { LOGICAL_TYPES } from '../edit/ops.js';
+import { GUIDE_TOPICS, type GuideTopic } from './guide.js';
 
-export type { ParamMeta };
+/** A param's title and help, and its guide section when it has one. */
+export type ParamMeta = SchemaParamMeta & { guide?: GuideTopic };
 
 export type Options = readonly (readonly [value: string, label: string])[];
 export type FieldKind = 'text' | 'longtext' | 'number' | 'scalar' | 'bool' | 'list' | 'json' | { options: Options };
@@ -18,6 +20,8 @@ export interface FieldDef {
   advanced?: true;
   /** One line under the field explaining it. */
   help?: string;
+  /** The guide section behind its "Learn more" link. */
+  guide?: GuideTopic | undefined;
   /** A JSON field's worked example, shown as its placeholder (#119). */
   example?: unknown;
 }
@@ -38,6 +42,7 @@ export const objectFields = (supertypes: Options): FieldDef[] => [
     unsetLabel: 'No',
     advanced: true,
     help: '"Keep every version" stores a new row each time a record changes, instead of overwriting the old one. It adds columns for when each version started, when it ended and which one is current, and by default a generated key for each version.',
+    guide: 'object.history',
   },
   { key: 'realizes', label: 'Implements (object IDs)', kind: 'list', advanced: true },
   {
@@ -46,6 +51,7 @@ export const objectFields = (supertypes: Options): FieldDef[] => [
     kind: { options: supertypes },
     unsetLabel: 'Nothing (standalone)',
     help: "Makes this object a kind of another. It shares that object's key.",
+    guide: 'object.supertype',
   },
   {
     key: 'rules',
@@ -59,6 +65,7 @@ export const objectFields = (supertypes: Options): FieldDef[] => [
     label: 'Tags',
     kind: 'list',
     help: 'A diagram that only shows some tags shows this object when it has one of them. Separate tags with commas.',
+    guide: 'object.tags',
   },
 ];
 
@@ -75,8 +82,9 @@ export const attributeFields = (vvls: Options): FieldDef[] => [
     kind: { options: [['primary', 'Primary (business key)'], ['alternate', 'Alternate']] },
     unsetLabel: '(none)',
     help: "Primary attributes together form the object's business key; foreign keys reference them unless the object has a surrogate key.",
+    guide: 'attribute.keyRole',
   },
-  { key: 'vvlRef', label: 'Code list', kind: { options: vvls }, unsetLabel: '(none)' },
+  { key: 'vvlRef', label: 'Code list', kind: { options: vvls }, unsetLabel: '(none)', guide: 'attribute.vvlRef' },
   { key: 'businessName', label: 'Business name', kind: 'text' },
   { key: 'description', label: 'Description', kind: 'longtext' },
   { key: 'synonyms', label: 'Synonyms', kind: 'list' },
@@ -118,19 +126,20 @@ export const PATTERN_LABELS: Readonly<Record<string, string>> = {
 
 type Help = string | readonly [help: string, fields: Record<string, string>];
 
-/** The canvas's own help for each param (#207): the schema's descriptions are written for people reading the JSON. */
-function withHelp<K extends string>(meta: Record<K, ParamMeta>, help: Record<K, Help>): Record<K, ParamMeta> {
-  const one = ({ title, fields }: ParamMeta, h: Help): ParamMeta => {
+/** The canvas's own help for each param (#207): the schema's descriptions are written for people reading the JSON. `of` and the param name give its guide topic. */
+function withHelp<K extends string>(of: 'object' | 'relationship', meta: Record<K, SchemaParamMeta>, help: Record<K, Help>): Record<K, ParamMeta> {
+  const one = (k: K, { title, fields }: SchemaParamMeta, h: Help): ParamMeta => {
     const [description, inner] = typeof h === 'string' ? [h, {}] : h;
-    return { title, description, ...(fields ? { fields: Object.fromEntries(Object.entries(fields).map(([f, m]) => [f, { title: m.title, description: inner[f] ?? '' }])) } : {}) };
+    const topic = `${of}.${k}`;
+    return { title, description, ...(topic in GUIDE_TOPICS ? { guide: topic as GuideTopic } : {}), ...(fields ? { fields: Object.fromEntries(Object.entries(fields).map(([f, m]) => [f, { title: m.title, description: inner[f] ?? '' }])) } : {}) };
   };
-  return Object.fromEntries((Object.keys(meta) as K[]).map((k) => [k, one(meta[k], help[k])])) as Record<K, ParamMeta>;
+  return Object.fromEntries((Object.keys(meta) as K[]).map((k) => [k, one(k, meta[k], help[k])])) as Record<K, ParamMeta>;
 }
 
 const AUDIT_FIELDS = { name: 'Name of the extra column.', logicalType: 'Type of the extra column.' };
 
 /** Object params: schema titles, own help. test/params.test.tsx checks that every one has help. */
-export const objectParams = withHelp(schemaObjectParams, {
+export const objectParams = withHelp('object', schemaObjectParams, {
   tableName: 'A name for the table. Default: made from the object name.',
   partitionBy: 'Splits the table on disk by these attributes, which speeds up queries that filter on them. Default: not split.',
   clusterBy: 'Keeps rows with similar values of these attributes together, which speeds up queries that filter or join on them. Default: none.',
@@ -152,7 +161,7 @@ export const objectParams = withHelp(schemaObjectParams, {
 });
 
 /** Relationship params: schema titles, own help. */
-export const relationshipParams = withHelp(schemaRelationshipParams, {
+export const relationshipParams = withHelp('relationship', schemaRelationshipParams, {
   fkColumns: [
     'Names for the foreign key columns. Default: the name of the key column each one points to, or a name made from the relationship when another foreign key already uses that name for something else.',
     { end: 'Which object the column points to.', attr: 'The key attribute the column points to.', name: 'Name of the foreign key column.' },

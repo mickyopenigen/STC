@@ -36,7 +36,7 @@ function Harness() {
         </select>
         <output aria-label="Messages to host">{log.length ? JSON.stringify(log[log.length - 1]) : 'no messages'}</output>
       </header>
-      <App key={path} host={host} subscribe={subscribe} />
+      <App key={path} host={host} subscribe={subscribe} openGuide={(topic) => host.post({ type: 'openGuide', topic })} />
     </div>
   );
 }

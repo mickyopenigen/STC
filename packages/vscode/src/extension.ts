@@ -22,6 +22,7 @@ import {
 } from '@stc/core';
 import type { SourceLocation } from '@stc/core/query';
 import type { CanvasToHost, HostToCanvas } from '@stc/canvas';
+import { guidePage, isGuideTopic } from '@stc/canvas/guide';
 import type { ModelDoc } from '@stc/schema';
 import { compileDdl, ddlSettingOp, importDdl, readDdlSettings } from './ddl.js';
 import { workspaceRegistry, type ReadText } from './registry.js';
@@ -71,7 +72,8 @@ function toVscode(d: Diagnostic): vscode.Diagnostic {
     d.severity === 'error' ? vscode.DiagnosticSeverity.Error : d.severity === 'warning' ? vscode.DiagnosticSeverity.Warning : vscode.DiagnosticSeverity.Information;
   // Message plus the hint inline, on one line like the CLI's `fix:` line.
   const out = new vscode.Diagnostic(range, d.hint ? `${d.message} Fix: ${d.hint}` : d.message, severity);
-  out.code = d.code;
+  // Clicking the code in Problems or a hover opens the bundled guide at it. Only a command can: a file link opens the page as text.
+  out.code = { value: d.code, target: vscode.Uri.parse(`command:stc.openGuide?${encodeURIComponent(JSON.stringify([d.code]))}`) };
   out.source = 'stc';
   return out;
 }
@@ -85,9 +87,12 @@ function setProblems(uri: vscode.Uri, text: string, diags: Diagnostic[]): vscode
   return out;
 }
 
+/** A Problems entry's code; ours also carry a link. */
+const codeOf = (v: vscode.Diagnostic) => (typeof v.code === 'object' ? v.code.value : v.code);
+
 /** The core diagnostic behind a Problems entry, matched by code, message and range (VS Code hands back copies). */
 const coreDiagnostic = (uri: vscode.Uri, v: vscode.Diagnostic): Diagnostic | undefined =>
-  reported.get(uri.toString())?.find(([r]) => r.code === v.code && r.message === v.message && r.range.isEqual(v.range))?.[1];
+  reported.get(uri.toString())?.find(([r]) => codeOf(r) === codeOf(v) && r.message === v.message && r.range.isEqual(v.range))?.[1];
 
 /**
  * Quick fixes: each diagnostic's machine-applicable `fixes`. Core attaches "Run stc physicalize" to drift only
@@ -105,7 +110,7 @@ const quickFixes: vscode.CodeActionProvider = {
         actions.set(fix.title, a);
       }
     }
-    const pinned = stc.filter((v) => v.code === 'NAMING_STYLE' && coreDiagnostic(document.uri, v)?.path.includes('/physicalization/'));
+    const pinned = stc.filter((v) => codeOf(v) === 'NAMING_STYLE' && coreDiagnostic(document.uri, v)?.path.includes('/physicalization/'));
     if (pinned.length) {
       const a = new vscode.CodeAction('Follow the logical names in the whole model', vscode.CodeActionKind.QuickFix);
       a.diagnostics = pinned;
@@ -175,6 +180,24 @@ async function goToSource(from: vscode.TextDocument, location: SourceLocation): 
   await vscode.window.showTextDocument(target, { selection, viewColumn: vscode.ViewColumn.Beside });
 }
 
+/**
+ * Opens the bundled user guide (dist/guide) in the Markdown preview: its front page, or the page and heading of a topic.
+ * The canvas, Problems and any other caller name a topic, never a path, and an unknown one is refused.
+ */
+async function openGuide(guide: vscode.Uri, topic?: unknown): Promise<void> {
+  if (topic !== undefined && !isGuideTopic(topic, CODES)) return void vscode.window.showErrorMessage('The user guide has no page for this.');
+  const [page, fragment = ''] = (topic === undefined ? 'README.md' : guidePage(topic)).split('#');
+  await vscode.commands.executeCommand('markdown.showPreview', vscode.Uri.joinPath(guide, page!).with({ fragment }));
+}
+
+/** One message from a canvas: edits go to its session, the rest only opens something. */
+function receive(document: vscode.TextDocument, session: Session, m: CanvasToHost): unknown {
+  if (m.type === 'goToSource') return goToSource(document, m.location);
+  // `?? null`: a message without a topic is refused, not taken as "open the front page".
+  if (m.type === 'openGuide') return vscode.commands.executeCommand('stc.openGuide', m.topic ?? null);
+  return session.receive(m);
+}
+
 function canvasProvider(context: vscode.ExtensionContext): vscode.CustomTextEditorProvider {
   return {
     resolveCustomTextEditor(document, panel) {
@@ -222,7 +245,7 @@ function canvasProvider(context: vscode.ExtensionContext): vscode.CustomTextEdit
           clearTimeout(timer);
           timer = setTimeout(() => void session.refresh(), DEBOUNCE_MS);
         }),
-        panel.webview.onDidReceiveMessage((m: CanvasToHost) => (m.type === 'goToSource' ? goToSource(document, m.location) : session.receive(m))),
+        panel.webview.onDidReceiveMessage((m: CanvasToHost) => receive(document, session, m)),
       ];
       panel.onDidDispose(() => {
         clearTimeout(timer);
@@ -502,6 +525,7 @@ export function activate(context: vscode.ExtensionContext): TestApi | undefined 
     vscode.commands.registerCommand('stc.openRegistryLandscape', openRegistryLandscape),
     vscode.commands.registerCommand('stc.importDdl', importDdlCommand),
     vscode.commands.registerCommand('stc.openSample', (parent?: unknown) => openSample(vscode.Uri.joinPath(context.extensionUri, 'dist/sample'), parent)),
+    vscode.commands.registerCommand('stc.openGuide', (topic?: unknown) => openGuide(vscode.Uri.joinPath(context.extensionUri, 'dist/guide'), topic)),
     vscode.commands.registerCommand('stc.compileDdl', compileDdlCommand),
     vscode.commands.registerCommand('stc.reopenAsText', () => vscode.commands.executeCommand('workbench.action.reopenTextEditor')),
   );
@@ -509,7 +533,10 @@ export function activate(context: vscode.ExtensionContext): TestApi | undefined 
   if (process.env.STC_EXTENSION_TEST !== '1') return undefined;
   return {
     onPost: (listener) => (testPosts.add(listener), new vscode.Disposable(() => testPosts.delete(listener))),
-    send: async (uri, message) => sessions.get(uri)?.receive(message),
+    send: async (uri, message) => {
+      const document = vscode.workspace.textDocuments.find((d) => d.uri.toString() === uri);
+      if (document && sessions.has(uri)) await receive(document, sessions.get(uri)!, message);
+    },
   };
 }
 

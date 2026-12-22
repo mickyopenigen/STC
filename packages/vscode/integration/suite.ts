@@ -22,6 +22,8 @@ const extension = () => {
   assert.ok(ext, 'the STC extension is loaded');
   return ext;
 };
+/** A Problems entry's code; ours carry a link too. */
+const codeOf = (d: vscode.Diagnostic) => (typeof d.code === 'object' ? d.code.value : d.code);
 const git = (...args: string[]) => execFileSync('git', args, { cwd: root().fsPath, stdio: 'pipe' });
 
 /** Resolves with the first state posted for `uri` that satisfies `pred`, after `trigger` runs. */
@@ -193,7 +195,7 @@ const tests: [string, () => Promise<void>][] = [
       await vscode.workspace.applyEdit(e);
       const line = bad.split('\n').findIndex((l) => l.includes('"vvl_missing"'));
       let found: vscode.Diagnostic | undefined;
-      await until(() => !!(found = vscode.languages.getDiagnostics(customer()).find((d) => d.source === 'stc' && d.code === 'VVL_UNKNOWN')), 'VVL_UNKNOWN in Problems');
+      await until(() => !!(found = vscode.languages.getDiagnostics(customer()).find((d) => d.source === 'stc' && codeOf(d) === 'VVL_UNKNOWN')), 'VVL_UNKNOWN in Problems');
       assert.equal(found!.severity, vscode.DiagnosticSeverity.Error);
       assert.equal(found!.range.start.line, line, `VVL_UNKNOWN on line ${found!.range.start.line}, expected ${line}`);
       await vscode.commands.executeCommand('undo');
@@ -212,7 +214,7 @@ const tests: [string, () => Promise<void>][] = [
       e.replace(customer(), new vscode.Range(doc().positionAt(0), doc().positionAt(text.length)), drifted);
       await vscode.workspace.applyEdit(e);
       let found: vscode.Diagnostic | undefined;
-      await until(() => !!(found = vscode.languages.getDiagnostics(customer()).find((d) => d.code === 'PHYSICAL_DRIFT')), 'PHYSICAL_DRIFT in Problems');
+      await until(() => !!(found = vscode.languages.getDiagnostics(customer()).find((d) => codeOf(d) === 'PHYSICAL_DRIFT')), 'PHYSICAL_DRIFT in Problems');
       assert.match(found!.message, / Fix: Run stc physicalize/);
       const hovers = await vscode.commands.executeCommand<vscode.Hover[]>('vscode.executeHoverProvider', customer(), found!.range.start);
       assert.ok(hovers.some((h) => h.contents.some((c) => (c as vscode.MarkdownString).value?.startsWith('**PHYSICAL_DRIFT**: '))), 'explain hover');
@@ -220,7 +222,7 @@ const tests: [string, () => Promise<void>][] = [
       const fix = actions.find((a) => a.title === 'Run stc physicalize');
       assert.ok(fix?.command, `quick fix offered among ${actions.map((a) => a.title).join(', ')}`);
       await vscode.commands.executeCommand(fix.command.command, ...(fix.command.arguments ?? []));
-      await until(() => !vscode.languages.getDiagnostics(customer()).some((d) => d.code === 'PHYSICAL_DRIFT'), 'the drift to clear');
+      await until(() => !vscode.languages.getDiagnostics(customer()).some((d) => codeOf(d) === 'PHYSICAL_DRIFT'), 'the drift to clear');
       await vscode.commands.executeCommand('undo');
       await until(() => doc().getText() === drifted, 'one undo to restore the drifted text');
       await vscode.commands.executeCommand('undo');
@@ -239,7 +241,7 @@ const tests: [string, () => Promise<void>][] = [
       const e = new vscode.WorkspaceEdit();
       e.replace(customer(), new vscode.Range(doc().positionAt(0), doc().positionAt(text.length)), pinned);
       await vscode.workspace.applyEdit(e);
-      const style = () => vscode.languages.getDiagnostics(customer()).filter((d) => d.code === 'NAMING_STYLE');
+      const style = () => vscode.languages.getDiagnostics(customer()).filter((d) => codeOf(d) === 'NAMING_STYLE');
       await until(() => style().length === 2, 'two NAMING_STYLE warnings');
       const actions = await vscode.commands.executeCommand<vscode.CodeAction[]>('vscode.executeCodeActionProvider', customer(), style()[0]!.range);
       const titles = actions.map((a) => a.title);
@@ -324,6 +326,42 @@ const tests: [string, () => Promise<void>][] = [
       edit.replace(uri, new vscode.Range(0, 0, doc.lineCount, 0), before);
       await vscode.workspace.applyEdit(edit);
       await doc.save();
+    },
+  ],
+  [
+    '#151: Learn more, a code in Problems and the command open the bundled guide; anything but a known topic is refused',
+    async () => {
+      await vscode.commands.executeCommand('workbench.action.closeAllEditors');
+      await stateAfter(customer(), (s) => s.doc !== null, () => vscode.commands.executeCommand('vscode.openWith', customer(), 'stc.modelEditor'), 30_000);
+      const previews = () =>
+        vscode.window.tabGroups.all.flatMap((g) => g.tabs).filter((t) => t.input instanceof vscode.TabInputWebview && t.input.viewType.endsWith('markdown.preview')).map((t) => t.label);
+      const shows = (page: string) => until(() => previews().length === 1 && previews()[0]!.includes(page), `${page} in the preview (now ${previews().join(', ')})`, 15_000);
+      const learnMore = (topic: unknown) => api.send(customer().toString(), { type: 'openGuide', topic } as never);
+
+      for (const bad of ['../../README.md', 'https://example.invalid', 'concepts/history.md', undefined]) await learnMore(bad);
+      await new Promise((r) => setTimeout(r, 500));
+      assert.deepEqual(previews(), []);
+
+      await learnMore('object.history');
+      await shows('history.md');
+      await vscode.commands.executeCommand('stc.openGuide');
+      await shows('README.md');
+
+      // The link on a Problems entry, run the way VS Code runs a command link.
+      const text = doc().getText();
+      const e = new vscode.WorkspaceEdit();
+      e.replace(customer(), new vscode.Range(doc().positionAt(0), doc().positionAt(text.length)), text.replace('"vvlRef": "reference:vvl_country"', '"vvlRef": "vvl_missing"'));
+      await vscode.workspace.applyEdit(e);
+      let found: vscode.Diagnostic | undefined;
+      await until(() => !!(found = vscode.languages.getDiagnostics(customer()).find((d) => codeOf(d) === 'VVL_UNKNOWN')), 'VVL_UNKNOWN in Problems');
+      const { target } = found!.code as { target: vscode.Uri };
+      assert.equal(target.scheme, 'command');
+      await vscode.commands.executeCommand(target.path, ...(JSON.parse(decodeURIComponent(target.query)) as unknown[]));
+      await shows('problem-codes.md');
+      const back = new vscode.WorkspaceEdit();
+      back.replace(customer(), new vscode.Range(0, 0, doc().lineCount, 0), text);
+      await vscode.workspace.applyEdit(back);
+      await doc().save();
     },
   ],
   [

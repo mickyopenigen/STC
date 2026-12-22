@@ -3,6 +3,7 @@
 import type { Diagnostic } from '@stc/core';
 import type { SourceLocation, VvlUseElsewhere } from '@stc/core/query';
 import type { ModelDoc, ModelObject, ModelOpBatch, RegistryDoc, Vvl } from '@stc/schema';
+import type { GuideTopic } from './view/guide.js';
 
 // ── host → canvas ──────────────────────────────────────────────────────────
 
@@ -83,7 +84,13 @@ export interface GoToSourceMessage {
   location: SourceLocation;
 }
 
-export type CanvasToHost = ReadyMessage | OpsMessage | GoToSourceMessage;
+/** "Learn more": open the user guide at a topic. Never a path or URL; the host accepts only topics it knows (isGuideTopic). */
+export interface OpenGuideMessage {
+  type: 'openGuide';
+  topic: GuideTopic;
+}
+
+export type CanvasToHost = ReadyMessage | OpsMessage | GoToSourceMessage | OpenGuideMessage;
 
 /** What the canvas needs from its host: VS Code's webview API, or a stub in the harness and tests. */
 export interface HostPort {

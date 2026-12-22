@@ -10,7 +10,9 @@ Click the problem in the canvas's **Problems** list. STC opens the item to chang
 
 If a problem appeared after your last change, Ctrl+Z undoes that change.
 
-VS Code's own Problems panel shows the same list, with the problem's code. Open the file as text to get a light bulb with quick fixes.
+**Learn more** under a problem opens this guide at the explanation of that problem.
+
+VS Code's own Problems panel shows the same list. Click a problem's code there to open its explanation. Open the file as text to get a light bulb with quick fixes.
 
 ## Errors and warnings
 

@@ -8,6 +8,13 @@ const pkgDir = join(import.meta.dirname, '..');
 const pkg = JSON.parse(readFileSync(join(pkgDir, 'package.json'), 'utf8'));
 const { commands, menus, viewsWelcome, walkthroughs, jsonValidation } = pkg.contributes;
 
+const files = (dir: string, extension: string) =>
+  Object.fromEntries(
+    readdirSync(dir, { recursive: true, encoding: 'utf8' })
+      .filter((f) => f.endsWith(extension))
+      .map((f) => [f, readFileSync(join(dir, f), 'utf8')]),
+  );
+
 describe('package.json contributions (#185)', () => {
   it('offers New Model in File > New File, the Explorer right-click menu and the empty Explorer', () => {
     expect(menus['file/newFile']).toContainEqual(expect.objectContaining({ command: 'stc.newModel' }));
@@ -25,26 +32,26 @@ describe('package.json contributions (#185)', () => {
     expect(pkg.activationEvents).toContain('onFileSystem:stc-schema');
   });
 
-  it('offers New Model, Import and the sample in the walkthrough and the empty Explorer (#218)', () => {
+  it('offers New Model, Import and the sample in the walkthrough and the empty Explorer (#218), and the guide in the walkthrough (#151)', () => {
     const wanted = ['stc.newModel', 'stc.importDdl', 'stc.openSample'];
     const linked = (text: string) => [...text.matchAll(/\(command:([^)]+)\)/g)].map((m) => m[1]);
     const [walkthrough] = walkthroughs;
     expect(walkthrough.title).toBe('Get started with STC');
-    expect(walkthrough.steps.flatMap((s: { description: string }) => linked(s.description))).toEqual(wanted);
+    expect(walkthrough.steps.flatMap((s: { description: string }) => linked(s.description))).toEqual([...wanted, 'stc.openGuide']);
     expect(viewsWelcome.flatMap((v: { contents: string }) => linked(v.contents))).toEqual(wanted);
-    expect(commands.map((c: { command: string }) => c.command)).toEqual(expect.arrayContaining(wanted));
+    expect(commands.map((c: { command: string }) => c.command)).toEqual(expect.arrayContaining([...wanted, 'stc.openGuide']));
     for (const s of walkthrough.steps) expect(existsSync(join(pkgDir, s.media.markdown)), s.media.markdown).toBe(true);
   });
 
   it('bundles the retail-lending example unchanged as the sample (#218)', () => {
-    const files = (dir: string) =>
-      Object.fromEntries(
-        readdirSync(dir, { recursive: true, encoding: 'utf8' })
-          .filter((f) => f.endsWith('.json'))
-          .map((f) => [f, readFileSync(join(dir, f), 'utf8')]),
-      );
-    const bundled = files(join(pkgDir, 'dist/sample'));
+    const bundled = files(join(pkgDir, 'dist/sample'), '.json');
     expect(Object.keys(bundled)).toContain(join('product', 'product.model.json')); // the one the command opens
-    expect(bundled).toEqual(files(join(pkgDir, '../../examples/retail-lending/models')));
+    expect(bundled).toEqual(files(join(pkgDir, '../../examples/retail-lending/models'), '.json'));
+  });
+
+  it('bundles the user guide unchanged, so "Learn more" matches the installed version (#151)', () => {
+    const bundled = files(join(pkgDir, 'dist/guide'), '.md');
+    expect(Object.keys(bundled)).toContain('README.md'); // the one the command opens
+    expect(bundled).toEqual(files(join(pkgDir, '../../docs/guide'), '.md'));
   });
 });
