@@ -600,19 +600,19 @@ $ stc compile ddl-databricks customer/customer.model.json --out build --json
       },
       {
         "mediaType": "application/sql",
-        "path": "tables/tbl_address.sql"
+        "path": "tables/address.sql"
       },
       {
         "mediaType": "application/sql",
-        "path": "tables/tbl_customer.sql"
+        "path": "tables/customer.sql"
       },
       {
         "mediaType": "application/sql",
-        "path": "tables/tbl_customer_address.sql"
+        "path": "tables/customer_address.sql"
       },
       {
         "mediaType": "application/sql",
-        "path": "tables/tbl_holds.sql"
+        "path": "tables/holds.sql"
       }
     ],
     "out": "build",
@@ -621,10 +621,10 @@ $ stc compile ddl-databricks customer/customer.model.json --out build --json
   "diagnostics": [],
   "writes": [
     "build/deploy.sql",
-    "build/tables/tbl_address.sql",
-    "build/tables/tbl_customer.sql",
-    "build/tables/tbl_customer_address.sql",
-    "build/tables/tbl_holds.sql"
+    "build/tables/address.sql",
+    "build/tables/customer.sql",
+    "build/tables/customer_address.sql",
+    "build/tables/holds.sql"
   ]
 }
 ```
@@ -632,7 +632,7 @@ $ stc compile ddl-databricks customer/customer.model.json --out build --json
 #### Target `ddl-databricks`
 
 Compiles the model's **physical** layer (never the logical one) to Unity Catalog DDL: one
-`tables/<tableId>.sql` per table plus `deploy.sql`, which runs every `CREATE TABLE` (with its CHECKs) first and
+`tables/<table name>.sql` per table plus `deploy.sql`, which runs every `CREATE TABLE` (with its CHECKs) first and
 every foreign key last, so table order and FK cycles do not matter. Output is deterministic. Tables are Delta,
 with `NOT NULL`, comments from object and attribute descriptions, `PARTITIONED BY` / `CLUSTER BY` /
 `TBLPROPERTIES` from the physicalization params, and informational `PRIMARY KEY` / `FOREIGN KEY` constraints.
@@ -663,6 +663,12 @@ Databricks and are not in the list.
 A cross-model FK (or, with checks on, a cross-model VVL) needs the registry; without one the compile exits 1
 with `REF_CROSS_UNCHECKED`. Each golden DDL file is parsed in CI with sqlglot's Databricks dialect
 (`python tools/check-ddl.py`).
+
+Table files are named after the physical table, so renaming a table renames its file; the table's ID stays in the
+file's header. Characters that Windows does not allow in file names, and names it reserves such as `con`, are written
+as `%XX`. Compile never deletes files: after a table is renamed or removed, its old file stays in `--out` until you
+delete it. That includes the `tables/tbl_*.sql` files that earlier versions wrote. Run `deploy.sql`, or compile into an
+empty folder, rather than running everything in `tables/`.
 
 **Alter mode** diffs the physical layers of the two versions (core's semantic diff, by ID) and emits only the
 statements that change, split into two files that it always writes both of (D69; the contract file may hold only
