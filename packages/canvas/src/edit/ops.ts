@@ -3,7 +3,7 @@
 // model to name targets; core validates and applies. There are deliberately no builders for physical
 // elements (D23): nothing here takes a tbl_/col_ id or writes the `physical` section.
 import { uniqueId } from '@stc/core/query';
-import type { Attribute, Diagram, DiagramNode, Layer, LogicalType, ModelDoc, ModelObject, ModelOp, ModelOpBatch, ObjectPhysicalization, Relationship, RelationshipPhysicalization } from '@stc/schema';
+import type { Attribute, Diagram, DiagramNode, Layer, LogicalType, ModelDoc, ModelObject, ModelOp, ModelOpBatch, ObjectPhysicalization, Relationship, RelationshipPhysicalization, Vvl } from '@stc/schema';
 
 export type ElementKind = 'object' | 'attribute' | 'relationship';
 
@@ -139,3 +139,28 @@ export function editDiagram(d: Pick<Diagram, 'id' | 'name' | 'tags'>, name: stri
 export const setPhysicalization = (target: string, physicalization: ObjectPhysicalization | RelationshipPhysicalization | null): ModelOpBatch => [
   { op: 'setPhysicalization', target, physicalization },
 ];
+
+/**
+ * Pasted lines as one batch: "CODE - Label" (spaces around the dash), CODE<tab>Label, or a code alone. A tab wins
+ * over a dash. Lines that cannot be added (no code, or a code already listed or repeated) come back in `skipped`.
+ */
+export function addVvlValues(v: Pick<Vvl, 'id' | 'values'>, text: string): { ops: ModelOp[]; skipped: string[] } {
+  const listed = new Set(v.values.map((x) => x.code));
+  const added = new Set<string>();
+  const ops: ModelOp[] = [];
+  const skipped: string[] = [];
+  for (const line of text.split(/\r\n|\r|\n/)) {
+    if (!line.trim()) continue;
+    const sep = /\t/.exec(line) ?? /(?:^|\s)[-–—](?:\s|$)/.exec(line);
+    const code = (sep ? line.slice(0, sep.index) : line).trim();
+    const label = sep ? line.slice(sep.index + sep[0].length).trim().replace(/\t+/g, ' ') : '';
+    if (!code) skipped.push(`"${line.trim()}" (no code)`);
+    else if (listed.has(code)) skipped.push(`${code} (already in the list)`);
+    else if (added.has(code)) skipped.push(`${code} (repeated)`);
+    else {
+      added.add(code);
+      ops.push({ op: 'addVvlValue', vvlId: v.id, code, ...(label ? { fields: { label } } : {}) });
+    }
+  }
+  return { ops, skipped };
+}

@@ -205,6 +205,13 @@ body { background: var(--stc-bg); color: var(--stc-fg); font-family: var(--stc-f
 .stc-panel h2 { font-size: 14px; }
 .stc-panel h3 { font-size: 13px; margin: 14px 0 4px; }
 .stc-panel h4 { font-size: 12px; margin: 8px 0 2px; color: var(--stc-muted); }
+.stc-vvl-paste { display: block; width: 100%; box-sizing: border-box; margin-top: 2px; }
+.stc-field textarea.stc-vvl-paste { min-height: 3lh; }
+form.stc-field > button { align-self: flex-start; }
+.stc-vvl-attach select { flex: 1; min-width: 0; }
+.stc-vvl-attach button:disabled { opacity: 0.5; }
+.stc-vvl .stc-inline-form input, .stc-vvl-values input { width: 100%; min-width: 0; box-sizing: border-box; }
+.stc-vvl .stc-inline-form button { flex: none; }
 .stc-vvl-values { border-collapse: collapse; width: 100%; }
 .stc-vvl-values th, .stc-vvl-values td { text-align: left; padding: 2px 4px; border-bottom: 1px solid var(--stc-border); }
 .stc-deprecated code { text-decoration: line-through; }

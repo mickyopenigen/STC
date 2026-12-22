@@ -1,8 +1,9 @@
 // VVL manager: lists the model's valid value lists and their usage, and emits VVL ops. It renders from
 // `doc` (and the host-resolved imported VVLs) only; every change goes to the host as one op batch.
-import { useEffect, useMemo, useRef, type FormEvent, type KeyboardEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
 import { vvlKey, vvlUsage, type SourceLocation } from '@stc/core/query';
 import type { ModelDoc, ModelOp, Vvl } from '@stc/schema';
+import { addVvlValues, setField } from '../edit/ops.js';
 import type { ImportedVvl } from '../protocol.js';
 
 export interface VvlManagerProps {
@@ -44,10 +45,96 @@ function submitted(e: FormEvent<HTMLFormElement>, ...names: string[]): string[] 
   return values;
 }
 
+/** One box for many values: a paste is one batch, so one undo step. Says which lines it left out. */
+function PasteValues({ vvl, emit }: { vvl: Vvl; emit: VvlManagerProps['emit'] }) {
+  const [skipped, setSkipped] = useState<string[]>([]);
+  return (
+    <form
+      className="stc-field"
+      onSubmit={(e) => {
+        e.preventDefault();
+        const r = addVvlValues(vvl, String(new FormData(e.currentTarget).get('lines') ?? ''));
+        setSkipped(r.skipped);
+        if (!r.ops.length) return; // nothing added: keep the text to correct
+        emit(r.ops);
+        e.currentTarget.reset();
+      }}
+    >
+      <label>
+        Add several values, one per line
+        <textarea name="lines" aria-label={`Several values for ${vvl.name}, one per line`} className="stc-vvl-paste" placeholder={'CODE - Label\nCODE - Label'} required />
+      </label>
+      <button type="submit">Add values</button>
+      <div className="stc-field-warning" role="status">
+        {skipped.length > 0 && `Skipped: ${skipped.join(', ')}.`}
+      </div>
+    </form>
+  );
+}
+
+/** Attaches a list to an attribute picked by object, then name (a model can hold 10,000 attributes). */
+function AttachList({ doc, name, vvlRef, listName, emit }: { doc: ModelDoc; name: string; vvlRef: string; listName(ref: string): string; emit: VvlManagerProps['emit'] }) {
+  const [objectId, setObjectId] = useState('');
+  const [attributeId, setAttributeId] = useState('');
+  const key = vvlKey(doc.model.id, vvlRef);
+  const free = doc.objects.find((o) => o.id === objectId)?.attributes.filter((a) => !a.vvlRef || vvlKey(doc.model.id, a.vvlRef) !== key) ?? [];
+  const picked = free.find((a) => a.id === attributeId);
+  return (
+    <>
+      <div className="stc-inline-form stc-vvl-attach" role="group" aria-label={`Attach ${name} to an attribute`}>
+        <select aria-label={`Object to attach ${name} to`} value={objectId} onChange={(e) => (setObjectId(e.target.value), setAttributeId(''))}>
+          <option value="">Object…</option>
+          {doc.objects.map(
+            (o) =>
+              o.attributes.length > 0 && (
+                <option key={o.id} value={o.id}>
+                  {o.name}
+                </option>
+              ),
+          )}
+        </select>
+        <select aria-label={`Attribute to attach ${name} to`} value={picked?.id ?? ''} disabled={!free.length} onChange={(e) => setAttributeId(e.target.value)}>
+          <option value="">{objectId && !free.length ? 'All use this list' : 'Attribute…'}</option>
+          {free.map((a) => (
+            <option key={a.id} value={a.id}>
+              {a.vvlRef ? `${a.name} (uses ${listName(a.vvlRef)})` : a.name}
+            </option>
+          ))}
+        </select>
+        <button type="button" disabled={!picked} onClick={() => picked && emit(setField('attribute', picked.id, 'vvlRef', vvlRef))}>
+          {picked?.vvlRef ? 'Replace list' : 'Attach'}
+        </button>
+      </div>
+      <div className="stc-field-warning" role="status">
+        {picked?.vvlRef && `${picked.name} already uses the list ${listName(picked.vvlRef)}. Replace list switches it to ${name}.`}
+      </div>
+    </>
+  );
+}
+
+/** Deletes an unused list; while attributes use it, names them instead (core would refuse). */
+function DeleteList({ name, usedBy, onDelete }: { name: string; usedBy: string[]; onDelete(): void }) {
+  const [refused, setRefused] = useState(false);
+  const more = usedBy.length - 10;
+  return (
+    <>
+      <button type="button" aria-label={`Delete list ${name}`} onClick={() => (usedBy.length ? setRefused(true) : onDelete())}>
+        Delete list
+      </button>
+      <div className="stc-field-error" role="alert">
+        {refused &&
+          usedBy.length > 0 &&
+          `Not deleted: ${name} is used by ${usedBy.slice(0, 10).join(', ')}${more > 0 ? ` and ${more} more` : ''}. In the properties of each attribute, choose another list or (none) first.`}
+      </div>
+    </>
+  );
+}
+
 export function VvlManager({ doc, editable, emit, goTo, imported = [], focus }: VvlManagerProps) {
   const usage = useMemo(() => vvlUsage(doc), [doc]);
   const objectName = (id: string) => doc.objects.find((o) => o.id === id)?.name ?? id;
   const attrName = (oid: string, aid: string) => doc.objects.find((o) => o.id === oid)?.attributes.find((a) => a.id === aid)?.name ?? aid;
+  const listName = (ref: string) => doc.vvls.find((v) => vvlKey(doc.model.id, v.id) === vvlKey(doc.model.id, ref))?.name ?? imported.find((v) => v.ref === ref)?.vvl.name ?? ref;
   const focusKey = focus && vvlKey(doc.model.id, focus.ref);
   const panel = useRef<HTMLElement>(null);
   useEffect(() => {
@@ -144,7 +231,9 @@ export function VvlManager({ doc, editable, emit, goTo, imported = [], focus }: 
             className="stc-inline-form"
             onSubmit={(e) => {
               const [code, label] = submitted(e, 'code', 'label');
-              if (code) emit([{ op: 'addVvlValue', vvlId: v.id, code, ...(label ? { fields: { label } } : {}) }]);
+              const [first, ...rest] = code!.split('\t'); // a pasted CODE<tab>Label: a tab never enters a code
+              const text = label || rest.join(' ').trim();
+              if (first) emit([{ op: 'addVvlValue', vvlId: v.id, code: first.trim(), ...(text ? { fields: { label: text } } : {}) }]);
             }}
           >
             <input name="code" aria-label={`New code for ${v.name}`} placeholder="Code" required />
@@ -152,9 +241,10 @@ export function VvlManager({ doc, editable, emit, goTo, imported = [], focus }: 
             <button type="submit">Add value</button>
           </form>
         )}
+        {canEdit && <PasteValues vvl={v} emit={emit} />}
         <h4>Used by</h4>
         {uses.length === 0 ? (
-          <p className="stc-muted">Not used by any attribute.</p>
+          <p className="stc-muted">Not used by any attribute in this model.</p>
         ) : (
           <ul aria-label={`Uses of ${v.name}`}>
             {uses.map((u) => (
@@ -166,13 +256,25 @@ export function VvlManager({ doc, editable, emit, goTo, imported = [], focus }: 
             ))}
           </ul>
         )}
+        {editable && <AttachList doc={doc} name={v.name} vvlRef={ref} listName={listName} emit={emit} />}
+        {canEdit && (
+          <DeleteList
+            name={v.name}
+            usedBy={uses.map((u) => `${objectName(u.objectId)} › ${attrName(u.objectId, u.attributeId)}`)}
+            onDelete={() => {
+              emit([{ op: 'removeVvl', id: v.id }]);
+              panel.current?.focus(); // the button goes with the list; keep keyboard focus in the panel
+            }}
+          />
+        )}
       </section>
     );
   };
 
   return (
-    <aside ref={panel} className="stc-panel" aria-label="Valid value lists">
+    <aside ref={panel} tabIndex={-1} className="stc-panel" aria-label="Valid value lists">
       <h2>Valid value lists</h2>
+      <p className="stc-muted">Allowed values for an attribute; can become a CHECK constraint in the DDL.</p>
       {editable && (
         <form
           className="stc-inline-form"
