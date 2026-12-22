@@ -55,7 +55,6 @@ function subtypes(input: ObjectInput, ctx: PhysCtx, rollup: boolean): ObjectInpu
   // A middle kind under a root without a subtype pattern: the root still decides for its tree (D70, no mixed storage).
   if (root !== o) ctx.invalid(`${path}/physicalization/pattern`, o.id, `${o.id} uses ${pattern}, but it is a kind of ${root.id}, and ${root.id} decides how every kind in its tree is stored.`, `Set the pattern of ${o.id} to 1:1, and set subtype.rollup or subtype.split on ${root.id} instead.`, physicalizationFix(ctx.model, `${path}/physicalization/pattern`, `Set the pattern of ${o.id} to 1:1`, '1:1'));
   const subs = descendants(o, ctx);
-  if (!subs.length) ctx.invalid(`${path}/physicalization/pattern`, o.id, `${o.id} uses ${pattern}, but no logical object has it as supertype.`, `Set supertype ${o.id} on its subtypes, or give ${o.id} pattern 1:1.`);
   for (const { object: s, path: sp } of subs) {
     const p = s.physicalization;
     if (p && p.pattern !== '1:1') ctx.invalid(`${sp}/physicalization/pattern`, s.id, `${s.id} is stored by ${o.id}'s ${pattern}, and ${o.id} decides how every kind in its tree is stored; its own pattern can only be 1:1.`, `Set the pattern of ${s.id} to 1:1.`, physicalizationFix(ctx.model, `${sp}/physicalization/pattern`, `Set the pattern of ${s.id} to 1:1`, '1:1'));
@@ -67,6 +66,21 @@ function subtypes(input: ObjectInput, ctx: PhysCtx, rollup: boolean): ObjectInpu
     }
   }
   return subs;
+}
+
+/**
+ * A root with a subtype.* pattern but no kinds (D77): its 1:1 table and one warning, or undefined when it has kinds.
+ * The fix writes the physicalization this table is generated from, so applying it changes no table.
+ */
+function withoutKinds({ object: o, path }: ObjectInput, ctx: PhysCtx): PhysicalObject[] | undefined {
+  if (!o.physicalization || rootOf(o, ctx.model.objects) !== o || descendants(o, ctx).length) return undefined;
+  const { pattern, params: { discriminatorColumn, ...params } = {}, ...rest } = o.physicalization;
+  const physicalization = { ...rest, pattern: '1:1' as const, ...(Object.keys(params).length > 0 && { params }) };
+  const what = discriminatorColumn === undefined ? `pattern ${pattern}` : `pattern ${pattern} (with its discriminatorColumn)`;
+  ctx.ignored(`${path}/physicalization/pattern`, o.id, `${o.id} has no kinds, so it is stored as 1:1 and its ${what} does not apply.`, `Set the pattern of ${o.id} to 1:1, or set supertype ${o.id} on its kinds.`, [
+    { title: `Set the pattern of ${o.id} to 1:1`, ops: [{ op: 'setPhysicalization', target: o.id, physicalization }], physicalize: true },
+  ]);
+  return [objectTable({ ...o, physicalization }, path, ctx, '1:1')];
 }
 
 /** True when `o` gets no table of its own because the subtype.* pattern of its tree's root realizes it (D70). */
@@ -83,6 +97,8 @@ export const subtypeRollup: PatternDef = {
   id: 'subtype.rollup',
   expand(input, ctx) {
     if (input.kind !== 'object') return [];
+    const alone = withoutKinds(input, ctx);
+    if (alone) return alone;
     const { object: o, path } = input;
     const subs = subtypes(input, ctx, true);
     const t = objectTable(o, path, ctx, 'subtype.rollup');
@@ -118,6 +134,8 @@ export const subtypeSplit: PatternDef = {
   id: 'subtype.split',
   expand(input, ctx) {
     if (input.kind !== 'object') return [];
+    const alone = withoutKinds(input, ctx);
+    if (alone) return alone;
     const { object: o, path } = input;
     const subs = subtypes(input, ctx, false);
     const sup = objectTable(o, path, ctx, 'subtype.split');

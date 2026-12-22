@@ -739,8 +739,8 @@ export function PropertiesPanel({ doc, selection, select, emit, diagnostics = []
     const offered = !isKind && doc.objects.some((o) => o.supertype === object.id) ? ['1:1', 'subtype.rollup', 'subtype.split'] : ['1:1'];
     // A pattern set anyway (hand-edited, imported, or left over from before it became a kind) stays visible with its error.
     const patterns = phys && !offered.includes(phys.pattern) ? [...offered, phys.pattern] : offered;
-    // A kind with its own non-1:1 pattern: core's error, in plain words, with a reset (#164, D70).
-    const ownPattern = isKind && phys && phys.pattern !== '1:1' ? diagnostics.find((d) => d.objectId === object.id && d.path.endsWith('/physicalization/pattern')) : undefined;
+    // A kind with its own non-1:1 pattern (#164, D70), or a subtype pattern without kinds (#234): core's problem, in plain words, with a reset.
+    const ownPattern = phys && phys.pattern !== '1:1' ? diagnostics.find((d) => d.objectId === object.id && d.path.endsWith('/physicalization/pattern') && (isKind || d.code === 'PHYS_PARAM_IGNORED')) : undefined;
     // Under split a kind's table links to its direct parent's (D70), which is not the root below the first level.
     const parent = via === 'subtype.split' && object.supertype !== root.id ? doc.objects.find((o) => o.id === object.supertype) : undefined;
     /**
@@ -748,8 +748,8 @@ export function PropertiesPanel({ doc, selection, select, emit, diagnostics = []
      * root has no subtype.* pattern yet: the pattern this object used for its own kinds if it had one, else a table
      * per kind. The object's own subtype.* pattern moves to the root (only the root may have one), keeping its history
      * and params on a 1:1 pattern. The root keeps its history (D68: a split supertype versions on its own).
-     * The root of the tree it leaves stops storing kinds, in the same batch, once it has none left (#224): core rejects
-     * a subtype.* pattern without kinds. A pattern with params that this gesture did not set is the user's own and stays.
+     * The root of the tree it leaves stops storing kinds, in the same batch, once it has none left (#224): core ignores
+     * a subtype.* pattern without kinds, with a warning. A pattern with params that this gesture did not set is the user's own and stays.
      */
     const setField = (k: string, v: unknown) => {
       if (k === 'supertype') setNotice(null);
@@ -880,7 +880,7 @@ export function PropertiesPanel({ doc, selection, select, emit, diagnostics = []
                 {plainText(doc, ownPattern) ?? ownPattern.message}{' '}
                 <button
                   type="button"
-                  onClick={() => emit(toOneToOne(object.id, phys))}
+                  onClick={() => emit(isKind ? toOneToOne(object.id, phys) : (ownPattern.fixes![0]!.ops as ModelOpBatch))}
                 >
                   {via ? `Reset to stored with ${root.name}` : 'Reset to its own table'}
                 </button>
