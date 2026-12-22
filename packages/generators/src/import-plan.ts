@@ -1,7 +1,7 @@
 import { physicalName, physicalType, slugify, tableName, uniqueId, type RegistryView } from '@stc/core';
 import type { FkColumnPin, LogicalType, ModelDoc, ModelOp } from '@stc/schema';
 import { ddlDatabricks } from './ddl-databricks.js';
-import { parseDatabricksDdl, sameTable, type ImportIR, type ImportReportItem, type IrForeignKey, type IrName, type IrTable } from './ddl-parse.js';
+import { parseDatabricksDdl, sameTable, type ImportIR, type ImportReportItem, type IrCheck, type IrColumn, type IrForeignKey, type IrName, type IrTable } from './ddl-parse.js';
 
 export interface ImportPlan {
   modelId: string;
@@ -82,7 +82,7 @@ export function planImport(ir: ImportIR, existing?: ModelDoc, options: PlanImpor
   const settings = existing?.settings ?? {};
   const ns = settings.namingStandard;
   const modelId = existing?.model.id ?? options.modelId ?? slugify(ir.tables[0]?.schema ?? 'imported');
-  const unmapped: ImportReportItem[] = [...ir.unmapped, ...ir.views.map((v) => ({ category: 'lost' as const, table: v.name, item: 'CREATE VIEW', message: 'Views are not imported: physicalization has no view pattern.' }))];
+  const unmapped: ImportReportItem[] = [...ir.unmapped, ...ir.views.map((v) => ({ category: 'lost' as const, table: v.name, item: 'CREATE VIEW', message: 'Views are not imported.' }))];
   const note = (category: ImportReportItem['category'], table: string, item: string, message: string): void => void unmapped.push({ category, table, item, message });
   const taken = {
     obj: new Set(existing?.objects.map((o) => o.id)),
@@ -105,7 +105,7 @@ export function planImport(ir: ImportIR, existing?: ModelDoc, options: PlanImpor
   });
   const fresh = ir.tables.filter((t) => {
     const known = targets.find((x) => x.name === t.name);
-    if (known) note('changed', t.name, 'CREATE TABLE', `Already in the model as ${known.objectId}; left unchanged.`);
+    if (known) note('changed', t.name, 'CREATE TABLE', `Already in the model as ${existing!.objects.find((o) => o.id === known.objectId)?.name ?? known.name}; left unchanged.`);
     return !known;
   });
   const pkCols = (t: IrTable): Set<string> => new Set(t.primaryKey?.columns ?? []);
@@ -212,7 +212,7 @@ export function planImport(ir: ImportIR, existing?: ModelDoc, options: PlanImpor
       const id = self.attrOf.get(c.name)!;
       const fk = fkOf.get(c.name);
       const { base, logicalType, sizes, physical } = typed(c.type, settings);
-      if (!TYPES[base] || APPROXIMATE.has(base)) note('changed', t.name, `${c.name} ${c.type}`, `No exact logical type; imported as ${logicalType} with a physicalType override.`);
+      if (!TYPES[base] || APPROXIMATE.has(base)) note('changed', t.name, `${c.name} ${c.type}`, `No exact logical type; imported as ${logicalType}, and the column keeps its original type.`);
       const pk = pkCols(t).has(c.name);
       const fields: Record<string, unknown> = {
         ...sizes,
@@ -224,14 +224,14 @@ export function planImport(ir: ImportIR, existing?: ModelDoc, options: PlanImpor
       for (const ck of t.checks.filter((x) => x.column === c.name)) {
         if (ck.in) {
           if (new Set(ck.in).size !== ck.in.length) {
-            note('lost', t.name, `CHECK (${ck.expr})`, 'The IN list repeats a value; no VVL proposed.');
+            note('lost', t.name, `CHECK (${ck.expr})`, 'The IN list repeats a value; no value list proposed.');
           } else {
             const key = JSON.stringify([name, ck.in]);
             if (!vvls.has(key)) {
               const vvl = newId('vvl', name);
               vvls.set(key, vvl);
               vvlOps.push({ op: 'addVvl', id: vvl, name, values: ck.in.map((code) => ({ code })) });
-              note('proposed', t.name, `CHECK (${ck.expr})`, `Proposed VVL ${vvl}; review its labels.`);
+              note('proposed', t.name, `CHECK (${ck.expr})`, `Proposed the value list ${name}; review its labels.`);
             }
             fields.vvlRef = vvls.get(key);
           }
@@ -297,46 +297,173 @@ export function planImport(ir: ImportIR, existing?: ModelDoc, options: PlanImpor
   return { modelId, ops: [...settingsOps, ...vvlOps, ...objectOps, ...relOps], unmapped };
 }
 
+/** One plain sentence about a table that differs from its source. */
+interface Finding {
+  category: 'lost' | 'changed';
+  text: string;
+  /** Only names or order differ: counted under this label instead of listed. */
+  harmless?: string;
+  /** The `item` of the unmapped entry that already reports this loss. */
+  source?: string;
+}
+
+/** What `stc import` and the extension report: the residual items, and the whole report as plain text. */
+export interface ImportReport {
+  residuals: ImportReportItem[];
+  /** A summary line, then one line per item under Lost, Changed and Proposed; empty for an exact import. */
+  lines: string[];
+}
+
+/** The residuals of `reportImport` only. */
+export const verifyImport = (ir: ImportIR, model: ModelDoc, registry?: RegistryView): ImportReportItem[] => reportImport(ir, [], model, registry).residuals;
+
 /**
  * Residuals (ARCHITECTURE flow E): compiles the physicalized `model` with ddl-databricks, parses it back and reports
- * every way a source table differs from what the model regenerates. Empty means the import round-trips exactly.
+ * every way a source table differs from what the model regenerates. No residuals means the import round-trips exactly.
+ * `unmapped` is the plan's; a loss it already explains is not repeated in `lines`.
  */
-export function verifyImport(ir: ImportIR, model: ModelDoc, registry?: RegistryView): ImportReportItem[] {
+export function reportImport(ir: ImportIR, unmapped: readonly ImportReportItem[], model: ModelDoc, registry?: RegistryView): ImportReport {
   const options = {}; // the model's own settings, like the user's next compile
   const refused = (ddlDatabricks.check?.(model, registry, options) ?? []).find((d) => d.severity === 'error');
-  if (refused) return [{ category: 'lost', item: 'verification', message: `Not verified: ${refused.message}` }];
+  if (refused) {
+    const residuals: ImportReportItem[] = [{ category: 'lost', item: 'verification', message: `Not verified: ${refused.message}` }];
+    return { residuals, lines: reportLines([...unmapped, ...residuals], []) };
+  }
   const out = parseDatabricksDdl(ddlDatabricks.compile(model, registry, options)[0]!.content);
-  const items: ImportReportItem[] = [];
-  const json = (v: unknown): string => JSON.stringify(v) ?? 'none';
-  const sorted = (xs: unknown[]): unknown[] => xs.map((x) => [json(x), x] as const).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)).map(([, x]) => x);
+  const residuals: ImportReportItem[] = [];
+  const found: (Finding & { table: string })[] = [];
   for (const src of ir.tables) {
     const gen = out.tables.find((x) => x.name === src.name);
-    const differs = (item: string, a: unknown, b: unknown, lost = b === undefined): void => {
-      if (json(a) !== json(b)) items.push({ category: lost ? 'lost' : 'changed', table: src.name, item, message: `Source ${json(a)}; regenerated ${json(b)}.` });
+    const differs = (item: string, a: unknown, b: unknown, findings: Finding[]): void => {
+      if (json(a) === json(b)) return;
+      if (!findings.length) findings = [{ category: 'changed', text: `Different ${item}.` }];
+      residuals.push({ category: findings.some((f) => f.category === 'lost') ? 'lost' : 'changed', table: src.name, item, message: `Source ${json(a)}; regenerated ${json(b)}.` });
+      found.push(...findings.map((f) => ({ ...f, table: src.name })));
     };
     if (!gen) {
-      items.push({ category: 'lost', table: src.name, item: 'table', message: 'Not regenerated by the model.' });
+      residuals.push({ category: 'lost', table: src.name, item: 'table', message: 'Not regenerated by the model.' });
+      found.push({ category: 'lost', table: src.name, text: 'The table is missing from the model.', source: 'bridge table' });
       continue;
     }
-    differs('schema', [src.catalog ?? gen.catalog, src.schema ?? gen.schema], [gen.catalog, gen.schema]);
+    const [from, to] = [[src.catalog ?? gen.catalog, src.schema ?? gen.schema], [gen.catalog, gen.schema]];
+    differs('schema', from, to, [{ category: 'changed', text: `The table moves from ${from.join('.')} to ${to.join('.')}.` }]);
     for (const c of src.columns) {
       const g = gen.columns.find((x) => x.name === c.name);
-      differs(`column ${c.name}`, { ...c, type: c.type.replace(/\s+/g, '').toUpperCase() }, g && { ...g, type: g.type.replace(/\s+/g, '').toUpperCase() }, !g || (c.comment !== undefined && g.comment === undefined));
+      differs(`column ${c.name}`, { ...c, type: c.type.replace(/\s+/g, '').toUpperCase() }, g && { ...g, type: g.type.replace(/\s+/g, '').toUpperCase() }, columnFindings(c, g));
     }
-    for (const g of gen.columns) if (!src.columns.some((c) => c.name === g.name)) differs(`column ${g.name}`, undefined, g);
-    /** Some source entry has no regenerated counterpart, whatever the constraint names and order. */
-    const missing = <T>(a: readonly T[], b: readonly T[], same: (x: T) => unknown): boolean => a.some((x) => !b.some((y) => json(same(x)) === json(same(y))));
+    for (const g of gen.columns) if (!src.columns.some((c) => c.name === g.name)) differs(`column ${g.name}`, undefined, g, [{ category: 'changed', text: `Column ${g.name} is added.` }]);
     const order = (cols: { name: string }[], other: { name: string }[]): string[] => cols.map((c) => c.name).filter((n) => other.some((o) => o.name === n));
-    differs('column order', order(src.columns, gen.columns), order(gen.columns, src.columns));
-    differs('primary key', src.primaryKey, gen.primaryKey, missing(src.primaryKey?.columns ?? [], gen.primaryKey?.columns ?? [], (c) => c));
+    differs('column order', order(src.columns, gen.columns), order(gen.columns, src.columns), [{ category: 'changed', text: '', harmless: 'table(s) with reordered columns' }]);
+    differs('primary key', src.primaryKey, gen.primaryKey, listFindings('PRIMARY KEY', src.primaryKey?.columns, gen.primaryKey?.columns));
     const fk = (f: IrForeignKey) => ({ ...f, references: { name: f.references.name, columns: f.references.columns } });
-    differs('foreign keys', sorted(src.foreignKeys.map(fk)), sorted(gen.foreignKeys.map(fk)), missing(src.foreignKeys, gen.foreignKeys, (f) => [f.references.name, sorted(f.columns)]));
-    const ck = (c: IrTable['checks'][number]) => (c.column !== undefined ? { ...c, expr: undefined } : { name: c.name, expr: c.expr.replace(/\s+/g, ' ') });
-    differs('checks', sorted(src.checks.map(ck)), sorted(gen.checks.map(ck)), missing(src.checks, gen.checks, (c) => ({ ...ck(c), name: undefined, orNull: undefined })));
-    differs('partitioned by', src.partitionBy, gen.partitionBy);
-    differs('cluster by', src.clusterBy, gen.clusterBy);
-    differs('comment', src.comment, gen.comment);
-    differs('table properties', src.tableProperties, gen.tableProperties, missing(src.tableProperties ?? [], gen.tableProperties ?? [], (p) => p.key));
+    differs('foreign keys', sorted(src.foreignKeys.map(fk)), sorted(gen.foreignKeys.map(fk)), fkFindings(src.foreignKeys, gen.foreignKeys));
+    const ck = (c: IrCheck) => (c.column !== undefined ? { ...c, expr: undefined } : { name: c.name, expr: oneLine(c.expr) });
+    differs('checks', sorted(src.checks.map(ck)), sorted(gen.checks.map(ck)), checkFindings(src.checks, gen.checks));
+    differs('partitioned by', src.partitionBy, gen.partitionBy, listFindings('PARTITIONED BY', src.partitionBy, gen.partitionBy));
+    differs('cluster by', src.clusterBy, gen.clusterBy, listFindings('CLUSTER BY', src.clusterBy, gen.clusterBy));
+    differs('comment', src.comment, gen.comment, [commentFinding('The table comment', src.comment, gen.comment)]);
+    differs('table properties', src.tableProperties, gen.tableProperties, propertyFindings(src.tableProperties ?? [], gen.tableProperties ?? []));
   }
-  return items;
+  // The plan says why something was lost, so its entry wins; with fewer entries than losses, every loss is listed.
+  const listed = found.filter(
+    (f) =>
+      f.source === undefined ||
+      unmapped.filter((u) => u.category === 'lost' && u.table === f.table && u.item === f.source).length < found.filter((x) => x.table === f.table && x.source === f.source).length,
+  );
+  return { residuals, lines: reportLines(unmapped, listed) };
+}
+
+const json = (v: unknown): string => JSON.stringify(v) ?? 'none';
+const sorted = <T>(xs: readonly T[]): T[] => xs.map((x) => [json(x), x] as const).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)).map(([, x]) => x);
+const oneLine = (s: string): string => s.replace(/\s+/g, ' ');
+const RENAMED: Finding = { category: 'changed', text: '', harmless: 'renamed constraint(s)' };
+
+function reportLines(items: readonly ImportReportItem[], findings: readonly (Finding & { table: string })[]): string[] {
+  const harmless = new Map<string, number>();
+  for (const { harmless: h } of findings) if (h !== undefined) harmless.set(h, (harmless.get(h) ?? 0) + 1);
+  const short = (s: string): string => (s.length > 200 ? `${s.slice(0, 197)}...` : s);
+  const group = (category: ImportReportItem['category']): string[] => [
+    ...items.filter((u) => u.category === category).map((u) => `  ${u.table !== undefined ? `${u.table}: ` : ''}${short(oneLine(u.item))}: ${u.message}`),
+    ...findings.filter((f) => f.category === category && f.harmless === undefined).map((f) => `  ${f.table}: ${f.text}`),
+  ];
+  const [lost, changed, proposed] = [group('lost'), group('changed'), group('proposed')];
+  const count = [...harmless.values()].reduce((a, b) => a + b, 0);
+  if (!lost.length && !changed.length && !proposed.length && !count) return [];
+  return [
+    `${lost.length} lost, ${changed.length} changed, ${proposed.length} proposed, ${count} harmless difference(s).`,
+    ...(lost.length ? ['Lost:', ...lost] : []),
+    ...(changed.length ? ['Changed:', ...changed] : []),
+    ...(proposed.length ? ['Proposed, please review:', ...proposed] : []),
+    ...(count ? [`Harmless (only names or order differ): ${[...harmless].map(([what, n]) => `${n} ${what}`).join(', ')}.`] : []),
+  ];
+}
+
+const commentFinding = (what: string, a: string | undefined, b: string | undefined): Finding =>
+  b === undefined ? { category: 'lost', text: `${what} is missing.` } : { category: 'changed', text: `${what} is ${a === undefined ? 'added' : 'different'}.` };
+
+function columnFindings(c: IrColumn, g: IrColumn | undefined): Finding[] {
+  if (!g) return [{ category: 'lost', text: `Column ${c.name} is missing.` }];
+  return [
+    ...(sameType(c.type, g.type) ? [] : [{ category: 'changed' as const, text: `Column ${c.name} changes type from ${c.type} to ${g.type}.` }]),
+    ...(c.notNull === g.notNull ? [] : [{ category: 'changed' as const, text: `Column ${c.name} ${g.notNull ? 'no longer allows' : 'now allows'} NULL.` }]),
+    ...(c.comment === g.comment ? [] : [commentFinding(`The comment on column ${c.name}`, c.comment, g.comment)]),
+  ];
+}
+
+/** A column list whose order matters; when the lists are the same, only the constraint name differs. */
+function listFindings(what: string, a: string[] | undefined, b: string[] | undefined): Finding[] {
+  if (json(a) === json(b)) return [RENAMED];
+  if (!a) return [{ category: 'changed', text: `${what} (${b!.join(', ')}) is added.` }];
+  const source = `${what} (${a.join(', ')})`;
+  if (!b) return [{ category: 'lost', text: `${source} is missing.`, source }];
+  return [{ category: a.some((c) => !b.includes(c)) ? 'lost' : 'changed', text: `${source} becomes (${b.join(', ')}).` }];
+}
+
+function fkFindings(src: readonly IrForeignKey[], gen: readonly IrForeignKey[]): Finding[] {
+  const same = (a: IrForeignKey) => (b: IrForeignKey): boolean => a.references.name === b.references.name && json(sorted(a.columns)) === json(sorted(b.columns));
+  const label = (f: IrForeignKey): string => `FOREIGN KEY (${f.columns.join(', ')})`;
+  const target = (f: IrForeignKey): string => `${f.references.name}${f.references.columns.length ? ` (${f.references.columns.join(', ')})` : ''}`;
+  return [
+    ...src.flatMap((f): Finding[] => {
+      const g = gen.find(same(f));
+      if (!g) return [{ category: 'lost', text: `${label(f)} to ${target(f)} is missing.`, source: label(f) }];
+      const pairs = (x: IrForeignKey): string => json(sorted(x.columns.map((c, k) => [c, (x.references.columns.length ? x : g).references.columns[k]])));
+      if (pairs(f) !== pairs(g)) return [{ category: 'changed', text: `${label(f)} to ${target(f)} becomes ${label(g)} to ${target(g)}.` }];
+      if (json(f.columns) !== json(g.columns)) return [{ category: 'changed', text: '', harmless: 'foreign key(s) with reordered columns' }];
+      if (f.name !== g.name) return [RENAMED];
+      return f.references.columns.length ? [] : [{ category: 'changed', text: '', harmless: 'foreign key(s) that now name the referenced columns' }];
+    }),
+    ...gen.filter((g) => !src.some(same(g))).map((g): Finding => ({ category: 'changed', text: `${label(g)} to ${target(g)} is added.` })),
+  ];
+}
+
+function checkFindings(src: readonly IrCheck[], gen: readonly IrCheck[]): Finding[] {
+  /** `b` has every rule of `a`: the model joins one column's list and bounds into one CHECK. */
+  const keeps = (a: IrCheck) => (b: IrCheck): boolean =>
+    a.column === undefined ? oneLine(a.expr) === oneLine(b.expr) : a.column === b.column && (['in', 'min', 'max'] as const).every((k) => a[k] === undefined || json(a[k]) === json(b[k]));
+  return [
+    ...src.flatMap((c): Finding[] => {
+      const source = `CHECK (${c.expr})`;
+      const g = gen.find(keeps(c));
+      if (!g) return [{ category: 'lost', text: `${oneLine(source)} is missing.`, source }];
+      if (c.column !== undefined && c.orNull !== g.orNull) return [{ category: 'changed', text: `${oneLine(source)} ${g.orNull ? 'now accepts' : 'no longer accepts'} NULL.` }];
+      return c.name === g.name ? [] : [RENAMED];
+    }),
+    ...gen
+      .filter((g) => !src.some((c) => (g.column === undefined ? keeps(g)(c) : c.column === g.column)))
+      .map((g): Finding => ({ category: 'changed', text: `CHECK (${oneLine(g.expr)}) is added.` })),
+  ];
+}
+
+type Property = NonNullable<IrTable['tableProperties']>[number];
+function propertyFindings(src: readonly Property[], gen: readonly Property[]): Finding[] {
+  const findings = [
+    ...src.flatMap((p): Finding[] => {
+      const g = gen.find((x) => x.key === p.key);
+      if (!g) return [{ category: 'lost', text: `Table property ${p.key} is missing.` }];
+      return g.value === p.value ? [] : [{ category: 'changed', text: `Table property ${p.key} changes from ${p.value} to ${g.value}.` }];
+    }),
+    ...gen.filter((g) => !src.some((p) => p.key === g.key)).map((g): Finding => ({ category: 'changed', text: `Table property ${g.key} is added.` })),
+  ];
+  return findings.length ? findings : [{ category: 'changed', text: '', harmless: 'table(s) with reordered properties' }];
 }

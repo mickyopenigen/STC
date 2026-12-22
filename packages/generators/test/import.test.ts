@@ -3,7 +3,7 @@ import { applyText, createRegistryView, load, modelKind, physicalize, physicaliz
 import type { ModelDoc } from '@stc/schema';
 import { describe, expect, it } from 'vitest';
 import { expectGolden } from '../../../tools/golden.js';
-import { ddlDatabricks, irFromUnityCatalog, parseDatabricksDdl, planImport, unityCatalogQueries, verifyImport, type DdlDatabricksOptions, type ImportIR } from '../src/index.js';
+import { ddlDatabricks, irFromUnityCatalog, parseDatabricksDdl, planImport, reportImport, unityCatalogQueries, verifyImport, type DdlDatabricksOptions, type ImportIR } from '../src/index.js';
 
 const models = new URL('../../../examples/retail-lending/models/', import.meta.url);
 const reg = load(readFileSync(new URL('registry.json', models), 'utf8'), registryKind);
@@ -95,7 +95,7 @@ describe('import ddl of hand-written DDL', () => {
     );
     const plan = planImport(ir, product);
     expect(plan.modelId).toBe('product');
-    expect(plan.unmapped).toEqual([{ category: 'changed', table: 'account', item: 'CREATE TABLE', message: 'Already in the model as obj_account; left unchanged.' }]);
+    expect(plan.unmapped).toEqual([{ category: 'changed', table: 'account', item: 'CREATE TABLE', message: 'Already in the model as Account; left unchanged.' }]);
     expect(plan.ops.filter((o) => o.op === 'addRelationship' || o.op === 'setPhysicalization')).toEqual([
       { op: 'addRelationship', id: 'rel_account_statement', name: 'Account statement', from: 'obj_account', to: 'obj_statement', cardinality: '1:N', toOptional: false },
       { op: 'setPhysicalization', target: 'rel_account_statement', physicalization: { params: { fkColumns: [{ end: 'from', attr: 'att_account_number', name: 'account_ref' }] } } },
@@ -207,6 +207,60 @@ describe('import ddl of hand-written DDL', () => {
     });
   });
 
+  describe('plain report (#227)', () => {
+    const composite = readFileSync(new URL('fixtures/composite-fk.sql', import.meta.url), 'utf8');
+    const report = (ir: ImportIR, model = importDdl(ir)): string[] => reportImport(ir, planImport(ir).unmapped, model).lines;
+
+    it('groups the items, counts harmless ones, lists a lost FK once and prints no JSON', () => {
+      const lines = report(parseDatabricksDdl(composite));
+      expect(lines[0]).toBe('4 lost, 1 changed, 1 proposed, 10 harmless difference(s).');
+      expect(lines.filter((l) => l.startsWith('  PAYMENT: '))).toEqual([
+        '  PAYMENT: FOREIGN KEY (ACCT_NO, LINE_NO): The primary key of LOAN_SCHED contains a foreign key column, which a relationship cannot reference yet; kept as plain columns.',
+      ]);
+      expect(lines.at(-1)).toBe('Harmless (only names or order differ): 9 renamed constraint(s), 1 table(s) with reordered columns.');
+      expect(lines.join('\n')).not.toMatch(/[{}]|\["/);
+    });
+
+    it('still lists a loss the plan did not explain, next to one it did', () => {
+      const ir = parseDatabricksDdl(composite);
+      const model = importDdl(ir);
+      const reminder = model.physical.find((t) => t.name === 'REMINDER')!;
+      reminder.foreignKeys = reminder.foreignKeys!.slice(1);
+      const lost = report(ir, model).filter((l) => l.startsWith('  REMINDER: FOREIGN KEY'));
+      expect(lost).toHaveLength(2);
+      expect(lost[1]).toMatch(/^ {2}REMINDER: FOREIGN KEY \(\w+\) to \w+ \(\w+\) is missing\.$/);
+    });
+
+    it('says in words how columns, keys, comments and properties differ', () => {
+      const ddl = (body: string) => parseDatabricksDdl(`CREATE TABLE main.loans.memo ${body};`);
+      const model = importDdl(ddl("(a INT NOT NULL, b INT NOT NULL, c STRING, PRIMARY KEY (a, b)) TBLPROPERTIES ('k' = '1')"));
+      const src = ddl("(a INT NOT NULL, b BIGINT, c STRING COMMENT 'Text.', d DATE, PRIMARY KEY (b, a)) CLUSTER BY (c) COMMENT 'A memo.' TBLPROPERTIES ('k' = '2', 'q' = '3')");
+      expect(reportImport(src, [], model).lines).toEqual([
+        '5 lost, 4 changed, 0 proposed, 0 harmless difference(s).',
+        'Lost:',
+        '  memo: The comment on column c is missing.',
+        '  memo: Column d is missing.',
+        '  memo: CLUSTER BY (c) is missing.',
+        '  memo: The table comment is missing.',
+        '  memo: Table property q is missing.',
+        'Changed:',
+        '  memo: Column b changes type from BIGINT to INT.',
+        '  memo: Column b no longer allows NULL.',
+        '  memo: PRIMARY KEY (b, a) becomes (a, b).',
+        '  memo: Table property k changes from 2 to 1.',
+      ]);
+    });
+
+    it('does not call two bounds lost when the model joins them into one CHECK', () => {
+      const ir = parseDatabricksDdl('CREATE TABLE memo (id INT NOT NULL, n INT NOT NULL, CONSTRAINT memo_pk PRIMARY KEY (id), CHECK (n >= 0), CHECK (n <= 9));');
+      expect(report(ir)).toEqual(['0 lost, 0 changed, 0 proposed, 2 harmless difference(s).', 'Harmless (only names or order differ): 2 renamed constraint(s).']);
+    });
+
+    it('is empty for an exact import', () => {
+      expect(report(parseDatabricksDdl('CREATE TABLE memo (id INT NOT NULL, CONSTRAINT memo_pk PRIMARY KEY (id));'))).toEqual([]);
+    });
+  });
+
   it('never throws:unterminated literals and junk become unmapped items', () => {
     const ir = parseDatabricksDdl("CREATE TABLE t (a STRING COMMENT 'open; SELECT 1; ALTER TABLE nowhere ADD CHECK (x > 1); CREATE TABLE (");
     expect(ir.tables).toEqual([]);
@@ -214,7 +268,7 @@ describe('import ddl of hand-written DDL', () => {
       "Expected ')' (near the end of the statement).",
     ]);
     expect(parseDatabricksDdl('SELECT 1; ALTER TABLE nowhere ADD CHECK (x > 1); CREATE TABLE (').unmapped.map((u) => u.message)).toEqual([
-      "Expected CREATE (near 'SELECT').",
+      "Only CREATE TABLE, CREATE VIEW and ALTER TABLE ADD CONSTRAINT are imported (near 'SELECT').",
       "No CREATE TABLE for nowhere earlier in the file (near 'CHECK').",
       "Expected a name (near '(').",
     ]);

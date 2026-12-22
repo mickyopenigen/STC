@@ -758,7 +758,24 @@ physicalize → validate), so nothing is written unless the result is valid and 
   table's schema) and refuses to overwrite one. `--into` adds only the tables its physical layer does not already
   have.
 
-`unmapped` lists what could not be carried as written: views, cross-model FKs (they need `stc registry link`), an FK whose key or clustering column has
+Without `--json` the command prints a summary line, then the differences in plain words. Every lost item is listed, once;
+differences in names or order only are counted:
+
+```console
+$ stc import ddl legacy.sql --out lending/lending.model.json --id lending
+Imported into lending/lending.model.json (model lending, 31 op(s)).
+2 lost, 1 changed, 1 proposed, 10 harmless difference(s).
+Lost:
+  OPEN_REMINDER: CREATE VIEW: Views are not imported.
+  PAYMENT: FOREIGN KEY (ACCT_NO, LINE_NO): The primary key of LOAN_SCHED contains a foreign key column, which a relationship cannot reference yet; kept as plain columns.
+Changed:
+  REMINDER: CHECK (STAT_CD IN ('OPEN', 'SENT')) now accepts NULL.
+Proposed, please review:
+  REMINDER: CHECK (STAT_CD IN ('OPEN', 'SENT')): Proposed the value list STAT_CD; review its labels.
+Harmless (only names or order differ): 9 renamed constraint(s), 1 table(s) with reordered columns.
+```
+
+With `--json`, `unmapped` lists what could not be carried as written: views, cross-model FKs (they need `stc registry link`), an FK whose key or clustering column has
 a different type from the key it references, an FK to a table whose own primary key contains an FK column (its columns stay plain attributes), other CHECKs, `LOCATION` and other clauses, and approximate types. `residuals` compares the source with
 the DDL the imported model compiles to; an empty list means `stc compile ddl-databricks` reproduces it exactly.
 
@@ -791,13 +808,13 @@ $ stc import ddl build/deploy.sql --out product/product.model.json --id product 
       {
         "category": "proposed",
         "item": "CHECK (`currency` IN ('EUR', 'GBP', 'USD'))",
-        "message": "Proposed VVL vvl_currency; review its labels.",
+        "message": "Proposed the value list Currency; review its labels.",
         "table": "account"
       },
       {
         "category": "proposed",
         "item": "CHECK (`product_type` IN ('PERSONAL_LOAN', 'MORTGAGE', 'CAR_LOAN', 'OVERDRAFT'))",
-        "message": "Proposed VVL vvl_product_type; review its labels.",
+        "message": "Proposed the value list Product type; review its labels.",
         "table": "loan"
       }
     ]
@@ -811,7 +828,7 @@ $ stc import ddl build/deploy.sql --out product/product.model.json --id product 
 
 ### `stc import unity-catalog --warehouse <id> --catalog <c> --schema <s> [--out <file> --id <modelId> | --into <model>]`
 
-Imports a Unity Catalog schema the same way as `stc import ddl` (same planner, same report, same `--into`/`--out`/`--id`
+Imports a Unity Catalog schema the same way as `stc import ddl` (same planner, same plain and `--json` reports, same `--into`/`--out`/`--id`
 rules; `--id` defaults to the schema). It reads `information_schema` (`tables`, `columns`, `table_constraints`,
 `key_column_usage`, `referential_constraints`) with four read-only `SELECT` statements through the Databricks SQL
 Statement API on the given SQL warehouse; it never writes to the workspace. Partition columns come from

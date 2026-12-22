@@ -389,7 +389,7 @@
         "category": "lost",
         "table": "OPEN_REMINDER",
         "item": "CREATE VIEW",
-        "message": "Views are not imported: physicalization has no view pattern."
+        "message": "Views are not imported."
       },
       {
         "category": "lost",
@@ -413,7 +413,7 @@
         "category": "proposed",
         "table": "REMINDER",
         "item": "CHECK (STAT_CD IN ('OPEN', 'SENT'))",
-        "message": "Proposed VVL vvl_stat_cd; review its labels."
+        "message": "Proposed the value list STAT_CD; review its labels."
       }
     ]
   },
