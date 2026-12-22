@@ -151,6 +151,13 @@
           "realizes": "att_loan_id"
         },
         {
+          "id": "col_loan__account_number",
+          "name": "account_number",
+          "nullable": true,
+          "physicalType": "STRING",
+          "role": "foreignKey"
+        },
+        {
           "id": "col_loan__product_type",
           "name": "product_type",
           "nullable": false,
@@ -177,13 +184,6 @@
           "nullable": true,
           "physicalType": "DATE",
           "realizes": "att_maturity_date"
-        },
-        {
-          "id": "col_loan__account_number",
-          "name": "account_number",
-          "nullable": true,
-          "physicalType": "STRING",
-          "role": "foreignKey"
         }
       ],
       "foreignKeys": [

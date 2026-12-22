@@ -609,7 +609,7 @@
     {
       "table": "repayment",
       "item": "column order",
-      "message": "Source [\"repayment_id\",\"loan_ref\",\"branch\",\"amount\",\"fx_rate\",\"channel\",\"tags\",\"paid_on\"]; regenerated [\"repayment_id\",\"loan_ref\",\"amount\",\"fx_rate\",\"channel\",\"tags\",\"paid_on\",\"branch\"]."
+      "message": "Source [\"repayment_id\",\"loan_ref\",\"branch\",\"amount\",\"fx_rate\",\"channel\",\"tags\",\"paid_on\"]; regenerated [\"repayment_id\",\"branch\",\"loan_ref\",\"amount\",\"fx_rate\",\"channel\",\"tags\",\"paid_on\"]."
     },
     {
       "table": "repayment",
@@ -620,11 +620,6 @@
       "table": "repayment",
       "item": "checks",
       "message": "Source [{\"name\":\"repayment_amount_ck\",\"expr\":\"amount > 0\"},{\"name\":\"repayment_channel_ck\",\"column\":\"channel\",\"in\":[\"BRANCH\",\"ONLINE\",\"DIRECT_DEBIT\"]}]; regenerated [{\"name\":\"repayment_channel_ck\",\"column\":\"channel\",\"in\":[\"BRANCH\",\"ONLINE\",\"DIRECT_DEBIT\"]}]."
-    },
-    {
-      "table": "repayment_line",
-      "item": "column order",
-      "message": "Source [\"repayment_id\",\"line_no\"]; regenerated [\"line_no\",\"repayment_id\"]."
     },
     {
       "table": "repayment_line",

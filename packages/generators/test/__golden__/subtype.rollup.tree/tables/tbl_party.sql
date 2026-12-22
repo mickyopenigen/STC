@@ -2,9 +2,9 @@
 
 CREATE TABLE `main`.`party`.`party` (
   `party_number` STRING NOT NULL,
-  `party_name` STRING NOT NULL,
   `managing_branch_code` STRING,
   `branch_code` STRING,
+  `party_name` STRING NOT NULL,
   `party_type` STRING NOT NULL,
   `registration_number` STRING,
   `country_of_incorporation` STRING,

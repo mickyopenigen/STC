@@ -38,8 +38,8 @@ USING DELTA;
 CREATE TABLE `main`.`party`.`person` (
   `person_sk` BIGINT NOT NULL,
   `party_number` STRING NOT NULL,
-  `birth_date` DATE NOT NULL,
   `branch_code` STRING NOT NULL,
+  `birth_date` DATE NOT NULL,
   `valid_from` TIMESTAMP NOT NULL,
   `valid_to` TIMESTAMP,
   `is_current` BOOLEAN NOT NULL,

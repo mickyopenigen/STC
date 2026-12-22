@@ -156,14 +156,14 @@ describe('P0 acceptance criteria (CLI against examples/retail-lending)', () => {
     const product = JSON.parse(read(PRODUCT));
     const loan = product.objects.find((o: { id: string }) => o.id === 'obj_loan');
     expect(loan.attributes.map((a: { name: string }) => a.name)).not.toContain('Account number');
-    expect(tables(PRODUCT).find((t) => t.id === 'tbl_loan')?.columns.at(-1)).toEqual(
+    expect(tables(PRODUCT).find((t) => t.id === 'tbl_loan')?.columns[1]).toEqual(
       expect.objectContaining({ id: 'col_loan__account_number', name: 'account_number' }),
     );
 
     const pin = { op: 'setPhysicalization', target: 'rel_account_loans', physicalization: { params: { fkColumns: [{ end: 'from', attr: 'att_account_number', name: 'acct_no' }] } } };
     expect((await stc('apply', PRODUCT, ops([pin]))).exitCode).toBe(0);
     expect((await stc('physicalize', '--registry')).exitCode).toBe(0);
-    expect(tables(PRODUCT).find((t) => t.id === 'tbl_loan')?.columns.at(-1)).toEqual(expect.objectContaining({ id: 'col_loan__account_number', name: 'acct_no' }));
+    expect(tables(PRODUCT).find((t) => t.id === 'tbl_loan')?.columns[1]).toEqual(expect.objectContaining({ id: 'col_loan__account_number', name: 'acct_no' }));
     expect((await stc('validate', '--registry', '--strict')).exitCode).toBe(0);
   });
 

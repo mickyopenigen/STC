@@ -228,18 +228,18 @@
           "realizes": "att_party_number"
         },
         {
-          "id": "col_party__party_name",
-          "name": "party_name",
-          "nullable": false,
-          "physicalType": "STRING",
-          "realizes": "att_party_name"
-        },
-        {
           "id": "col_party__branch_code",
           "name": "branch_code",
           "nullable": true,
           "physicalType": "STRING",
           "role": "foreignKey"
+        },
+        {
+          "id": "col_party__party_name",
+          "name": "party_name",
+          "nullable": false,
+          "physicalType": "STRING",
+          "realizes": "att_party_name"
         },
         {
           "id": "col_party__discriminator",

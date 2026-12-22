@@ -69,11 +69,11 @@
     "row_count": 6,
     "data_array": [
       ["loan", "loan_id", "string", "NO", null, null],
+      ["loan", "account_number", "string", "YES", null, null],
       ["loan", "product_type", "string", "NO", null, null],
       ["loan", "principal", "decimal(18,2)", "NO", null, null],
       ["loan", "interest_rate", "decimal(7,4)", "YES", null, null],
-      ["loan", "maturity_date", "date", "YES", null, null],
-      ["loan", "account_number", "string", "YES", null, null]
+      ["loan", "maturity_date", "date", "YES", null, null]
     ]
   },
   "primaryKeys": {

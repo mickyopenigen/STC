@@ -2,9 +2,9 @@
 
 CREATE TABLE `main`.`party`.`organization` (
   `party_number` STRING NOT NULL,
+  `managing_branch_code` STRING NOT NULL,
   `registration_number` STRING NOT NULL,
   `country_of_incorporation` STRING NOT NULL,
-  `managing_branch_code` STRING NOT NULL,
   `loaded_at` TIMESTAMP NOT NULL,
   CONSTRAINT `organization_pk` PRIMARY KEY (`party_number`)
 )

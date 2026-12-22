@@ -18,8 +18,8 @@ USING DELTA;
 CREATE TABLE `main`.`party`.`party` (
   `party_sk` BIGINT NOT NULL,
   `party_number` STRING NOT NULL,
-  `party_name` STRING NOT NULL,
   `branch_code` STRING,
+  `party_name` STRING NOT NULL,
   `party_type` STRING NOT NULL,
   `reg_no` STRING,
   `birth_date` DATE,

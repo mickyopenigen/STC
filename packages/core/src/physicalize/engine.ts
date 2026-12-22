@@ -86,6 +86,9 @@ export function physicalize(model: ModelDoc, registry?: RegistryView, patterns: 
     return object && table && keyObject ? { end, modelId: m.model.id, foreign: m !== model, table, object, keyObject } : undefined;
   };
 
+  // Per table, where its next generated FK column goes: after its key columns (surrogate, subtype link, primary-key
+  // attributes) and the FK columns generated before it (#223).
+  const fkAt = new Map<string, number>();
   type Declared = { a: Attribute; path: string };
   const connect = (c: Connection & { cardinality: Cardinality; toOptional: boolean | undefined; bridged: boolean; declared: readonly Declared[]; from: ReturnType<typeof endOf>; to: ReturnType<typeof endOf> }): void => {
     if (!c.from || !c.to) return; // a conceptual-only end has no table
@@ -173,7 +176,11 @@ export function physicalize(model: ModelDoc, registry?: RegistryView, patterns: 
     } else {
       // FK columns go on the `to` (many) side; NOT NULL only when every `to` must relate to a `from` (D58)
       // and every row is a `to` (not so for a subtype rolled up into its supertype's table).
-      tables.splice(tables.indexOf(to.table), 1, withForeignKey(to.table, from, { ...c, pins: [...declared, ...c.pins] }, ctx, c.toOptional !== false || c.to.keyObject !== c.to.object));
+      const isKey = new Set(keyAttributes(c.to.keyObject).map((a) => a.id));
+      const at = fkAt.get(to.table.id) ?? to.table.columns.reduce((n, x, i) => (x.role === 'surrogateKey' || x.role === 'foreignKey' || isKey.has(x.realizes ?? '') ? i + 1 : n), 0);
+      const next = withForeignKey(to.table, from, { ...c, pins: [...declared, ...c.pins] }, ctx, c.toOptional !== false || c.to.keyObject !== c.to.object, at);
+      fkAt.set(next.id, at + next.columns.length - to.table.columns.length);
+      tables.splice(tables.indexOf(to.table), 1, next);
     }
   };
 

@@ -4,11 +4,11 @@ DROP TABLE `main`.`product`.`loan`;
 
 CREATE TABLE `main`.`product`.`loan` (
   `loan_id` STRING NOT NULL,
+  `account_number` STRING,
   `product_type` STRING NOT NULL,
   `principal` DECIMAL(18,2) NOT NULL,
   `interest_rate` DECIMAL(7,2),
   `maturity_date` DATE,
-  `account_number` STRING,
   CONSTRAINT `loan_pk` PRIMARY KEY (`loan_id`)
 )
 USING DELTA

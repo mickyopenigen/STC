@@ -64,7 +64,9 @@ describe('physicalize', () => {
 
   it('derives FK columns from a 1:N relationship onto the many side (D43)', () => {
     const loan = physicalize(doc(productText), view()).physical.find((t) => t.id === 'tbl_loan');
-    expect(loan?.columns.at(-1)).toEqual({ id: 'col_loan__account_number', name: 'account_number', nullable: true, physicalType: 'STRING', role: 'foreignKey' });
+    // Right after the primary key (#223).
+    expect(loan?.columns[0]?.id).toBe(loan?.primaryKey?.[0]);
+    expect(loan?.columns[1]).toEqual({ id: 'col_loan__account_number', name: 'account_number', nullable: true, physicalType: 'STRING', role: 'foreignKey' });
     expect(loan?.foreignKeys).toEqual([
       { realizes: 'rel_account_loan', columns: ['col_loan__account_number'], references: { table: 'tbl_account', columns: ['col_account__account_number'] } },
     ]);
@@ -366,7 +368,7 @@ describe('subtype patterns', () => {
     const party = doc(run(partyHistory(rollupText))).physical.find((t) => t.id === 'tbl_party');
     expect(party?.primaryKey).toEqual(['col_party__surrogate_key']);
     expect(party?.columns.map((c) => c.role ?? c.realizes)).toEqual([
-      'surrogateKey', 'att_party_number', 'att_party_name', 'foreignKey', 'discriminator', 'att_registration_number', 'att_birth_date', 'validFrom', 'validTo', 'isCurrent', 'audit',
+      'surrogateKey', 'att_party_number', 'foreignKey', 'att_party_name', 'discriminator', 'att_registration_number', 'att_birth_date', 'validFrom', 'validTo', 'isCurrent', 'audit',
     ]);
   });
 
@@ -383,7 +385,7 @@ describe('subtype patterns', () => {
     const tables = doc(run(splitBoth)).physical;
     const person = tables.find((t) => t.id === 'tbl_person');
     expect(person?.primaryKey).toEqual(['col_person__surrogate_key']);
-    expect(person?.columns.map((c) => c.role ?? c.realizes)).toEqual(['surrogateKey', 'foreignKey', 'att_birth_date', 'foreignKey', 'validFrom', 'validTo', 'isCurrent', 'audit']);
+    expect(person?.columns.map((c) => c.role ?? c.realizes)).toEqual(['surrogateKey', 'foreignKey', 'foreignKey', 'att_birth_date', 'validFrom', 'validTo', 'isCurrent', 'audit']);
     expect(tables.find((t) => t.id === 'tbl_organization')?.columns.some((c) => c.role === 'validFrom')).toBe(false);
     expect(tables.find((t) => t.id === 'tbl_loan_application')?.foreignKeys?.[0]?.references).toEqual({ table: 'tbl_person', columns: ['col_person__surrogate_key'] });
   });
@@ -453,7 +455,7 @@ describe('multi-level subtype trees (D70)', () => {
     const party = find(ts, 'tbl_party');
     expect(party.realizes).toEqual(['obj_party', 'obj_organization', 'obj_charity', 'obj_company', 'obj_trust', 'obj_person']);
     expect(party.columns.map((c) => c.role ?? c.realizes)).toEqual([
-      'att_party_number', 'att_party_name', 'foreignKey', 'foreignKey', 'discriminator',
+      'att_party_number', 'foreignKey', 'foreignKey', 'att_party_name', 'discriminator',
       'att_registration_number', 'att_incorporation_country', 'att_charity_number', 'att_stock_ticker', 'att_trustee_count', 'att_birth_date', 'audit',
     ]);
     expect(party.columns.filter((c) => c.realizes !== undefined && c.realizes !== 'att_party_number' && c.realizes !== 'att_party_name').every((c) => c.nullable)).toBe(true);
@@ -487,7 +489,7 @@ describe('multi-level subtype trees (D70)', () => {
     const ts = tables(history(splitText, 'Organization'));
     const org = find(ts, 'tbl_organization');
     expect(org.primaryKey).toEqual(['col_organization__surrogate_key']);
-    expect(org.columns.map((c) => c.role ?? c.realizes)).toEqual(['surrogateKey', 'foreignKey', 'att_registration_number', 'att_incorporation_country', 'foreignKey', 'validFrom', 'validTo', 'isCurrent', 'audit']);
+    expect(org.columns.map((c) => c.role ?? c.realizes)).toEqual(['surrogateKey', 'foreignKey', 'foreignKey', 'att_registration_number', 'att_incorporation_country', 'validFrom', 'validTo', 'isCurrent', 'audit']);
     // Not organization's primary key (one per version), so ddl-databricks omits this SQL FK (#101); physical keeps it.
     expect(find(ts, 'tbl_company').foreignKeys?.[0]).toEqual({ realizes: 'obj_company', columns: ['col_company__party_number'], references: { table: 'tbl_organization', columns: ['col_organization__party_number'] } });
     expect(find(ts, 'tbl_company').primaryKey).toEqual(['col_company__party_number']);
@@ -638,14 +640,36 @@ describe('declared FK attributes (D43)', () => {
       .filter((d) => d.code !== 'PHYSICAL_DRIFT')
       .map((d) => [d.code, d.path]);
 
-  it('physicalizes to the same tables as the equivalent pinned relationship, and re-physicalizing is a no-op', () => {
+  it('physicalizes to the same columns as the equivalent pinned relationship, and re-physicalizing is a no-op', () => {
     const declared = physicalize(withAttr(fkAttr));
     expect(declared.diagnostics).toEqual([]);
-    expect(declared.physical).toEqual(physicalize(pinned).physical);
+    // Same columns; only the order differs: declared keeps its logical place, pinned (generated) follows the key (#223).
+    const sorted = (m: ModelDoc) => physicalize(m).physical.map((t) => ({ ...t, columns: [...t.columns].sort((a, b) => (a.id < b.id ? -1 : 1)) }));
+    expect(sorted(withAttr(fkAttr))).toEqual(sorted(pinned));
     const out = physicalizeText(serialize(withAttr(fkAttr), modelKind));
     if (!out.ok) throw new Error(JSON.stringify(out.errors));
     expect(codes(out.text)).toEqual([]);
     expect(physicalizeText(out.text)).toEqual({ ok: true, text: out.text, changed: false });
+  });
+
+  it('keeps declared FK columns in logical order and puts generated ones after all key columns, whatever the relationship order (#223)', () => {
+    const rel = (id: string): ModelDoc['relationships'][number] => ({ ...p.relationships[0]!, id, physicalization: { params: { fkColumns: [{ end: 'from', attr: 'att_account_number', name: id }] } } });
+    const m = withAttr(fkAttr);
+    const place = (extra: object = {}): (string | undefined)[] => {
+      // Sorted before and after the declared rel_account_loan; a second key attribute stands last.
+      const r = physicalize({
+        ...m,
+        relationships: [rel('rel_a'), ...m.relationships, rel('rel_z')],
+        objects: m.objects.map((o) => (o.id === 'obj_loan' ? { ...o, ...extra } : o)),
+      });
+      expect(r.diagnostics.filter((d) => d.severity === 'error')).toEqual([]);
+      return r.physical.find((t) => t.id === 'tbl_loan')?.columns.map((c) => c.name);
+    };
+    expect(place()).toEqual(['loan_id', 'rel_a', 'rel_z', 'principal', 'acct_no']);
+    expect(place({ physicalization: { pattern: '1:1', history: 'scd2' } })).toEqual(['loan_sk', 'loan_id', 'rel_a', 'rel_z', 'principal', 'acct_no', 'valid_from', 'valid_to', 'is_current']);
+    const loan = m.objects.find((o) => o.id === 'obj_loan')!;
+    // A declared FK attribute that is also a key: the generated columns follow it.
+    expect(place({ attributes: [loan.attributes[0], { ...fkAttr, keyRole: 'primary' }, ...loan.attributes.slice(1, -1)] })).toEqual(['loan_id', 'acct_no', 'rel_a', 'rel_z', 'principal']);
   });
 
   it('keeps a declared key attribute in the primary key, NOT NULL', () => {
