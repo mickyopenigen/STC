@@ -10,7 +10,7 @@ import { GeneralisationEdge } from '../src/components/CrowsFootEdge.js';
 import * as edit from '../src/edit/ops.js';
 import type { CanvasToHost, StateMessage } from '../src/protocol.js';
 import { buildGraph, typeLabel } from '../src/view/graph.js';
-import { plainText } from '../src/view/problems.js';
+import { plainText, where } from '../src/view/problems.js';
 import { exampleModel, exampleRegistry } from './examples.js';
 
 afterEach(cleanup);
@@ -72,8 +72,8 @@ describe('canvas actions emit one op batch each', () => {
     expect(screen.getByRole('alert').textContent).toBe('Enter a number.');
     fireEvent.click(screen.getByRole('checkbox', { name: 'conceptual' }));
     expect(batch()).toEqual([{ op: 'setLayers', id: 'obj_customer', layers: ['conceptual', 'logical'] }]);
-    expect(field('History').value).toBe('scd2'); // Customer keeps history (D68)
-    fireEvent.change(field('History'), { target: { value: '' } }); // History: None
+    expect(field('Keep history').value).toBe('scd2'); // Customer keeps history (D68)
+    fireEvent.change(field('Keep history'), { target: { value: '' } }); // Keep history: No
     expect(batch()).toEqual([{ op: 'setPhysicalization', target: 'obj_customer', physicalization: { pattern: '1:1' } }]);
     type('Parameters (JSON)', '{"partitionBy":[]}'); // a params edit keeps history
     expect(batch()).toEqual([{ op: 'setPhysicalization', target: 'obj_customer', physicalization: { history: 'scd2', pattern: '1:1', params: { partitionBy: [] } } }]);
@@ -114,12 +114,30 @@ describe('canvas actions emit one op batch each', () => {
     expect(field(label).closest('details')!.open).toBe(true);
   });
 
-  it('offers Keep history in words and writes the same values', () => {
-    const { batch } = setup();
+  it('has one Keep history field, outside Physicalization, that adds the version columns and leaves the temporalPattern note alone (#256)', () => {
+    const doc = structuredClone(exampleModel('customer'));
+    const customer = doc.objects.find((o) => o.id === 'obj_customer')!;
+    customer.temporalPattern = 'event';
+    delete customer.physicalization;
+    const columns = (d: ModelDoc) => physicalize(d).physical.find((t) => t.name === 'customer')!.columns.map((c) => c.name);
+    expect(columns(doc)).not.toContain('valid_from');
+
+    const { batch } = setup(doc);
     selectObject('Customer');
-    expect([...(field('Keep history') as HTMLSelectElement).options].map((o) => o.text)).toEqual(['Overwrite (not set)', 'Keep every version (SCD2)', 'Snapshot', 'Event log']);
-    fireEvent.change(field('Keep history'), { target: { value: 'event' } });
-    expect(batch()).toEqual([{ op: 'updateObject', id: 'obj_customer', set: { temporalPattern: 'event' } }]);
+    expect(screen.getAllByLabelText(/history/i, { selector: 'select' })).toEqual([field('Keep history')]);
+    expect(field('Keep history').closest('[aria-label="Physicalization"]')).toBeNull();
+    expect([...(field('Keep history') as unknown as HTMLSelectElement).options].map((o) => o.text)).toEqual(['No', 'Keep every version (SCD2)']);
+    expect(field('Keep history').value).toBe(''); // the note says nothing about the table
+    fireEvent.change(field('Keep history'), { target: { value: 'scd2' } });
+    const on = apply(doc, batch());
+    expect(on.objects.find((o) => o.id === 'obj_customer')).toEqual({ ...customer, physicalization: { pattern: '1:1', history: 'scd2' } });
+    expect(columns(on)).toEqual(expect.arrayContaining(['valid_from', 'valid_to', 'is_current']));
+
+    cleanup();
+    const again = setup(on);
+    selectObject('Customer');
+    fireEvent.change(field('Keep history'), { target: { value: '' } });
+    expect(apply(on, again.batch()).objects.find((o) => o.id === 'obj_customer')).toEqual({ ...customer, physicalization: { pattern: '1:1' } });
   });
 
   it('adds, reorders and deletes attributes', () => {
@@ -634,7 +652,7 @@ describe('subtypes (#147, plain words #152)', () => {
   });
 
   describe('History on any object D68 allows (#156)', () => {
-    const history = () => screen.queryByLabelText('History') as HTMLSelectElement | null;
+    const history = () => screen.queryByLabelText('Keep history') as HTMLSelectElement | null;
     const keep = (id: string, pattern: 'subtype.rollup' | 'subtype.split' | '1:1') => edit.setPhysicalization(id, { pattern, history: 'scd2' });
 
     it('a supertype under either "Store kinds as" keeps history, and a params edit keeps it', () => {
@@ -667,7 +685,7 @@ describe('subtypes (#147, plain words #152)', () => {
       setup(product(...subtype('obj_account'), ...rollup));
       selectObject('Loan');
       expect(history()).toBeNull();
-      expect(screen.getByRole('region', { name: 'Physicalization' }).textContent).toContain("Its history follows Account's History setting.");
+      expect(screen.getByRole('region', { name: 'Physicalization' }).textContent).toContain("Its history follows Account's Keep history setting.");
       cleanup();
       const { batch } = setup(product(...subtype('obj_account'), ...rollup, ...keep('obj_loan', '1:1')));
       selectObject('Loan');
@@ -683,7 +701,7 @@ describe('subtypes (#147, plain words #152)', () => {
       render(<PropertiesPanel doc={doc} selection={{ kind: 'object', id: 'obj_account' }} select={() => {}} emit={() => {}} diagnostics={diagnostics} />);
       const region = screen.getByRole('region', { name: 'Physicalization' });
       expect(region.querySelector('.stc-field-error')!.textContent).toBe(
-        'Account keeps history, so each of its kinds links to it by its key, and it has none. Set Key to Primary on an attribute, or set History to None.',
+        'Account keeps history, so each of its kinds links to it by its key, and it has none. Set Key to Primary on an attribute, or set Keep history to No.',
       );
     });
   });
@@ -763,7 +781,7 @@ describe('subtypes (#147, plain words #152)', () => {
     const grand: ModelOpBatch = [{ op: 'updateObject', id: 'obj_branch', set: { supertype: 'obj_loan' } }];
     const tree = (...ops: ModelOpBatch) => product(...subtype('obj_account'), ...grand, ...ops);
     const physText = () => screen.getByRole('region', { name: 'Physicalization' }).textContent!;
-    const historyControl = () => screen.queryByLabelText('History');
+    const historyControl = () => screen.queryByLabelText('Keep history');
 
     it('rollup: every level is "Stored with" the root; a middle kind with kinds gets no "Store kinds as"; no History below the root', () => {
       setup(tree(...edit.setPhysicalization('obj_account', { pattern: 'subtype.rollup' })));
@@ -846,7 +864,8 @@ describe('subtypes (#147, plain words #152)', () => {
       const doc = structuredClone(tree(...edit.setPhysicalization('obj_account', { pattern: 'subtype.rollup' })));
       doc.objects.find((o) => o.id === 'obj_branch')!.physicalization = { pattern: '1:1', history: 'scd2' };
       const d = physicalize(doc).diagnostics.find((x) => x.objectId === 'obj_branch' && x.code === 'PHYS_PARAM_IGNORED')!;
-      expect(plainText(doc, d)).toBe("Branch is stored in Account's table (one table for all kinds), so Account's history setting decides for it. Turn history off on Branch.");
+      expect(plainText(doc, d)).toBe("Branch is stored in Account's table (one table for all kinds), so Account's Keep history setting decides for it. Set Keep history to No on Branch.");
+      expect(where(doc, d.path)).toBe('Branch › Keep history'); // the field sits outside Physicalization (#256)
     });
 
     it('"Is a kind of" never offers a loop; a three-level tree draws one generalisation edge per hop', () => {

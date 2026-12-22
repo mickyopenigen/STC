@@ -208,7 +208,7 @@ describe('only the params the pattern uses', () => {
         .map((d) => plainText(apply(product, ops), d));
     const rolled = plain([...sub, ...setPhysicalization('obj_account', { pattern: 'subtype.rollup' }), ...setPhysicalization('obj_loan', { pattern: '1:1', history: 'scd2', params: { partitionBy: ['att_loan_id'] } })]);
     expect(rolled.sort()).toEqual([
-      "Loan is stored in Account's table (one table for all kinds), so Account's history setting decides for it. Turn history off on Loan.",
+      "Loan is stored in Account's table (one table for all kinds), so Account's Keep history setting decides for it. Set Keep history to No on Loan.",
       "Loan is stored in Account's table (one table for all kinds), so only its column names can be changed. Clear its other settings.",
     ]);
     const split = plain([...sub, ...setPhysicalization('obj_account', { pattern: 'subtype.split', params: { discriminatorColumn: 'kind' } }), ...setPhysicalization('obj_loan', { pattern: '1:1', params: { surrogateKey: { strategy: 'identity' } } })]);

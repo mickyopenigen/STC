@@ -787,6 +787,11 @@ export function PropertiesPanel({ doc, selection, select, emit, diagnostics = []
       gave.current.set(top.id, pattern);
       emit([...ops, ...demote, ...edit.setPhysicalization(top.id, { ...top.physicalization, pattern })]);
     };
+    const setHistory = (history: ObjectPhysicalization['history']) => {
+      const next: ObjectPhysicalization = { ...phys, pattern: phys?.pattern ?? '1:1', history };
+      if (history === undefined) delete next.history;
+      emit(edit.setPhysicalization(object.id, next));
+    };
     return (
       <aside key={object.id} className="stc-panel" aria-label={`Properties of object ${object.name}`}>
         <h2>{object.name}</h2>
@@ -877,7 +882,12 @@ export function PropertiesPanel({ doc, selection, select, emit, diagnostics = []
         {advancedSection(
           `/objects/${doc.objects.indexOf(object)}`,
           <>
-            <Fields defs={moreFields.filter((d) => d.advanced)} values={object} onCommit={setField} />
+            {/* D68: Keep history anywhere but on a rolled-up kind, whose supertype decides; one set there anyway stays shown so it can be turned off. */}
+            <Fields
+              defs={moreFields.filter((d) => d.advanced && (d.key !== 'history' || via !== 'subtype.rollup' || hasHistory(phys)))}
+              values={{ ...object, history: phys?.history }}
+              onCommit={(k, v) => (k === 'history' ? setHistory(v as ObjectPhysicalization['history']) : setField(k, v))}
+            />
             <PhysicalizationEditor target={object.id} value={phys} patterns={patterns} patternRequired fixedPattern={via && '1:1'}
               example={OBJECT_PARAMS_EXAMPLE}
               emit={emit}
@@ -890,7 +900,7 @@ export function PropertiesPanel({ doc, selection, select, emit, diagnostics = []
                     {root.name}
                   </button>{' '}
                   ({storedAs(via)}).{parent ? ` Its table links to ${parent.name}'s.` : ''}
-                  {via === 'subtype.rollup' ? ` Only its column names can be changed here. Its history follows ${root.name}'s History setting.` : ''}
+                  {via === 'subtype.rollup' ? ` Only its column names can be changed here. Its history follows ${root.name}'s Keep history setting.` : ''}
                 </p>
               )}
               {ownPattern && phys && (
@@ -903,18 +913,6 @@ export function PropertiesPanel({ doc, selection, select, emit, diagnostics = []
                     {via ? `Reset to stored with ${root.name}` : 'Reset to its own table'}
                   </button>
                 </div>
-              )}
-              {/* D68: anywhere but a rolled-up kind, whose supertype decides; one set there anyway stays shown so it can be turned off. */}
-              {(phys?.pattern ?? (via && '1:1')) && (via !== 'subtype.rollup' || hasHistory(phys)) && (
-                <Field
-                  def={{ key: 'history', label: 'History', kind: { options: [['scd2', 'Keep every version (SCD2)']] }, unsetLabel: 'None' }}
-                  value={phys?.history}
-                  onCommit={(h) => {
-                    const next: ObjectPhysicalization = { ...phys, pattern: phys?.pattern ?? '1:1', history: h as ObjectPhysicalization['history'] };
-                    if (h === undefined) delete next.history;
-                    emit(edit.setPhysicalization(object.id, next));
-                  }}
-                />
               )}
               {physProblems.map((d, i) => (
                 <p key={i} className="stc-field-error">
