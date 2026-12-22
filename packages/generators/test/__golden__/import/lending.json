@@ -251,20 +251,24 @@
     ],
     "unmapped": [
       {
+        "category": "lost",
         "item": "USE CATALOG lending",
         "message": "Expected CREATE (near 'USE')."
       },
       {
+        "category": "lost",
         "table": "repayment",
         "item": "DEFAULT current_date()",
         "message": "Column clause on paid_on is not imported."
       },
       {
+        "category": "lost",
         "table": "repayment",
         "item": "LOCATION 's3://example-bucket/repayment'",
         "message": "Table clause is not imported."
       },
       {
+        "category": "lost",
         "item": "GRANT SELECT ON TABLE lending.servicing.branch TO `analysts`",
         "message": "Expected CREATE (near 'GRANT')."
       }
@@ -551,49 +555,59 @@
     ],
     "unmapped": [
       {
+        "category": "lost",
         "item": "USE CATALOG lending",
         "message": "Expected CREATE (near 'USE')."
       },
       {
+        "category": "lost",
         "table": "repayment",
         "item": "DEFAULT current_date()",
         "message": "Column clause on paid_on is not imported."
       },
       {
+        "category": "lost",
         "table": "repayment",
         "item": "LOCATION 's3://example-bucket/repayment'",
         "message": "Table clause is not imported."
       },
       {
+        "category": "lost",
         "item": "GRANT SELECT ON TABLE lending.servicing.branch TO `analysts`",
         "message": "Expected CREATE (near 'GRANT')."
       },
       {
+        "category": "lost",
         "table": "recent_repayment",
         "item": "CREATE VIEW",
         "message": "Views are not imported: physicalization has no view pattern."
       },
       {
+        "category": "lost",
         "table": "repayment",
         "item": "FOREIGN KEY (loan_ref)",
         "message": "References loan, which is not an object table in this import or model (cross-model FKs need a registry link: stc registry link)."
       },
       {
+        "category": "changed",
         "table": "repayment",
         "item": "fx_rate DOUBLE",
         "message": "No exact logical type; imported as decimal with a physicalType override."
       },
       {
+        "category": "proposed",
         "table": "repayment",
         "item": "CHECK (channel IN ('BRANCH', 'ONLINE', 'DIRECT_DEBIT'))",
         "message": "Proposed VVL vvl_channel; review its labels."
       },
       {
+        "category": "changed",
         "table": "repayment",
         "item": "tags ARRAY<STRING>",
         "message": "No exact logical type; imported as string with a physicalType override."
       },
       {
+        "category": "lost",
         "table": "repayment",
         "item": "CHECK (amount > 0)",
         "message": "Only IN lists and >=/<= bounds on a non-FK column are imported."
@@ -602,36 +616,43 @@
   },
   "residuals": [
     {
+      "category": "changed",
       "table": "branch",
       "item": "primary key",
       "message": "Source {\"columns\":[\"branch_code\"]}; regenerated {\"name\":\"branch_pk\",\"columns\":[\"branch_code\"]}."
     },
     {
+      "category": "changed",
       "table": "repayment",
       "item": "column order",
       "message": "Source [\"repayment_id\",\"loan_ref\",\"branch\",\"amount\",\"fx_rate\",\"channel\",\"tags\",\"paid_on\"]; regenerated [\"repayment_id\",\"loan_ref\",\"amount\",\"fx_rate\",\"channel\",\"tags\",\"paid_on\",\"branch\"]."
     },
     {
+      "category": "lost",
       "table": "repayment",
       "item": "foreign keys",
       "message": "Source [{\"name\":\"repayment_branch_fk\",\"columns\":[\"branch\"],\"references\":{\"name\":\"branch\",\"columns\":[\"branch_code\"]}},{\"name\":\"repayment_loan_fk\",\"columns\":[\"loan_ref\"],\"references\":{\"name\":\"loan\",\"columns\":[\"loan_id\"]}}]; regenerated [{\"name\":\"repayment_branch_fk\",\"columns\":[\"branch\"],\"references\":{\"name\":\"branch\",\"columns\":[\"branch_code\"]}}]."
     },
     {
+      "category": "lost",
       "table": "repayment",
       "item": "checks",
       "message": "Source [{\"name\":\"repayment_amount_ck\",\"expr\":\"amount > 0\"},{\"name\":\"repayment_channel_ck\",\"column\":\"channel\",\"in\":[\"BRANCH\",\"ONLINE\",\"DIRECT_DEBIT\"]}]; regenerated [{\"name\":\"repayment_channel_ck\",\"column\":\"channel\",\"in\":[\"BRANCH\",\"ONLINE\",\"DIRECT_DEBIT\"]}]."
     },
     {
+      "category": "changed",
       "table": "repayment_line",
       "item": "column order",
       "message": "Source [\"repayment_id\",\"line_no\"]; regenerated [\"line_no\",\"repayment_id\"]."
     },
     {
+      "category": "changed",
       "table": "repayment_line",
       "item": "foreign keys",
       "message": "Source [{\"name\":\"repayment_line_fk\",\"columns\":[\"repayment_id\"],\"references\":{\"name\":\"repayment\",\"columns\":[\"repayment_id\"]}}]; regenerated [{\"name\":\"repayment_line_repayment_id_fk\",\"columns\":[\"repayment_id\"],\"references\":{\"name\":\"repayment\",\"columns\":[\"repayment_id\"]}}]."
     },
     {
+      "category": "changed",
       "table": "branch_partner",
       "item": "foreign keys",
       "message": "Source [{\"name\":\"branch_partner_a_fk\",\"columns\":[\"branch_code\"],\"references\":{\"name\":\"branch\",\"columns\":[]}},{\"name\":\"branch_partner_b_fk\",\"columns\":[\"partner_branch\"],\"references\":{\"name\":\"branch\",\"columns\":[\"branch_code\"]}}]; regenerated [{\"name\":\"branch_partner_branch_code_fk\",\"columns\":[\"branch_code\"],\"references\":{\"name\":\"branch\",\"columns\":[\"branch_code\"]}},{\"name\":\"branch_partner_partner_branch_fk\",\"columns\":[\"partner_branch\"],\"references\":{\"name\":\"branch\",\"columns\":[\"branch_code\"]}}]."

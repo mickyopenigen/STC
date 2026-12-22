@@ -49,8 +49,10 @@ export interface IrView extends IrName {
   query: string;
 }
 
-/** Something in the source that the import cannot carry. */
+/** One way the import differs from its source. */
 export interface ImportReportItem {
+  /** `lost`: not carried over; `changed`: carried over differently (renamed, reordered, retyped); `proposed`: derived for review. */
+  category: 'lost' | 'changed' | 'proposed';
   table?: string;
   item: string;
   message: string;
@@ -140,7 +142,7 @@ export function parseDatabricksDdl(sql: string): ImportIR {
     } catch (e) {
       if (!(e instanceof Unsupported)) throw e;
       const text = sql.slice(st[0]!.at, st.at(-1)!.end).split('\n')[0]!;
-      ir.unmapped.push({ item: text.length > 80 ? `${text.slice(0, 77)}...` : text, message: e.message });
+      ir.unmapped.push({ category: 'lost', item: text.length > 80 ? `${text.slice(0, 77)}...` : text, message: e.message });
     }
   }
   return ir;
@@ -243,7 +245,7 @@ function statement(src: string, st: Tok[], ir: ImportIR): void {
     } else fail('Expected PRIMARY KEY, FOREIGN KEY or CHECK');
     skipElement(); // informational options: RELY, NOT ENFORCED, ON DELETE NO ACTION…
   };
-  const unmapped = (table: string, a: number, message: string): void => void ir.unmapped.push({ table, item: text(a, i), message });
+  const unmapped = (table: string, a: number, message: string, category: ImportReportItem['category'] = 'lost'): void => void ir.unmapped.push({ category, table, item: text(a, i), message });
 
   if (kw('ALTER', 'TABLE')) {
     const n = qname();
@@ -284,7 +286,7 @@ function statement(src: string, st: Tok[], ir: ImportIR): void {
     while (i < st.length) {
       const a = i;
       if (kw('USING')) {
-        if (ident().toUpperCase() !== 'DELTA') unmapped(t.name, a, 'Only Delta tables are generated.');
+        if (ident().toUpperCase() !== 'DELTA') unmapped(t.name, a, 'Only Delta tables are generated.', 'changed');
       } else if (kw('PARTITIONED', 'BY')) t.partitionBy = idList();
       else if (kw('CLUSTER', 'BY')) t.clusterBy = idList();
       else if (kw('COMMENT')) t.comment = str();
