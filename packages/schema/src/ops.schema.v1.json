@@ -1048,6 +1048,41 @@
       ],
       "additionalProperties": false
     },
+    "updateSettingsOp": {
+      "title": "UpdateSettingsOp",
+      "type": "object",
+      "description": "Sets or clears model settings; set.ddl replaces the whole ddl setting (D74).",
+      "properties": {
+        "op": {
+          "const": "updateSettings"
+        },
+        "set": {
+          "title": "SettingsUpdate",
+          "type": "object",
+          "properties": {
+            "ddl": {
+              "$ref": "model.schema.v1.json#/$defs/settings/properties/ddl"
+            }
+          },
+          "minProperties": 1,
+          "additionalProperties": false
+        },
+        "unset": {
+          "type": "array",
+          "items": {
+            "enum": [
+              "ddl"
+            ]
+          },
+          "uniqueItems": true,
+          "minItems": 1
+        }
+      },
+      "required": [
+        "op"
+      ],
+      "additionalProperties": false
+    },
     "modelOp": {
       "title": "ModelOp",
       "type": "object",
@@ -1138,6 +1173,9 @@
         },
         {
           "$ref": "#/$defs/removeImportOp"
+        },
+        {
+          "$ref": "#/$defs/updateSettingsOp"
         }
       ]
     },

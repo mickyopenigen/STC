@@ -5,7 +5,11 @@
     "id": "servicing",
     "name": "servicing"
   },
-  "settings": {},
+  "settings": {
+    "ddl": {
+      "catalog": "lending"
+    }
+  },
   "imports": [],
   "vvls": [
     {

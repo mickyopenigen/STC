@@ -46,17 +46,70 @@ describe('ddl-databricks create mode', () => {
 
   it('refuses cross-model references without a registry, on the alter base too', () => {
     const from = docs.get('customer')!;
-    expect(ddlDatabricks.check!(docs.get('reference')!, undefined, { mode: 'alter', from }).map((d) => d.code)).toEqual(['REF_CROSS_UNCHECKED']);
+    expect(ddlDatabricks.check!(docs.get('reference')!, undefined, { mode: 'alter', from, checks: false }).map((d) => d.code)).toEqual(['REF_CROSS_UNCHECKED']);
   });
 
   it('refuses cross-model references without a registry', () => {
     expect(ddlDatabricks.check!(docs.get('product')!, view, { checks: true })).toEqual([]);
-    expect(ddlDatabricks.check!(docs.get('product')!, undefined, {})).toEqual([]);
-    expect(ddlDatabricks.check!(docs.get('product')!, undefined, { checks: true }).map((d) => [d.code, d.severity, d.path])).toEqual([
+    expect(ddlDatabricks.check!(docs.get('product')!, undefined, { checks: false })).toEqual([]);
+    expect(ddlDatabricks.check!(docs.get('product')!, undefined, {}).map((d) => [d.code, d.severity, d.path])).toEqual([
       ['REF_CROSS_UNCHECKED', 'error', '/objects/0/attributes/2/vvlRef'],
       ['REF_CROSS_UNCHECKED', 'error', '/objects/1/attributes/1/vvlRef'],
     ]);
-    expect(ddlDatabricks.check!(docs.get('customer')!, undefined, {}).map((d) => d.path)).toEqual(['/physical/3/foreignKeys/1/references/table']);
+    expect(ddlDatabricks.check!(docs.get('customer')!, undefined, { checks: false }).map((d) => d.path)).toEqual(['/physical/3/foreignKeys/1/references/table']);
+  });
+});
+
+describe('the model settings for the DDL (D74)', () => {
+  const withDdl = (m: ModelDoc, ddl: ModelDoc['settings']['ddl']): ModelDoc => ({ ...m, settings: { ...m.settings, ddl } });
+  const product = docs.get('product')!;
+  const deploy = (m: ModelDoc, options: object = {}, v = view): string => ddlDatabricks.compile(m, v, options)[0]!.content;
+
+  it('a flag wins over the model setting, which wins over the default', () => {
+    expect(deploy(product)).toContain('CREATE TABLE `main`.`product`.`loan`');
+    expect(deploy(product)).toContain('ADD CONSTRAINT `loan_product_type_ck` CHECK');
+    const m = withDdl(product, { catalog: 'lending', schema: 'loans', checks: false });
+    expect(deploy(m)).toContain('CREATE TABLE `lending`.`loans`.`loan`');
+    expect(deploy(m)).not.toContain('CHECK (');
+    expect(deploy(m, { catalog: 'dev', schema: 'try', checks: true })).toContain('ALTER TABLE `dev`.`try`.`loan` ADD CONSTRAINT `loan_product_type_ck` CHECK');
+  });
+
+  it("a cross-model FK names the other model's own catalog and schema; --catalog covers both", () => {
+    const v = createRegistryView(reg.doc, new Map([...docs, ['product', withDdl(product, { catalog: 'lending', schema: 'loans' })]]));
+    const customer = docs.get('customer')!;
+    expect(deploy(customer, {}, v)).toContain('REFERENCES `lending`.`loans`.`account`');
+    expect(deploy(customer, { catalog: 'dev', schema: 'crm' }, v)).toContain('REFERENCES `dev`.`loans`.`account`');
+  });
+
+  it('deploy.sql lists the model rules it does not enforce, only when there are any', () => {
+    expect(deploy(product)).not.toContain('does not enforce');
+    const m = structuredClone(product);
+    const loan = m.objects.find((o) => o.id === 'obj_loan')!;
+    const isLoan = { op: 'isNotNull' as const, arg: { op: 'attr' as const, attr: 'att_principal' } };
+    Object.assign(loan.attributes.find((a) => a.id === 'att_principal')!, { min: 0, unique: true });
+    Object.assign(loan.attributes.find((a) => a.id === 'att_product_type')!, { pattern: '^[A-Z_]+$' });
+    loan.rules = [{ name: 'Principal is known', expr: isLoan as never }];
+    const notes = (sql: string): string[] => sql.split('\n').filter((l) => l.startsWith('--   '));
+    const always = ['--   loan.product_type: text pattern', '--   loan.principal: unique', '--   loan: rule "Principal is known"'];
+    expect(notes(deploy(m)).sort()).toEqual([...always].sort());
+    expect(notes(deploy(m, { checks: false }))).toEqual(
+      expect.arrayContaining([
+        ...always,
+        '--   account.currency: value list (CHECK constraints are off)',
+        '--   loan.product_type: value list (CHECK constraints are off)',
+        '--   loan.principal: minimum or maximum (CHECK constraints are off)',
+      ]),
+    );
+    golden('unenforced', ddlDatabricks.compile(m, view, { checks: false }).slice(0, 1));
+  });
+
+  it('an empty value list gives no CHECK and is listed instead', () => {
+    const customer = structuredClone(docs.get('customer')!);
+    customer.vvls.push({ id: 'vvl_empty', name: 'Empty', values: [] });
+    const a = customer.objects.flatMap((o) => o.attributes).find((a) => a.id === 'att_country')!;
+    a.vvlRef = 'vvl_empty';
+    expect(deploy(customer)).not.toContain('IN ()');
+    expect(deploy(customer)).toContain('--   address.country: value list (the list is empty)');
   });
 });
 
@@ -111,6 +164,58 @@ describe('ddl-databricks alter mode', () => {
     expect(r.refusals).toEqual([]);
     expect(r.artifacts[0]!.content).toContain('ALTER TABLE `main`.`product`.`loan` RENAME TO `main`.`product`.`loan_contract`;');
     expect(r.artifacts.map((a) => a.content).join('')).not.toMatch(/(DROP|CREATE) TABLE/);
+  });
+
+  const statements = (artifacts: Artifact[]): string[][] => artifacts.map((a) => a.content.split('\n').filter((l) => /^(ALTER|DROP|CREATE)/.test(l)));
+
+  it('drops changed CHECKs before any column change and adds them after every one, naming the table as it is at that point', () => {
+    const m = next((m) => {
+      loanOf(m).physicalization = { pattern: '1:1', params: { tableName: 'loan_contract' } };
+      Object.assign(attr(m, 'att_product_type'), { name: 'Loan type' });
+    });
+    const [expand, contract] = statements(alter(m).artifacts);
+    expect(expand![0]).toBe('ALTER TABLE `main`.`product`.`loan` DROP CONSTRAINT `loan_product_type_ck`;');
+    expect(expand!.some((l) => l.includes('RENAME COLUMN `product_type` TO `loan_type`'))).toBe(true);
+    expect(contract!.filter((l) => l.includes('CHECK'))).toEqual([
+      "ALTER TABLE `main`.`product`.`loan_contract` ADD CONSTRAINT `loan_contract_loan_type_ck` CHECK (`loan_type` IN ('PERSONAL_LOAN', 'MORTGAGE', 'CAR_LOAN', 'OVERDRAFT'));",
+    ]);
+  });
+
+  it('re-adds the CHECK of a column whose type widens, though its text is unchanged', () => {
+    const from = next((m) => void Object.assign(attr(m, 'att_principal'), { min: 0 }));
+    const m = next((m) => void Object.assign(attr(m, 'att_principal'), { min: 0, precision: 30 }));
+    const [expand, contract] = statements(alter(m, { from }).artifacts);
+    expect(expand![0]).toContain('DROP CONSTRAINT `loan_principal_ck`');
+    expect(expand![1]).toContain('ALTER COLUMN `principal` TYPE DECIMAL(30,');
+    expect(contract).toEqual([expect.stringContaining('ADD CONSTRAINT `loan_principal_ck` CHECK (`principal` >= 0)')]);
+  });
+
+  it('a deployed version from before 1.12 may or may not have CHECKs: drop IF EXISTS, then add; a saved setting settles it', () => {
+    const [expand, contract] = statements(alter(product, { checks: undefined }).artifacts);
+    expect(expand).toEqual(['account_currency_ck', 'loan_product_type_ck'].map((n) => `ALTER TABLE \`main\`.\`product\`.\`${n.split('_')[0]}\` DROP CONSTRAINT IF EXISTS \`${n}\`;`));
+    expect(contract!.every((l) => l.includes('ADD CONSTRAINT')) && contract!.length).toBe(2);
+    const saved = (checks: boolean): ModelDoc => ({ ...product, settings: { ...product.settings, ddl: { checks } } });
+    expect(statements(alter(product, { checks: undefined, from: saved(true) }).artifacts)).toEqual([[], []]);
+    expect(statements(alter(product, { checks: undefined, from: { ...product, formatVersion: '1.12' } }).artifacts)).toEqual([[], []]);
+    expect(statements(alter(product, { checks: undefined, from: saved(false) }).artifacts)).toEqual([[], contract]);
+    expect(statements(alter(saved(false), { checks: undefined, from: saved(true) }).artifacts)).toEqual([expand!.map((l) => l.replace('IF EXISTS ', '')), []]);
+    expect(statements(alter(product, { checks: false }).artifacts)).toEqual([[], []]);
+  });
+
+  it('refuses a new catalog or schema as a move, unless the flags say where the tables already are', () => {
+    const m: ModelDoc = { ...product, settings: { ...product.settings, ddl: { catalog: 'lending' } } };
+    const r = alter(m);
+    expect(r.refusals.map((d) => [d.code, d.objectId])).toEqual([
+      ['DDL_DESTRUCTIVE_CHANGE', 'tbl_account'],
+      ['DDL_DESTRUCTIVE_CHANGE', 'tbl_loan'],
+    ]);
+    expect(r.refusals[0]!.message).toContain('moves to `lending`.`product`.`account`');
+    const [expand, contract] = statements(alter(m, { allowDestructive: true }).artifacts);
+    expect(expand).toEqual([]);
+    expect(contract!.slice(0, 2)).toEqual(['DROP TABLE `main`.`product`.`account`;', 'CREATE TABLE `lending`.`product`.`account` (']);
+    const inPlace = alter(m, { catalog: 'lending' });
+    expect(inPlace.refusals).toEqual([]);
+    expect(statements(inPlace.artifacts)).toEqual([[], []]);
   });
 
   it('emits no statements when nothing changed, and still writes both files', () => {
@@ -265,7 +370,7 @@ describe('ddl-databricks FKs that do not reference the primary key (#101)', () =
     const options = { mode: 'alter' as const, from: product, allowDestructive: true };
     expect(ddlDatabricks.check!(businessKey, view, options)).toEqual([]);
     golden('fk-business-key-alter', ddlDatabricks.compile(businessKey, view, options));
-    expect(ddlDatabricks.compile(businessKey, view, { mode: 'alter', from: businessKey }).map((a) => a.content).join('')).not.toContain('CONSTRAINT');
+    expect(ddlDatabricks.compile(businessKey, view, { mode: 'alter', from: businessKey, checks: true }).map((a) => a.content).join('')).not.toContain('CONSTRAINT');
   });
 
   it('scd2 target without a surrogate key (PK = business key + valid-from): create omits the constraint', () => {
