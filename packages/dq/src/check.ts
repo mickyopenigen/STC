@@ -107,7 +107,7 @@ function checkExpectation(e: Expectation, at: string, s: Scope, out: Diagnostic[
     case 'inVvl': {
       const a = attrOn(c.attr, `${p}/attr`, e.id, undefined, s, out);
       obj = a?.object;
-      if (a && c.kind === 'inVvl' && a.attr.vvlRef === undefined) invalid(out, `${p}/attr`, e.id, `${c.attr} has no VVL, so inVvl cannot check it.`, `Assign a VVL to ${c.attr}, or use another check kind.`);
+      if (a && c.kind === 'inVvl' && a.attr.vvlRef === undefined) invalid(out, `${p}/attr`, e.id, `${c.attr} has no code list, so inVvl cannot check it.`, `Assign a code list to ${c.attr}, or use another check kind.`);
       if (c.kind === 'format' && !isRegExp(c.pattern)) invalid(out, `${p}/pattern`, e.id, `${JSON.stringify(c.pattern)} is not a valid regular expression.`, 'Fix the pattern (ECMAScript syntax).');
       break;
     }

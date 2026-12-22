@@ -51,7 +51,7 @@ Pieces:
 | D19 | **Positioning:** machine-first; the metadata + semantic layer is the wedge; the canvas is the human interface, not the headline | LOCKED |
 | D20 | **Build for the lower environment only.** Prod runtime store and sync-back are deferred | LOCKED |
 | D21 | (Superseded in part by D40.) The agentic layer ships as a **Claude Code plugin**. Built in TypeScript per D26 (Mike's earlier POC was Python) | LOCKED (split DEFAULT §9) |
-| D22 | **Enumerations are valid value lists (VVLs) in the meta model**, assigned to columns, not copied per column | LOCKED (location: D24) |
+| D22 | **Enumerations are valid value lists (VVLs) in the meta model**, assigned to columns, not copied per column. *Wording (#206, #255):* the UI, messages, CLI help and README say **code list**; `vvl` stays in IDs, fields, ops, codes and commands | LOCKED (location: D24) |
 | D23 | **Physical is generated from the model. No hand edits** (they cause discrepancies). Physical-only settings are expressed as parameters, not edits | LOCKED |
 | D18 | Keep core / extension / generators / plugin separable so licensing can be decided later | DEFAULT |
 | D24 | VVLs live in **both** places: shared lists (currency, country…) in a `reference` model imported through the registry; domain-only lists local to their model file | LOCKED |

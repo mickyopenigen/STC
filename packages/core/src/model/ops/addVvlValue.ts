@@ -5,7 +5,7 @@ export const addVvlValue: ModelOpDef<'addVvlValue'> = {
   op: 'addVvlValue',
   validate(doc, op) {
     const vi = vvlIndex(doc, op.vvlId);
-    if (vi < 0) return notFound('/vvls', op.vvlId, 'VVL');
+    if (vi < 0) return notFound('/vvls', op.vvlId, 'code list');
     const at = valueAt(doc, op.vvlId, op.code);
     if (at) return taken(`/vvls/${vi}/values/${at[1]}`, op.vvlId);
     const len = doc.vvls[vi]!.values.length;

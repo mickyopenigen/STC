@@ -354,7 +354,7 @@ async function findTarget({ host }: CommandContext, input: { file: string; targe
   if (!r.ok) return { bad: fail(r.errors.map(inFile(f))) };
   const found = findTargets(r.doc, input.target);
   if (found.length === 1) return { doc: r.doc, target: found[0]! };
-  if (!found.length) return { bad: usage(`${f} has no object, attribute, relationship or value list named ${input.target}; stc show lists them.`) };
+  if (!found.length) return { bad: usage(`${f} has no object, attribute, relationship or code list named ${input.target}; stc show lists them.`) };
   return { bad: usage(`${input.target} is ambiguous in ${f}. Use one of these IDs: ${found.map((t) => `${t.id} (${t.kind} ${t.label})`).join(', ')}.`) };
 }
 

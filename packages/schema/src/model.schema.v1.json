@@ -332,7 +332,7 @@
               "$ref": "#/$defs/catalogName"
             },
             "checks": {
-              "description": "Emit CHECK constraints from valid value lists and min/max. Default: true.",
+              "description": "Emit CHECK constraints from code lists and min/max. Default: true.",
               "type": "boolean"
             }
           },
@@ -489,7 +489,7 @@
           "$ref": "#/$defs/isoDate"
         },
         "parent": {
-          "description": "Code of the parent value in the same VVL.",
+          "description": "Code of the parent value in the same code list.",
           "type": "string",
           "minLength": 1
         },

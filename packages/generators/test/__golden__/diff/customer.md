@@ -11,16 +11,16 @@ Logical: 5 added, 7 changed, 1 moved, 1 reordered · layout: 2 change(s), collap
 | model | changed | `/model/description` | `"Fictional retail-lending customer domain."` | `"Fictional retail-lending customer domain, v2."` |
 | settings | changed | `/settings/namingStandard/maxLength` | `64` | `128` |
 
-### Value lists
+### Code lists
 
-#### value list **Branch type** (`vvl_branch_type`)
+#### code list **Branch type** (`vvl_branch_type`)
 
 | Item | Change | Field | Before | After |
 | --- | --- | --- | --- | --- |
-| value list **Branch type** (`vvl_branch_type`) | added |  |  |  |
+| code list **Branch type** (`vvl_branch_type`) | added |  |  |  |
 | value `RETAIL` (Retail) | added |  |  |  |
 
-#### value list **Customer status** (`vvl_customer_status`)
+#### code list **Customer status** (`vvl_customer_status`)
 
 | Item | Change | Field | Before | After |
 | --- | --- | --- | --- | --- |

@@ -75,7 +75,7 @@ interface FileReport {
 
 const PARTS: readonly { heading: string; sections: readonly ChangeSection[]; note?: string; collapsed?: boolean }[] = [
   { heading: 'Model', sections: ['meta', 'settings', 'imports'] },
-  { heading: 'Value lists', sections: ['vvls'] },
+  { heading: 'Code lists', sections: ['vvls'] },
   { heading: 'Objects', sections: ['objects'] },
   { heading: 'Relationships', sections: ['relationships'] },
   { heading: 'Models', sections: ['models'] },
@@ -87,13 +87,13 @@ const PARTS: readonly { heading: string; sections: readonly ChangeSection[]; not
 /** Child entities are grouped under their parent (`parentId`); everything else is its own group. */
 const CHILD: ReadonlySet<ChangeEntity> = new Set<ChangeEntity>(['attribute', 'vvlValue', 'physicalColumn', 'diagramNode']);
 const WORD: Readonly<Record<ChangeEntity, string>> = {
-  model: 'model', object: 'object', attribute: 'attribute', relationship: 'relationship', vvl: 'value list', vvlValue: 'value',
+  model: 'model', object: 'object', attribute: 'attribute', relationship: 'relationship', vvl: 'code list', vvlValue: 'value',
   import: 'import', diagram: 'diagram', diagramNode: 'diagram node', physicalObject: 'table', physicalColumn: 'column',
   registryModel: 'model', link: 'link',
 };
 /** What a group (one parent item) is, by section. */
 const GROUP: Readonly<Partial<Record<ChangeSection, string>>> = {
-  imports: 'import', vvls: 'value list', objects: 'object', relationships: 'relationship', physical: 'table', layout: 'diagram', models: 'model', links: 'link',
+  imports: 'import', vvls: 'code list', objects: 'object', relationships: 'relationship', physical: 'table', layout: 'diagram', models: 'model', links: 'link',
 };
 const VERB: Readonly<Record<ChangeKind, string>> = { added: 'added', removed: 'removed', changed: 'changed', moved: 'moved here', reordered: 'reordered' };
 

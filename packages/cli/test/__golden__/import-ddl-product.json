@@ -10,13 +10,13 @@
       {
         "category": "proposed",
         "item": "CHECK (`currency` IN ('EUR', 'GBP', 'USD'))",
-        "message": "Proposed the value list Currency; review its labels.",
+        "message": "Proposed the code list Currency; review its labels.",
         "table": "account"
       },
       {
         "category": "proposed",
         "item": "CHECK (`product_type` IN ('PERSONAL_LOAN', 'MORTGAGE', 'CAR_LOAN', 'OVERDRAFT'))",
-        "message": "Proposed the value list Product type; review its labels.",
+        "message": "Proposed the code list Product type; review its labels.",
         "table": "loan"
       }
     ]
