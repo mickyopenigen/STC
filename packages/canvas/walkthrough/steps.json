@@ -703,6 +703,11 @@
         "id": "sub-history",
         "t": "Account popover → Physicalization → History: Keep every version (SCD2). Then the same on Loan Account, and switch to Physical.",
         "e": "Both popovers offer History (None / Keep every version (SCD2)). Physical shows account and loan_account each with valid_from, valid_to and is_current; loan_account has its own loan_account_sk key."
+      },
+      {
+        "id": "sub-tree",
+        "t": "Add Term Loan (attribute Term Months, integer). Term Loan popover → Is a kind of: Loan Account. Then open Account's popover, and switch to Physical.",
+        "e": "Term Loan says Stored with Account (a table per kind). Its table links to Loan Account's., and offers History. Account's settings are unchanged (still a table per kind), and its Is a kind of list offers neither Loan Account nor Term Loan. Physical shows a term_loan table keyed by account_number, with a foreign key to loan_account."
       }
     ]
   },

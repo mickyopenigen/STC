@@ -10,6 +10,7 @@ import { GeneralisationEdge } from '../src/components/CrowsFootEdge.js';
 import * as edit from '../src/edit/ops.js';
 import type { CanvasToHost, StateMessage } from '../src/protocol.js';
 import { buildGraph } from '../src/view/graph.js';
+import { plainText } from '../src/view/problems.js';
 import { exampleModel, exampleRegistry } from './examples.js';
 
 afterEach(cleanup);
@@ -558,6 +559,107 @@ describe('subtypes (#147, plain words #152)', () => {
     selectObject('Account');
     type('Kind column name', '');
     expect(withCol.batch()).toEqual(edit.setPhysicalization('obj_account', { pattern: 'subtype.rollup' }));
+  });
+
+  // D70 (#181): kinds of kinds. Account -> Loan -> Branch: Account is the root and decides for every level.
+  describe('multi-level kinds (D70)', () => {
+    const grand: ModelOpBatch = [{ op: 'updateObject', id: 'obj_branch', set: { supertype: 'obj_loan' } }];
+    const tree = (...ops: ModelOpBatch) => product(...subtype('obj_account'), ...grand, ...ops);
+    const physText = () => screen.getByRole('region', { name: 'Physicalization' }).textContent!;
+    const historyControl = () => screen.queryByLabelText('History');
+
+    it('rollup: every level is "Stored with" the root; a middle kind with kinds gets no "Store kinds as"; no History below the root', () => {
+      setup(tree(...edit.setPhysicalization('obj_account', { pattern: 'subtype.rollup' })));
+      selectObject('Branch');
+      expect(physText()).toContain('Stored with Account (one table for all kinds). Only its column names can be changed here.');
+      expect(historyControl()).toBeNull();
+      selectObject('Loan');
+      expect(physText()).toContain('Stored with Account (one table for all kinds).');
+      expect([...screen.getByRole('region', { name: 'Physicalization' }).querySelectorAll('label')].some((l) => l.textContent === 'Pattern')).toBe(false);
+      expect(historyControl()).toBeNull();
+      selectObject('Account');
+      expect(patterns()).toContain('Store kinds as: one table for all kinds');
+      expect(historyControl()).not.toBeNull();
+    });
+
+    it('split: every level shows History, and a lower kind says which parent its table links to', () => {
+      setup(tree(...split));
+      selectObject('Branch');
+      expect(physText()).toContain("Stored with Account (a table per kind). Its table links to Loan's.");
+      expect(historyControl()).not.toBeNull();
+      fireEvent.click(screen.getByRole('button', { name: 'Account' }));
+      expect(screen.getByRole('complementary', { name: 'Properties of object Account' })).toBeTruthy();
+      selectObject('Loan');
+      expect(physText()).toContain('Stored with Account (a table per kind).');
+      expect(physText()).not.toContain('links to');
+      expect(historyControl()).not.toBeNull();
+    });
+
+    it('"Is a kind of" a middle kind sets the root\'s pattern when the tree has none, and leaves a root that has one alone', () => {
+      const { batch } = setup(product(...subtype('obj_account')));
+      selectObject('Branch');
+      fireEvent.change(field('Is a kind of'), { target: { value: 'obj_loan' } });
+      expect(batch()).toEqual([...grand, ...split]);
+      cleanup();
+      const stored = setup(product(...subtype('obj_account'), ...split));
+      selectObject('Branch');
+      fireEvent.change(field('Is a kind of'), { target: { value: 'obj_loan' } });
+      expect(stored.batch()).toEqual(grand);
+    });
+
+    it('an object that stores its own kinds hands its pattern to the new root when it becomes a kind', () => {
+      // Branch -> Loan (rollup); then Loan becomes a kind of Account, which has no pattern.
+      const doc = product(...grand, ...edit.setPhysicalization('obj_loan', { pattern: 'subtype.rollup', history: 'scd2' }));
+      const { batch } = setup(doc);
+      selectObject('Loan');
+      fireEvent.change(field('Is a kind of'), { target: { value: 'obj_account' } });
+      const ops = batch();
+      expect(ops).toEqual([...subtype('obj_account'), ...edit.setPhysicalization('obj_loan', { pattern: '1:1', history: 'scd2' }), ...edit.setPhysicalization('obj_account', { pattern: 'subtype.rollup' })]);
+      // No pattern errors left (rolling these example objects together may clash column names, which is unrelated).
+      expect(physicalize(apply(doc, ops)).diagnostics.filter((d) => d.code === 'PHYS_PARAM_INVALID')).toEqual([]);
+    });
+
+    it("a middle kind's own pattern: the warning names the root, and the reset clears it", () => {
+      const doc = structuredClone(tree(...split));
+      doc.objects.find((o) => o.id === 'obj_loan')!.physicalization = { pattern: 'subtype.rollup' }; // hand-edited
+      const diagnostics = physicalize(doc).diagnostics;
+      const posted: CanvasToHost[] = [];
+      render(<Canvas state={{ type: 'state', version: 7, doc, diagnostics, physicalStale: false }} layer="logical" onLayerChange={() => {}} host={{ post: (m) => void posted.push(m) }} />);
+      fireEvent.doubleClick([...document.querySelectorAll('.stc-node-header')].find((e) => e.textContent!.startsWith('Loan'))!);
+      expect(physText()).toContain("Loan is a kind of Account, so Account's settings decide how it is stored; it cannot have its own pattern.");
+      fireEvent.click(button('Reset to stored with Account'));
+      expect(posted.filter((m) => m.type === 'ops').map((m) => (m.type === 'ops' ? m.ops : []))).toEqual([edit.setPhysicalization('obj_loan', null)]);
+      cleanup();
+      // A grandchild kind with its own pattern: the root, not its parent, decides.
+      const deep = structuredClone(tree(...split));
+      deep.objects.find((o) => o.id === 'obj_branch')!.physicalization = { pattern: 'subtype.split' };
+      const d = physicalize(deep).diagnostics.find((x) => x.objectId === 'obj_branch' && x.code === 'PHYS_PARAM_INVALID')!;
+      expect(plainText(deep, d)).toBe('Branch is a kind of Loan, so Account decides how every kind below it is stored; it cannot have its own pattern. Reset it to stored with Account.');
+      // Under a root without a subtype pattern, the reset gives the kind back its own table.
+      const loose = structuredClone(tree());
+      loose.objects.find((o) => o.id === 'obj_loan')!.physicalization = { pattern: 'subtype.rollup' };
+      const l = physicalize(loose).diagnostics.find((x) => x.objectId === 'obj_loan' && x.code === 'PHYS_PARAM_INVALID')!;
+      expect(plainText(loose, l)).toBe("Loan is a kind of Account, so Account's settings decide how it is stored; it cannot have its own pattern. Reset it, and choose how kinds are stored on Account.");
+      render(<Canvas state={{ type: 'state', version: 7, doc: loose, diagnostics: physicalize(loose).diagnostics, physicalStale: false }} layer="logical" onLayerChange={() => {}} host={{ post: () => {} }} />);
+      fireEvent.doubleClick([...document.querySelectorAll('.stc-node-header')].find((e) => e.textContent!.startsWith('Loan'))!);
+      expect(button('Reset to its own table')).toBeTruthy();
+    });
+
+    it('a rolled-up grandchild\'s ignored params name the root', () => {
+      const doc = structuredClone(tree(...edit.setPhysicalization('obj_account', { pattern: 'subtype.rollup' })));
+      doc.objects.find((o) => o.id === 'obj_branch')!.physicalization = { pattern: '1:1', history: 'scd2' };
+      const d = physicalize(doc).diagnostics.find((x) => x.objectId === 'obj_branch' && x.code === 'PHYS_PARAM_IGNORED')!;
+      expect(plainText(doc, d)).toBe("Branch is stored in Account's table (one table for all kinds), so Account's history setting decides for it. Turn history off on Branch.");
+    });
+
+    it('"Is a kind of" never offers a loop; a three-level tree draws one generalisation edge per hop', () => {
+      setup(tree());
+      selectObject('Account');
+      expect(options('Is a kind of')).toEqual(['Nothing (standalone)']);
+      const edges = buildGraph(tree(), 'logical').edges.filter((e) => e.type === 'generalisation').map((e) => [e.source, e.target]);
+      expect(edges).toEqual(expect.arrayContaining([['obj_account', 'obj_loan'], ['obj_loan', 'obj_branch']]));
+      expect(edges).toHaveLength(2);
+    });
   });
 
   it('draws a generalisation edge supertype -> subtype that cannot be selected as a relationship', () => {
