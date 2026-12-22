@@ -1,6 +1,6 @@
 // Properties and physicalization side panel for the selected object, attribute or relationship. It reads
 // the model from props and emits one op batch per commit; it never changes the model itself.
-import { useId, useMemo, useState, type FormEvent, type ReactNode } from 'react';
+import { useId, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { fkMappings, rootOf, type FkMapping } from '@stc/core/query';
 import type { Layer, LogicalType, ModelDoc, ModelObject, ModelOpBatch, ObjectPhysicalization, Relationship, RelationshipPhysicalization } from '@stc/schema';
 import { objectParams, relationshipParams, type ParamMeta } from '@stc/schema/params';
@@ -643,6 +643,10 @@ function TagSuggestions({ doc, object, diagnostics, onAdd }: { doc: ModelDoc; ob
   );
 }
 
+/** Unset, or 1:1 when params or history must stay (core's own quick fix sets 1:1). */
+const toOneToOne = (id: string, phys: ObjectPhysicalization): ModelOpBatch =>
+  edit.setPhysicalization(id, Object.keys(phys).length > 1 ? { ...phys, pattern: '1:1' } : null);
+
 export interface PropertiesPanelProps {
   doc: ModelDoc;
   selection: Selection;
@@ -662,6 +666,9 @@ export function PropertiesPanel({ doc, selection, select, emit, diagnostics = []
    * With `split`, only once the model shows that object on a subtype.* pattern, so never for a rejected batch (#164).
    */
   const [notice, setNotice] = useState<{ id: string; text: string; split?: string } | null>(null);
+  // Subtype pattern the "Is a kind of" gesture gave each root, so leaving can take it back (#224).
+  // shortcut: lost when the panel closes, and then a pattern with params counts as the user's own; lift it to Canvas if that bites.
+  const gave = useRef(new Map<string, string>());
   const object = selection?.kind === 'object' ? doc.objects.find((o) => o.id === selection.id) : undefined;
   const owner = selection?.kind === 'attribute' ? doc.objects.find((o) => o.attributes.some((a) => a.id === selection.id)) : undefined;
   const attribute = owner?.attributes.find((a) => a.id === selection!.id);
@@ -703,18 +710,27 @@ export function PropertiesPanel({ doc, selection, select, emit, diagnostics = []
      * root has no subtype.* pattern yet: the pattern this object used for its own kinds if it had one, else a table
      * per kind. The object's own subtype.* pattern moves to the root (only the root may have one), keeping its history
      * and params on a 1:1 pattern. The root keeps its history (D68: a split supertype versions on its own).
+     * The root of the tree it leaves stops storing kinds, in the same batch, once it has none left (#224): core rejects
+     * a subtype.* pattern without kinds. A pattern with params that this gesture did not set is the user's own and stays.
      */
     const setField = (k: string, v: unknown) => {
       if (k === 'supertype') setNotice(null);
       const x = k === 'supertype' ? doc.objects.find((o) => o.id === v) : undefined;
-      if (!x?.layers.includes('logical')) return emit(edit.setField('object', object.id, k, v));
+      const after = doc.objects.map((o) => (o === object ? { ...o, supertype: v as string | undefined } : o));
+      const was = root.physicalization;
+      const orphaned =
+        k === 'supertype' && isKind && was?.pattern.startsWith('subtype.') && (!was.params || gave.current.get(root.id) === was.pattern) &&
+        !after.some((o) => o.id !== root.id && o.layers.includes('logical') && rootOf(o, after) === root);
+      const ops = [...edit.setField('object', object.id, k, v), ...(orphaned ? toOneToOne(root.id, was!) : [])];
+      if (!x?.layers.includes('logical')) return emit(ops);
       const top = rootOf(x, doc.objects);
       const own = phys?.pattern.startsWith('subtype.') ? phys.pattern : undefined;
-      const demote = own ? edit.setPhysicalization(object.id, Object.keys(phys!).length > 1 ? { ...phys!, pattern: '1:1' } : null) : [];
-      if (top.physicalization?.pattern.startsWith('subtype.')) return emit([...edit.setField('object', object.id, k, v), ...demote]);
+      const demote = own ? toOneToOne(object.id, phys!) : [];
+      if (top.physicalization?.pattern.startsWith('subtype.')) return emit([...ops, ...demote]);
       const pattern = own ?? 'subtype.split';
       setNotice({ id: object.id, split: top.id, text: `${top.name} now stores its kinds as ${storedAs(pattern)}. Change it in ${top.name}'s settings.` });
-      emit([...edit.setField('object', object.id, k, v), ...demote, ...edit.setPhysicalization(top.id, { ...top.physicalization, pattern })]);
+      gave.current.set(top.id, pattern);
+      emit([...ops, ...demote, ...edit.setPhysicalization(top.id, { ...top.physicalization, pattern })]);
     };
     return (
       <aside className="stc-panel" aria-label={`Properties of object ${object.name}`}>
@@ -835,8 +851,7 @@ export function PropertiesPanel({ doc, selection, select, emit, diagnostics = []
               {plainText(doc, ownPattern) ?? ownPattern.message}{' '}
               <button
                 type="button"
-                // Unset, or 1:1 when params or history must stay (core's own quick fix sets 1:1).
-                onClick={() => emit(edit.setPhysicalization(object.id, Object.keys(phys).length > 1 ? { ...phys, pattern: '1:1' } : null))}
+                onClick={() => emit(toOneToOne(object.id, phys))}
               >
                 {via ? `Reset to stored with ${root.name}` : 'Reset to its own table'}
               </button>
