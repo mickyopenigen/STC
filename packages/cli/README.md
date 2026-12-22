@@ -343,12 +343,34 @@ $ stc physicalize customer/customer.model.json --check --json      # a physical 
 }
 ```
 
-### `stc diff <a> <b> [--include-layout] [--format json]`
+### `stc diff <a> <b> [--include-layout] [--format json|markdown|html]`
 
 Semantic diff of two model files (or two registry files), reported by ID: VVL values by code, diagram nodes by
 ref. A rename is `changed` with a `/name` field, never remove plus add. Non-canonical ordering is not a change;
-diagram layout is left out unless `--include-layout`. Exit 0 whether or not there are changes. `--format`
-accepts only `json` for now (markdown and html are P3b); the human output is one line per change.
+diagram layout is left out unless `--include-layout`. Exit 0 whether or not there are changes; exit 2 for any
+other `--format`.
+
+`--format json` (the default) returns the change list only, and the human output is one line per change.
+`--format markdown` and `--format html` render a report for PR comments and review (D32): grouped by section
+and then by object (attributes under their object, VVL values under their VVL, columns under their table), with
+field-level before/after, generated physical changes in their own section after the logical ones, and layout
+changes collapsed. The human output is the report itself (the HTML is a standalone page with no scripts or
+network requests); with `--json` it is also returned as `data.text`, next to `data.changes`.
+
+```markdown
+$ stc diff customer/customer.model.json v2.model.json --format markdown
+## `v2.model.json` (Customer)
+
+Logical: 1 changed
+
+### Objects
+
+#### object **Customer** (`obj_customer`)
+
+| Item | Change | Field | Before | After |
+| --- | --- | --- | --- | --- |
+| attribute **Home currency** (`att_preferred_currency`) | changed | `/name` | `"Preferred currency"` | `"Home currency"` |
+```
 
 ```json
 $ stc diff customer/customer.model.json v2.model.json --json      # one attribute renamed

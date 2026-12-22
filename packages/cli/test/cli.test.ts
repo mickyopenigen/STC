@@ -243,6 +243,21 @@ describe('stc diff', () => {
     expect((await stc('diff', CUSTOMER, 'registry.json')).exitCode).toBe(2);
     expect((await stc('diff', CUSTOMER, 'nope.model.json')).exitCode).toBe(3);
   });
+
+  it('--format markdown|html prints the grouped report and returns it as data.text', async () => {
+    writeFileSync(join(dir, 'v2.model.json'), read(CUSTOMER).replace('"name": "Preferred currency"', '"name": "Home currency"'));
+    const md = await stc('diff', CUSTOMER, 'v2.model.json', '--format', 'markdown');
+    expect(md.exitCode).toBe(0);
+    expectGolden(import.meta.url, 'diff-rename.md', md.stdout);
+    expect(md.stdout).toContain('| attribute **Home currency** (`att_preferred_currency`) | changed | `/name` | `"Preferred currency"` | `"Home currency"` |');
+    const r = await json('diff', CUSTOMER, 'v2.model.json', '--format', 'markdown');
+    expect(r.result.data.text).toBe(md.stdout);
+    expect(r.result.data.changes).toHaveLength(1);
+    const html = await stc('diff', CUSTOMER, 'v2.model.json', '--format', 'html');
+    expect(html.stdout).toMatch(/^<!doctype html>[\s\S]*<ins><code>&quot;Home currency&quot;<\/code><\/ins>[\s\S]*<\/html>\n$/);
+    expect((await json('diff', CUSTOMER, 'v2.model.json')).result.data.text).toBeUndefined();
+    expect((await stc('diff', CUSTOMER, 'v2.model.json', '--format', 'pdf')).exitCode).toBe(2);
+  });
 });
 
 describe('stc merge', () => {

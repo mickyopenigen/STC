@@ -487,9 +487,11 @@
           "minLength": 1
         },
         "format": {
-          "description": "markdown and html arrive in P3b.",
+          "description": "json (default): the change list only. markdown and html also return the rendered report as `text`, and the human output is that report.",
           "enum": [
-            "json"
+            "json",
+            "markdown",
+            "html"
           ]
         },
         "includeLayout": {

@@ -206,7 +206,7 @@ describe('command input schemas', () => {
     ['physicalize', { check: true }, ''],
     ['schema', { name: 'context' }, '/name'],
     ['add', { kind: 'table', file: 'a.model.json' }, ''],
-    ['diff', { a: 'x', b: 'y', format: 'markdown' }, '/format'],
+    ['diff', { a: 'x', b: 'y', format: 'pdf' }, '/format'],
     ['registryLink', { from: 'customer:obj_customer', to: 'product:obj_account', relationship: 'holds', cardinality: 'M:N', owner: 'customer' }, ''],
     ['apply', { file: 'a.model.json', ops: 'ops.json', json: true }, ''],
     ['cogitator', { registry: true, rows: 0, seed: 's', out: 'o' }, '/rows'],

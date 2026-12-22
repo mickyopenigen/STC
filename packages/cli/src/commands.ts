@@ -74,7 +74,7 @@ import {
   type CommandResult,
   type CommandSpec,
 } from './command.js';
-import { irFromUnityCatalog, parseDatabricksDdl, planImport, unityCatalogQueries, verifyImport, type ImportIR, type ImportReportItem, type UcRows } from '@stc/generators';
+import { irFromUnityCatalog, parseDatabricksDdl, planImport, renderDiffHtml, renderDiffMarkdown, unityCatalogQueries, verifyImport, type ImportIR, type ImportReportItem, type UcRows } from '@stc/generators';
 import { databricksAuth, runStatement, UcError } from './unity-catalog.js';
 import { HostError, type Host } from './host.js';
 import { toJson } from './render.js';
@@ -436,7 +436,7 @@ export const physicalize: CommandSpec<PhysicalizeInput, { check: boolean; models
 
 // ── diff ─────────────────────────────────────────────────────────────────────
 
-export const diff: CommandSpec<DiffInput, { changes: Change[] }> = {
+export const diff: CommandSpec<DiffInput, { changes: Change[]; text?: string }> = {
   name: 'diff',
   inputSchema: def('diff'),
   validateInput: validateDiffInput,
@@ -447,10 +447,16 @@ export const diff: CommandSpec<DiffInput, { changes: Change[] }> = {
     const docKind = (kind === 'model' ? modelKind : registryKind) as DocumentKind<unknown, never>;
     const [la, lb] = [load(await host.readText(a), docKind), load(await host.readText(b), docKind)];
     if (!la.ok || !lb.ok) return fail([...(la.ok ? [] : la.errors.map(inFile(rel(host, a)))), ...(lb.ok ? [] : lb.errors.map(inFile(rel(host, b))))]);
-    return finish({ changes: diffDocs(la.doc, lb.doc, docKind, { includeLayout: input.includeLayout ?? false }) }, []);
+    const changes = diffDocs(la.doc, lb.doc, docKind, { includeLayout: input.includeLayout ?? false });
+    const format = input.format ?? 'json';
+    if (format === 'json') return finish({ changes }, []);
+    const files = [{ label: rel(host, b), before: la.doc, after: lb.doc, changes }];
+    return finish({ changes, text: format === 'markdown' ? renderDiffMarkdown(files) : renderDiffHtml(files) }, []);
   },
   renderHuman: (r) =>
-    r.data
+    r.data?.text !== undefined
+      ? r.data.text.replace(/\n$/, '')
+      : r.data
       ? r.data.changes.map((c) => `${c.kind} ${c.entity} ${c.id}${c.fields ? ` (${c.fields.map((f) => f.path).join(', ')})` : ''}`).join('\n') || 'No changes.'
       : '',
 };
