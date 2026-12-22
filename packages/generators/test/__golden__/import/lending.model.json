@@ -151,6 +151,10 @@
     {
       "attributes": [
         {
+          "fkOf": {
+            "attr": "att_repayment_id",
+            "relationship": "rel_repayment_repayment_line"
+          },
           "id": "att_repayment_id_2",
           "keyRole": "primary",
           "logicalType": "bigint",
@@ -210,6 +214,14 @@
         }
       },
       "to": "obj_repayment",
+      "toOptional": false
+    },
+    {
+      "cardinality": "1:N",
+      "from": "obj_repayment",
+      "id": "rel_repayment_repayment_line",
+      "name": "Repayment repayment line",
+      "to": "obj_repayment_line",
       "toOptional": false
     }
   ],
@@ -410,18 +422,32 @@
     {
       "columns": [
         {
-          "id": "col_repayment_line__repayment_id_2",
-          "name": "repayment_id",
-          "nullable": false,
-          "physicalType": "BIGINT",
-          "realizes": "att_repayment_id_2"
-        },
-        {
           "id": "col_repayment_line__line_no",
           "name": "line_no",
           "nullable": false,
           "physicalType": "INT",
           "realizes": "att_line_no"
+        },
+        {
+          "id": "col_repayment_line__repayment_id",
+          "name": "repayment_id",
+          "nullable": false,
+          "physicalType": "BIGINT",
+          "role": "foreignKey"
+        }
+      ],
+      "foreignKeys": [
+        {
+          "columns": [
+            "col_repayment_line__repayment_id"
+          ],
+          "realizes": "rel_repayment_repayment_line",
+          "references": {
+            "columns": [
+              "col_repayment__repayment_id"
+            ],
+            "table": "tbl_repayment"
+          }
         }
       ],
       "generatedBy": {
@@ -431,7 +457,7 @@
       "id": "tbl_repayment_line",
       "name": "repayment_line",
       "primaryKey": [
-        "col_repayment_line__repayment_id_2",
+        "col_repayment_line__repayment_id",
         "col_repayment_line__line_no"
       ],
       "realizes": [

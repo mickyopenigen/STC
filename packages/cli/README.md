@@ -597,14 +597,15 @@ physicalize → validate), so nothing is written unless the result is valid and 
   descriptions, the primary key as `keyRole: primary`). Names and types that the defaults would not regenerate are
   pinned as `1:1` physicalization params (a renamed table as `tableName`, D71), together with `PARTITIONED BY`, `CLUSTER BY` and `TBLPROPERTIES`.
 - An FK to another imported table's primary key becomes a 1:N relationship, whose FK columns are then generated
-  (pinned when renamed). A table made only of two FKs that form its primary key becomes an M:N bridge.
+  (pinned when renamed). FK columns in the primary key, `CLUSTER BY` or `PARTITIONED BY` stay attributes that
+  declare `fkOf`, so they keep the key role and clustering (D43). A table made only of two FKs that form its primary key becomes an M:N bridge.
 - `CHECK (col IN (...))` becomes a proposed VVL; `col >= x` / `col <= x` become `min` / `max`.
 - Without `--into` it writes a new model file (`--out`, default `<id>.model.json`; `--id`, default the first
   table's schema) and refuses to overwrite one. `--into` adds only the tables its physical layer does not already
   have.
 
-`unmapped` lists what could not be carried: views, cross-model FKs (they need `stc registry link`), FKs inside the
-primary key, other CHECKs, `LOCATION` and other clauses, and approximate types. `residuals` compares the source with
+`unmapped` lists what could not be carried: views, cross-model FKs (they need `stc registry link`), an FK whose key or clustering column has
+a different type from the key it references, other CHECKs, `LOCATION` and other clauses, and approximate types. `residuals` compares the source with
 the DDL the imported model compiles to; an empty list means `stc compile ddl-databricks` reproduces it exactly.
 
 ```console

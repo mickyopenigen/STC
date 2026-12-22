@@ -112,7 +112,41 @@ describe('import ddl of hand-written DDL', () => {
     expect(verifyImport(ir, model)).toEqual([]);
   });
 
-  it('never throws: unterminated literals and junk become unmapped items', () => {
+  it('keeps FK columns in the PK, CLUSTER BY or PARTITIONED BY as fkOf attributes (D43), so compile reproduces PK, FK and clustering', () => {
+    const ir = parseDatabricksDdl(
+      // Tables refer to ones declared later, so fkOf and pins must name key attributes planned afterwards.
+      'CREATE TABLE `main`.`lending`.`txn` (`txn_id` STRING NOT NULL, `customer_id` STRING NOT NULL, `txn_date` DATE NOT NULL, `payer_ref` STRING,\n' +
+        '  PRIMARY KEY (`txn_id`), FOREIGN KEY (`customer_id`) REFERENCES `customer` (`customer_id`), FOREIGN KEY (`payer_ref`) REFERENCES `customer`) CLUSTER BY (`customer_id`, `txn_date`);\n' +
+        'CREATE TABLE `main`.`lending`.`schedule` (`loan_id` STRING NOT NULL, `loan_seq` INT NOT NULL, `schedule_seq` INT NOT NULL, `due_on` DATE,\n' +
+        '  PRIMARY KEY (`loan_id`, `loan_seq`, `schedule_seq`), FOREIGN KEY (`loan_id`, `loan_seq`) REFERENCES `loan`) PARTITIONED BY (`due_on`);\n' +
+        'CREATE TABLE `main`.`lending`.`fee` (`fee_id` STRING NOT NULL, `customer_id` BIGINT NOT NULL,\n' +
+        '  PRIMARY KEY (`fee_id`, `customer_id`), FOREIGN KEY (`customer_id`) REFERENCES `customer`);\n' +
+        'CREATE TABLE `main`.`lending`.`customer` (`customer_id` STRING NOT NULL, PRIMARY KEY (`customer_id`));\n' +
+        'CREATE TABLE `main`.`lending`.`loan` (`loan_id` STRING NOT NULL, `loan_seq` INT NOT NULL, PRIMARY KEY (`loan_id`, `loan_seq`));',
+    );
+    const plan = planImport(ir);
+    const fkOf = plan.ops.flatMap((o) => (o.op === 'addAttribute' && o.fields?.fkOf ? [[o.id, o.fields.keyRole, o.fields.fkOf]] : []));
+    expect(fkOf).toEqual([
+      ['att_customer_id', undefined, { relationship: 'rel_customer_txn', attr: 'att_customer_id_3' }],
+      ['att_loan_id', 'primary', { relationship: 'rel_loan_schedule', attr: 'att_loan_id_2' }],
+      ['att_loan_seq', 'primary', { relationship: 'rel_loan_schedule', attr: 'att_loan_seq_2' }],
+    ]);
+    // payer_ref is not anchored, so it stays a generated FK column with a pinned name; fee's FK differs in type, so it is reported.
+    expect(plan.ops).toContainEqual({ op: 'setPhysicalization', target: 'rel_customer_txn_2', physicalization: { params: { fkColumns: [{ end: 'from', attr: 'att_customer_id_3', name: 'payer_ref' }] } } });
+    expect(plan.unmapped.map((u) => [u.table, u.item])).toEqual([['fee', 'FOREIGN KEY (customer_id)']]);
+    const model = importDdl(ir);
+    const ddl = ddlDatabricks.compile(model, undefined, { catalog: 'main', schema: 'lending' })[0]!.content;
+    expectGolden(import.meta.url, 'import/fk-of.sql', ddl);
+    // Residuals: declared FK columns move to the FK position, and the source's unnamed constraints get generated names.
+    expect([...new Set(verifyImport(ir, model).map((r) => r.item))].sort()).toEqual(['column order', 'foreign keys', 'primary key']);
+    // FKs come back on the same columns and keys (constraint names are generated, as for every import).
+    const keys = (x: ImportIR) => x.tables.map((t) => [t.name, t.primaryKey?.columns, t.foreignKeys.map((f) => [f.columns, f.references.name]), t.clusterBy, t.partitionBy]);
+    expect(keys(parseDatabricksDdl(ddl)).sort()).toEqual(
+      keys({ ...ir, tables: ir.tables.map((t) => (t.name === 'fee' ? { ...t, foreignKeys: [] } : t)) }).sort(),
+    );
+  });
+
+  it('never throws:unterminated literals and junk become unmapped items', () => {
     const ir = parseDatabricksDdl("CREATE TABLE t (a STRING COMMENT 'open; SELECT 1; ALTER TABLE nowhere ADD CHECK (x > 1); CREATE TABLE (");
     expect(ir.tables).toEqual([]);
     expect(ir.unmapped.map((u) => u.message)).toEqual([
