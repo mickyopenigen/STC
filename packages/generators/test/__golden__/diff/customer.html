@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>STC model diff</title>
+<style>
+body { font-family: system-ui, sans-serif; line-height: 1.4; margin: 0 auto; max-width: 64rem; padding: 0 1rem 2rem; }
+table { border-collapse: collapse; margin: 0.5rem 0 1rem; width: 100%; }
+th, td { border: 1px solid; padding: 0.25rem 0.5rem; text-align: left; vertical-align: top; }
+td { overflow-wrap: anywhere; }
+code { font-family: ui-monospace, monospace; }
+</style>
+</head>
+<body>
+<section>
+<h2><code>customer.model.json</code> (Customer)</h2>
+<p>Logical: 5 added, 7 changed, 1 moved, 1 reordered · layout: 2 change(s), collapsed</p>
+<h3>Model</h3>
+<h4>Model details</h4>
+<table>
+<thead><tr><th>Item</th><th>Change</th><th>Field</th><th>Before</th><th>After</th></tr></thead>
+<tbody>
+<tr><td>model</td><td>changed</td><td><code>/model/description</code></td><td><del><code>&quot;Fictional retail-lending customer domain.&quot;</code></del></td><td><ins><code>&quot;Fictional retail-lending customer domain, v2.&quot;</code></ins></td></tr>
+<tr><td>settings</td><td>changed</td><td><code>/settings/namingStandard/maxLength</code></td><td><del><code>64</code></del></td><td><ins><code>128</code></ins></td></tr>
+</tbody>
+</table>
+<h3>Value lists</h3>
+<h4>value list <strong>Branch type</strong> (<code>vvl_branch_type</code>)</h4>
+<table>
+<thead><tr><th>Item</th><th>Change</th><th>Field</th><th>Before</th><th>After</th></tr></thead>
+<tbody>
+<tr><td>value list <strong>Branch type</strong> (<code>vvl_branch_type</code>)</td><td>added</td><td></td><td></td><td></td></tr>
+<tr><td>value <code>RETAIL</code> (Retail)</td><td>added</td><td></td><td></td><td></td></tr>
+</tbody>
+</table>
+<h4>value list <strong>Customer status</strong> (<code>vvl_customer_status</code>)</h4>
+<table>
+<thead><tr><th>Item</th><th>Change</th><th>Field</th><th>Before</th><th>After</th></tr></thead>
+<tbody>
+<tr><td>value <code>DORMANT</code> (Dormant)</td><td>added</td><td></td><td></td><td></td></tr>
+<tr><td>value <code>PROSPECT</code> (Prospect)</td><td>changed</td><td><code>/effectiveTo</code></td><td><del>(none)</del></td><td><ins><code>&quot;2026-06-01&quot;</code></ins></td></tr>
+<tr><td></td><td></td><td><code>/status</code></td><td><del>(none)</del></td><td><ins><code>&quot;deprecated&quot;</code></ins></td></tr>
+</tbody>
+</table>
+<h3>Objects</h3>
+<h4>object <strong>Postal address</strong> (<code>obj_address</code>)</h4>
+<table>
+<thead><tr><th>Item</th><th>Change</th><th>Field</th><th>Before</th><th>After</th></tr></thead>
+<tbody>
+<tr><td>object <strong>Postal address</strong> (<code>obj_address</code>)</td><td>changed</td><td><code>/name</code></td><td><del><code>&quot;Address&quot;</code></del></td><td><ins><code>&quot;Postal address&quot;</code></ins></td></tr>
+</tbody>
+</table>
+<h4>object <strong>Branch</strong> (<code>obj_branch</code>)</h4>
+<table>
+<thead><tr><th>Item</th><th>Change</th><th>Field</th><th>Before</th><th>After</th></tr></thead>
+<tbody>
+<tr><td>object <strong>Branch</strong> (<code>obj_branch</code>)</td><td>added</td><td></td><td></td><td></td></tr>
+<tr><td>attribute <strong>Branch code</strong> (<code>att_branch_code</code>)</td><td>added</td><td></td><td></td><td></td></tr>
+</tbody>
+</table>
+<h4>object <strong>Customer</strong> (<code>obj_customer</code>)</h4>
+<table>
+<thead><tr><th>Item</th><th>Change</th><th>Field</th><th>Before</th><th>After</th></tr></thead>
+<tbody>
+<tr><td>order</td><td>reordered</td><td><code>/attributes</code></td><td><strong>Customer id</strong> (<code>att_customer_id</code>), <strong>Status</strong> (<code>att_status</code>), <strong>Birth date</strong> (<code>att_birth_date</code>), <strong>Closed date</strong> (<code>att_closed_date</code>), <strong>Credit limit</strong> (<code>att_credit_limit</code>)</td><td><strong>Customer id</strong> (<code>att_customer_id</code>), <strong>Birth date</strong> (<code>att_birth_date</code>), <strong>Status</strong> (<code>att_status</code>), <strong>Closed date</strong> (<code>att_closed_date</code>), <strong>Credit limit</strong> (<code>att_credit_limit</code>)</td></tr>
+<tr><td>attribute <strong>Country</strong> (<code>att_country</code>)</td><td>moved here</td><td><code>from</code></td><td><strong>Postal address</strong> (<code>obj_address</code>)</td><td><strong>Customer</strong> (<code>obj_customer</code>)</td></tr>
+<tr><td>attribute <strong>Credit limit</strong> (<code>att_credit_limit</code>)</td><td>changed</td><td><code>/precision</code></td><td><del><code>18</code></del></td><td><ins><code>20</code></ins></td></tr>
+<tr><td>attribute <strong>Customer id</strong> (<code>att_customer_id</code>)</td><td>changed</td><td><code>/businessName</code></td><td><del><code>&quot;Customer number&quot;</code></del></td><td><ins>(none)</ins></td></tr>
+</tbody>
+</table>
+<h3>Relationships</h3>
+<h4>relationship <strong>resides at</strong> (<code>rel_customer_address</code>)</h4>
+<table>
+<thead><tr><th>Item</th><th>Change</th><th>Field</th><th>Before</th><th>After</th></tr></thead>
+<tbody>
+<tr><td>relationship <strong>resides at</strong> (<code>rel_customer_address</code>)</td><td>changed</td><td><code>/name</code></td><td><del><code>&quot;lives at&quot;</code></del></td><td><ins><code>&quot;resides at&quot;</code></ins></td></tr>
+</tbody>
+</table>
+<details>
+<summary>Layout: 2 change(s)</summary>
+<p><em>Diagram positions only.</em></p>
+<h4>diagram <strong>Main</strong> (<code>dgm_main</code>)</h4>
+<table>
+<thead><tr><th>Item</th><th>Change</th><th>Field</th><th>Before</th><th>After</th></tr></thead>
+<tbody>
+<tr><td>node <strong>Branch</strong> (<code>obj_branch</code>)</td><td>added</td><td></td><td></td><td></td></tr>
+<tr><td>node <strong>Customer</strong> (<code>obj_customer</code>)</td><td>changed</td><td><code>/x</code></td><td><del><code>0</code></del></td><td><ins><code>40</code></ins></td></tr>
+</tbody>
+</table>
+</details>
+</section>
+</body>
+</html>
