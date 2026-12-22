@@ -28,5 +28,6 @@
   { "op": "removeImport", "model": "reference" },
   { "op": "removeObject", "id": "obj_loan" },
   { "op": "removeVvlValue", "vvlId": "vvl_loan_purpose", "code": "CAR" },
-  { "op": "removeVvl", "id": "vvl_loan_purpose" }
+  { "op": "removeVvl", "id": "vvl_loan_purpose" },
+  { "op": "addObject", "name": "Fee", "layers": ["logical"], "attributes": [ { "name": "Amount", "logicalType": "decimal", "fields": { "precision": 18, "scale": 2 } }, { "id": "att_fee_code", "name": "Code", "logicalType": "string" } ], "physicalization": { "pattern": "1:1" } }
 ]

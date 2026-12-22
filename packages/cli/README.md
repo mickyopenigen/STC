@@ -180,6 +180,9 @@ $ stc show product/product.model.json --object obj_account --json
 Applies a JSON op batch (`stc schema ops`) to a model or registry, all or nothing. On success `data` has the
 ops as applied (with assigned IDs) and their exact `inverse`. On failure nothing is written and each
 diagnostic names the failing op's `opIndex`. `--dry-run` does everything except the write.
+`addObject { id?, name, layers, fields?, attributes?, physicalization? }` creates an object with its attributes
+(`{ id?, name, logicalType, fields? }`, IDs assigned in array order) and physicalization in one op whose inverse is one
+`removeObject` (D72).
 Diagrams are created, renamed and removed with `addDiagram { id?, name, nodes?, tags? }`, `updateDiagram { id, set?: { name?, tags? }, unset?: ["tags"] }`
 and `removeDiagram { id }`; node positions change with `setLayout`. A diagram's `tags` filter shows the objects carrying any
 of those tags (D66); tag objects with `updateObject { id, set: { tags } }`. With `settings.tags` declared, an object tag
