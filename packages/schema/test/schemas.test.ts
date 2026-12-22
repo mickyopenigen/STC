@@ -151,6 +151,7 @@ const suites: Record<string, { validate: Validator<unknown>; invalid: Invalid[];
       ['unset of an unknown field', (d) => (d[4].unset = ['colour']), '/4/unset/0'],
       ['negative move index', (d) => (d[6].index = -1), '/6/index'],
       ['updateDiagram with an empty set', (d) => (d[23].set = {}), '/23/set'],
+      ['catalog name with a period (D74)', (d) => (d.at(-1).set.ddl.catalog = 'a.b'), '/31/set/ddl/catalog'],
       ['duplicate object tag (D66)', (d) => (d[4].set.tags = ['core', 'core']), '/4/set/tags'],
       ['tag with surrounding whitespace (D66)', (d) => (d[22].tags = [' core']), '/22/tags/0'],
     ],

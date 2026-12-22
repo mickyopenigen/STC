@@ -5,7 +5,7 @@ import { parseDatabricksDdl, sameTable, type ImportIR, type ImportReportItem, ty
 
 export interface ImportPlan {
   modelId: string;
-  /** Apply in order: VVLs, then objects with their attributes and params, then relationships. */
+  /** Apply in order: the source's catalog and schema (a new model only), VVLs, then objects with their attributes and params, then relationships. */
   ops: ModelOp[];
   /** Source items the ops do not carry (from parsing and planning). */
   unmapped: ImportReportItem[];
@@ -289,7 +289,12 @@ export function planImport(ir: ImportIR, existing?: ModelDoc, options: PlanImpor
     const params = { ...(tableName(name, ns) !== t.name && { tableName: t.name }), ...(fkColumns.length && { fkColumns }) };
     relOps.push({ op: 'setPhysicalization', target: id, physicalization: { pattern: 'bridge', ...(Object.keys(params).length && { params }) } } as ModelOp);
   }
-  return { modelId, ops: [...vvlOps, ...objectOps, ...relOps], unmapped };
+  // Kept only where they differ from the defaults, so the model compiles back to where the tables are (D74).
+  const { catalog, schema } = ir.tables[0] ?? {};
+  const named = (n: string | undefined, fallback: string): boolean => n !== undefined && n !== fallback && /^[^\s./]+$/.test(n);
+  const ddl = { ...(named(catalog, 'main') && { catalog }), ...(named(schema, modelId) && { schema }) };
+  const settingsOps: ModelOp[] = !existing && Object.keys(ddl).length ? [{ op: 'updateSettings', set: { ddl } }] : [];
+  return { modelId, ops: [...settingsOps, ...vvlOps, ...objectOps, ...relOps], unmapped };
 }
 
 /** One plain sentence about a table that differs from its source. */
@@ -318,8 +323,7 @@ export const verifyImport = (ir: ImportIR, model: ModelDoc, registry?: RegistryV
  * `unmapped` is the plan's; a loss it already explains is not repeated in `lines`.
  */
 export function reportImport(ir: ImportIR, unmapped: readonly ImportReportItem[], model: ModelDoc, registry?: RegistryView): ImportReport {
-  const first = ir.tables[0];
-  const options = { catalog: first?.catalog ?? 'main', schema: first?.schema ?? model.model.id, checks: ir.tables.some((t) => t.checks.length > 0) };
+  const options = {}; // the model's own settings, like the user's next compile
   const refused = (ddlDatabricks.check?.(model, registry, options) ?? []).find((d) => d.severity === 'error');
   if (refused) {
     const residuals: ImportReportItem[] = [{ category: 'lost', item: 'verification', message: `Not verified: ${refused.message}` }];
@@ -442,6 +446,7 @@ function checkFindings(src: readonly IrCheck[], gen: readonly IrCheck[]): Findin
       const source = `CHECK (${c.expr})`;
       const g = gen.find(keeps(c));
       if (!g) return [{ category: 'lost', text: `${oneLine(source)} is missing.`, source }];
+      if (c.column !== undefined && c.orNull !== g.orNull) return [{ category: 'changed', text: `${oneLine(source)} ${g.orNull ? 'now accepts' : 'no longer accepts'} NULL.` }];
       return c.name === g.name ? [] : [RENAMED];
     }),
     ...gen

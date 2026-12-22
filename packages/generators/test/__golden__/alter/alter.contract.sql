@@ -2,4 +2,6 @@
 
 ALTER TABLE `main`.`product`.`loan` ALTER COLUMN `maturity_date` SET NOT NULL;
 
+-- Adding a CHECK constraint fails if existing rows break the rule: fix those rows first, or compile with --no-checks.
+
 ALTER TABLE `main`.`product`.`loan` ADD CONSTRAINT `loan_principal_ck` CHECK (`principal` <= 5000000);
