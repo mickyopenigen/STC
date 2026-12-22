@@ -84,6 +84,8 @@ describe('buildGraph', () => {
 
   it('gives a table with foreign-key tags the width it needs, so the next one is not drawn over it (#214)', () => {
     const g = buildGraph(exampleModel('customer'), 'physical');
+    // Each edge says in names which table holds the key (#207).
+    for (const e of g.edges) expect(`${e.data.label}. ${e.type === 'crowsfoot' ? e.data.title : ''}`).toMatch(/holds the foreign key: (?!.*\b(obj|tbl|col|lnk|rel)_)/);
     const boxes = g.nodes.map((n) => ({ ...n.position, width: nodeWidth(n), height: nodeHeight(rowCount(n)) }));
     expect(Math.max(...boxes.map((b) => b.width))).toBeGreaterThan(400);
     boxes.forEach((b, i) => boxes.slice(i + 1).forEach((c) => expect(overlaps(b, c)).toBe(false)));

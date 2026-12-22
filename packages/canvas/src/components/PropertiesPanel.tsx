@@ -3,121 +3,19 @@
 import { useId, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { fkMappings, rootOf, type FkMapping } from '@stc/core/query';
 import type { Layer, LogicalType, ModelDoc, ModelObject, ModelOpBatch, ObjectPhysicalization, Relationship, RelationshipPhysicalization } from '@stc/schema';
-import { objectParams, relationshipParams, type ParamMeta } from '@stc/schema/params';
 import type { Diagnostic } from '@stc/core';
 import * as edit from '../edit/ops.js';
 import { holderText, objectName, pairLine, pairText } from '../view/keys.js';
+import { attributeFields, objectFields, objectParams, opts, PATTERN_LABELS, relationshipFields, relationshipParams, type FieldDef, type FieldKind, type Options, type ParamMeta } from '../view/fields.js';
 import { modelTags, type ViewLayer } from '../view/graph.js';
-import { plainText } from '../view/problems.js';
+import { problemText } from '../view/problems.js';
 import { AddRelationship } from './AddRelationship.js';
 import type { Selection } from './context.js';
 import { SentenceEditor } from './SentenceEditor.js';
 
-type Options = readonly (readonly [value: string, label: string])[];
-type FieldKind = 'text' | 'longtext' | 'number' | 'scalar' | 'bool' | 'list' | 'json' | { options: Options };
-
-export interface FieldDef {
-  key: string;
-  label: string;
-  kind: FieldKind;
-  required?: boolean;
-  /** Label of the empty choice in a select; empty unsets the field. */
-  unsetLabel?: string;
-  /** Goes in the collapsed Advanced section, which the Conceptual layer hides (#206). */
-  advanced?: true;
-  /** One line under the field explaining it. */
-  help?: string;
-  /** A JSON field's worked example, shown as its placeholder (#119). */
-  example?: unknown;
-}
-
-const opts = (values: readonly string[]): { options: Options } => ({ options: values.map((v) => [v, v] as const) });
-
-// SPEC §6 field lists. Expressions (D51), rules and distribution hints are edited as JSON.
-const objectFields = (supertypes: Options): FieldDef[] => [
-  { key: 'name', label: 'Name', kind: 'text', required: true },
-  { key: 'description', label: 'Description', kind: 'longtext' },
-  { key: 'grain', label: 'Grain', kind: 'longtext', advanced: true },
-  { key: 'volumeEstimate', label: 'Volume estimate', kind: 'number', advanced: true },
-  {
-    key: 'temporalPattern',
-    label: 'Keep history',
-    kind: { options: [['scd2', 'Keep every version (SCD2)'], ['snapshot', 'Snapshot'], ['event', 'Event log']] },
-    unsetLabel: 'Overwrite (not set)',
-    advanced: true,
-    // Nothing generated reads it; physicalization.history (D68) is what adds the version columns.
-    help: 'A note for readers of the model; it changes no tables. To store every version in the table, set History under Physicalization.',
-  },
-  { key: 'realizes', label: 'Implements (object IDs)', kind: 'list', advanced: true },
-  {
-    key: 'supertype',
-    label: 'Is a kind of',
-    kind: { options: supertypes },
-    unsetLabel: 'Nothing (standalone)',
-    help: "Makes this object a kind of another. It shares that object's key and is stored according to that object's 'Store kinds as' setting.",
-  },
-  {
-    key: 'rules',
-    label: 'Rules (JSON)',
-    kind: 'json',
-    advanced: true,
-    example: [{ name: 'Principal is positive', expr: { op: 'gt', left: { attr: 'att_principal' }, right: { value: 0 } } }],
-  },
-  {
-    key: 'tags',
-    label: 'Tags',
-    kind: 'list',
-    help: 'A diagram that only shows some tags shows this object when it has one of them. Separate tags with commas.',
-  },
-];
-
-const attributeFields = (vvls: Options): FieldDef[] => [
-  { key: 'name', label: 'Name', kind: 'text', required: true },
-  { key: 'logicalType', label: 'Type', kind: opts(edit.LOGICAL_TYPES), required: true },
-  { key: 'length', label: 'Length', kind: 'number' },
-  { key: 'precision', label: 'Precision', kind: 'number' },
-  { key: 'scale', label: 'Scale', kind: 'number' },
-  { key: 'nullable', label: 'Nullable', kind: 'bool' },
-  {
-    key: 'keyRole',
-    label: 'Key',
-    kind: { options: [['primary', 'Primary (business key)'], ['alternate', 'Alternate']] },
-    unsetLabel: '(none)',
-    help: "Primary attributes together form the object's business key; foreign keys reference them unless the object has a surrogate key.",
-  },
-  { key: 'vvlRef', label: 'Code list', kind: { options: vvls }, unsetLabel: '(none)' },
-  { key: 'businessName', label: 'Business name', kind: 'text' },
-  { key: 'description', label: 'Description', kind: 'longtext' },
-  { key: 'synonyms', label: 'Synonyms', kind: 'list' },
-  { key: 'min', label: 'Min', kind: 'scalar' },
-  { key: 'max', label: 'Max', kind: 'scalar' },
-  { key: 'pattern', label: 'Pattern (regex)', kind: 'text' },
-  { key: 'unique', label: 'Unique', kind: 'bool' },
-  { key: 'default', label: 'Default', kind: 'scalar' },
-  { key: 'distribution', label: 'Distribution hints (JSON)', kind: 'json', advanced: true, example: { nullRate: 0.05, cardinality: 1000 } },
-  { key: 'applicableWhen', label: 'Applicable when (JSON)', kind: 'json', advanced: true, example: { op: 'eq', left: { attr: 'att_product_type' }, right: { value: 'MORTGAGE' } } },
-  { key: 'derivation', label: 'Derivation (JSON)', kind: 'json', advanced: true, example: { op: 'gt', left: { attr: 'att_interest_rate' }, right: { value: 0 } } },
-  { key: 'classification', label: 'Classification', kind: 'text' },
-  { key: 'owner', label: 'Owner', kind: 'text' },
-  { key: 'steward', label: 'Steward', kind: 'text' },
-  { key: 'sourceLineage', label: 'Source lineage', kind: 'list' },
-];
-
-const relationshipFields = (objects: Options): FieldDef[] => [
-  { key: 'name', label: 'Name', kind: 'text', required: true },
-  { key: 'description', label: 'Description', kind: 'longtext' },
-  { key: 'from', label: 'From', kind: { options: objects }, required: true, help: 'The parent (the one side): its key is what the foreign key points at.' },
-  { key: 'to', label: 'To', kind: { options: objects }, required: true, help: 'The child: it holds the foreign key column(s).' },
-];
-
 // Worked examples use the retail-lending Loan's ids (test/edit.test.tsx applies each one with core).
 const OBJECT_PARAMS_EXAMPLE = { partitionBy: ['att_maturity_date'], columns: [{ attr: 'att_loan_id', physicalName: 'loan_no' }] };
 const RELATIONSHIP_PARAMS_EXAMPLE = { fkReferences: 'businessKey' };
-
-/** Field key -> its label in this panel, for naming a field in plain words (rejected-change banner). */
-export const FIELD_LABELS: Readonly<Record<string, string>> = Object.fromEntries(
-  [...objectFields([]), ...attributeFields([]), ...relationshipFields([])].map((d) => [d.key, d.label.replace(/ \(.*\)$/, '')]),
-);
 
 /** The keys shown in the Advanced section. */
 const ADVANCED_KEYS: ReadonlySet<string> = new Set(['physicalization', ...[...objectFields([]), ...attributeFields([])].filter((d) => d.advanced).map((d) => d.key)]);
@@ -268,11 +166,6 @@ function supertypeOptions(doc: ModelDoc, id: string): Options {
   return doc.objects.filter((o) => !reaches(o.id)).map((o) => [o.id, o.name] as const);
 }
 
-/** Plain words for a pattern in the picker; the help tooltip keeps the technical names (#152). */
-const PATTERN_LABELS: Readonly<Record<string, string>> = {
-  'subtype.rollup': 'Store kinds as: one table for all kinds',
-  'subtype.split': 'Store kinds as: a table per kind',
-};
 const KINDS_HELP = "How this object and its kinds become tables: one table for all kinds (subtype.rollup), or a table per kind (subtype.split).";
 const storedAs = (pattern: string) => (pattern === 'subtype.rollup' ? 'one table for all kinds' : 'a table per kind');
 /** History on (D68, #160). */
@@ -675,7 +568,7 @@ function TagSuggestions({ doc, object, diagnostics, onAdd }: { doc: ModelDoc; ob
         .filter((d) => d.code === 'TAG_UNDECLARED' && d.objectId === object.id)
         .map((d) => (
           <p key={d.path} className="stc-field-warning" role="note">
-            {plainText(doc, d) ?? d.message}
+            {problemText(doc, d)}
           </p>
         ))}
     </>
@@ -934,7 +827,7 @@ export function PropertiesPanel({ doc, selection, select, emit, diagnostics = []
               )}
               {ownPattern && phys && (
                 <div className="stc-field-warning" role="note">
-                  {plainText(doc, ownPattern) ?? ownPattern.message}{' '}
+                  {problemText(doc, ownPattern)}{' '}
                   <button
                     type="button"
                     onClick={() => emit(isKind ? toOneToOne(object.id, phys) : (ownPattern.fixes![0]!.ops as ModelOpBatch))}
@@ -957,7 +850,7 @@ export function PropertiesPanel({ doc, selection, select, emit, diagnostics = []
               )}
               {physProblems.map((d, i) => (
                 <p key={i} className="stc-field-error">
-                  {plainText(doc, d) ?? d.message}
+                  {problemText(doc, d)}
                 </p>
               ))}
             </PhysicalizationEditor>

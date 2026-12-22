@@ -786,6 +786,12 @@ describe('subtypes (#147, plain words #152)', () => {
     });
   });
 
+  it("labels a kind's table link in words, not with the kind's id (#207)", () => {
+    const doc = product(...subtype('obj_account'), { op: 'setPhysicalization', target: 'obj_account', physicalization: { pattern: 'subtype.split' } });
+    const fk = buildGraph({ ...doc, physical: physicalize(doc).physical }, 'physical').edges.find((e) => e.target === 'tbl_loan' && e.data.label === 'kind of');
+    expect(fk?.data).toMatchObject({ title: expect.stringMatching(/^loan holds the foreign key: loan\.\w+ → account\.\w+$/) });
+  });
+
   it('draws a generalisation edge supertype -> subtype that cannot be selected as a relationship', () => {
     const doc = product(...subtype('obj_account'));
     const gen = buildGraph(doc, 'logical').edges.find((e) => e.type === 'generalisation');

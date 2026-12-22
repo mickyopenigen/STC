@@ -25,7 +25,7 @@ import type { CanvasToHost, HostToCanvas } from '@stc/canvas';
 import type { ModelDoc } from '@stc/schema';
 import { compileDdl, ddlSettingOp, importDdl, readDdlSettings } from './ddl.js';
 import { workspaceRegistry, type ReadText } from './registry.js';
-import { batchEdit, minimalEdit, Session, withHints } from './session.js';
+import { batchEdit, errorText, minimalEdit, Session, withHints } from './session.js';
 
 const VIEW_TYPE = 'stc.modelEditor';
 /** Re-parse delay after a text change; well inside the 500 ms sync budget. */
@@ -132,7 +132,7 @@ async function applyFix(uri: vscode.Uri, version: number, fix: Fix): Promise<voi
   if (doc.version !== version) return void vscode.window.showWarningMessage('The model changed since this fix was offered; try again.');
   const text = doc.getText();
   const r = batchEdit(text, fix.ops, registry, fix.physicalize);
-  if (!r.ok) return void vscode.window.showErrorMessage(`${fix.title}: ${r.errors[0]!.message}`);
+  if (!r.ok) return void vscode.window.showErrorMessage(`The fix was not applied: ${errorText(text, r.errors)}`);
   if (r.edit) await replace(doc, r.edit.start, r.edit.end, r.edit.text);
   await refreshProblems(doc);
 }
@@ -267,7 +267,7 @@ async function physicalize(doc: vscode.TextDocument): Promise<void> {
   const r = physicalizeText(text, { registry });
   if (!r.ok) {
     setProblems(doc.uri, text, withHints(r.errors));
-    return void vscode.window.showErrorMessage(`Physicalize refused: ${r.errors[0]!.message}`);
+    return void vscode.window.showErrorMessage(`Physicalize refused: ${errorText(text, r.errors)}`);
   }
   if (!r.changed) return void vscode.window.showInformationMessage('The physical layer is up to date.');
   const e = minimalEdit(text, r.text);
@@ -288,14 +288,14 @@ async function followLogicalNames(doc: vscode.TextDocument): Promise<void> {
   if (!unpinned.length && !kept.length) return void vscode.window.showInformationMessage('No table or column name is pinned; they all follow the logical names.');
   if (unpinned.length) {
     const r = batchEdit(text, ops, registry, 'required');
-    if (!r.ok) return void vscode.window.showErrorMessage(`Names were not changed: ${r.errors[0]!.message}`);
+    if (!r.ok) return void vscode.window.showErrorMessage(`Names were not changed: ${errorText(text, r.errors)}`);
     if (r.edit) await replace(doc, r.edit.start, r.edit.end, r.edit.text);
     await refreshProblems(doc);
   }
   const done = `${unpinned.length} pinned name(s) now follow the logical names.`;
   if (!kept.length) return void vscode.window.showInformationMessage(`${done} Tables that are already deployed need an alter script. Undo reverts this.`);
   output.appendLine(`Pinned names kept in ${vscode.workspace.asRelativePath(doc.uri)}:`);
-  for (const { pin, errors } of kept) output.appendLine(`  ${pin.name}: ${errors[0]!.message}`);
+  for (const { pin, errors } of kept) output.appendLine(`  ${pin.name}: ${errorText(text, errors)}`);
   const why = `${kept.length} stayed pinned, because the generated name is already used or not allowed: ${kept.slice(0, 5).map((k) => k.pin.name).join(', ')}${kept.length > 5 ? ', …' : ''}.`;
   if (await vscode.window.showWarningMessage(`${done} ${why}`, 'Show details')) output.show();
 }
@@ -412,7 +412,7 @@ async function chooseDdlSettings(doc: vscode.TextDocument): Promise<boolean> {
     const r = batchEdit(doc.getText(), [op], (await registryFor(doc.uri))?.view);
     if (!r.ok) {
       setProblems(doc.uri, doc.getText(), withHints(r.errors));
-      void vscode.window.showErrorMessage(`Could not save the setting: ${r.errors[0]!.message}`);
+      void vscode.window.showErrorMessage(`Could not save the setting: ${errorText(doc.getText(), r.errors)}`);
       return false;
     }
     if (r.edit) await replace(doc, r.edit.start, r.edit.end, r.edit.text);
@@ -430,7 +430,7 @@ async function compileDdlCommand(modelUri?: vscode.Uri): Promise<void> {
   const r = compileDdl(text, (await registryFor(modelUri))?.view);
   if (!r.ok) {
     setProblems(modelUri, text, withHints(r.errors));
-    return void vscode.window.showErrorMessage(`Fix the model first: ${r.errors[0]!.message} (see the Problems panel).`);
+    return void vscode.window.showErrorMessage(`Fix the model first: ${errorText(text, r.errors)} (see the Problems panel).`);
   }
   const [out] =
     (await vscode.window.showOpenDialog({

@@ -5,7 +5,8 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { applyText, physicalize } from '@stc/core';
 import type { ModelDoc, ModelObject, ModelOpBatch, ObjectPhysicalization } from '@stc/schema';
-import { objectParams, relationshipParams } from '@stc/schema/params';
+import { objectParams as schemaObjectParams, relationshipParams as schemaRelationshipParams } from '@stc/schema/params';
+import { attributeFields, objectFields, objectParams, relationshipFields, relationshipParams, type ParamMeta } from '../src/view/fields.js';
 import { PropertiesPanel } from '../src/components/PropertiesPanel.js';
 import { setPhysicalization } from '../src/edit/ops.js';
 import { plainText } from '../src/view/problems.js';
@@ -47,6 +48,26 @@ const product = exampleModel('product');
 // Loan keeping history (D68), so every object param applies.
 const scd2Loan = apply(product, setPhysicalization('obj_loan', { pattern: '1:1', history: 'scd2' }));
 const loanParams = (params: ObjectPhysicalization['params']) => setPhysicalization('obj_loan', { pattern: '1:1', history: 'scd2', ...(params ? { params } : {}) });
+
+describe('help text (#207)', () => {
+  const every = (m: Record<string, ParamMeta>, at: string): [string, string][] => Object.entries(m).flatMap(([k, p]) => [[`${at}.${k}`, p.description] as [string, string], ...every(p.fields ?? {}, `${at}.${k}`)]);
+
+  it('gives every param and sub-field of the schema its own help', () => {
+    const own = [...every(objectParams, 'object'), ...every(relationshipParams, 'relationship')];
+    const schema = new Map([...every(schemaObjectParams, 'object'), ...every(schemaRelationshipParams, 'relationship')]);
+    expect(own.map(([k]) => k)).toEqual([...schema.keys()]);
+    for (const [k, help] of own) {
+      expect(help, k).not.toBe('');
+      expect(help, k).not.toBe(schema.get(k));
+    }
+  });
+
+  it('has no decision numbers, format versions, setting keys or pattern names', () => {
+    const fields = [...objectFields([]), ...attributeFields([]), ...relationshipFields([])].flatMap((f) => (f.help ? [f.help] : []));
+    for (const help of [...fields, ...[...every(objectParams, ''), ...every(relationshipParams, '')].map(([, h]) => h)])
+      expect(help).not.toMatch(/\bD\d+|formatVersion|settings\.|subtype\.|TBLPROPERTIES/);
+  });
+});
 
 describe('relationship params', () => {
   it('Foreign key points to: Business key, with the resulting columns; Default unsets it', () => {

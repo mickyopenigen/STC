@@ -570,8 +570,8 @@ const steps = {
       await page.getByRole('button', { name: 'Add code list' }).click();
     });
     const sec = page.getByRole('region', { name: 'Code list Loan Status' });
-    const ok = (await sec.count()) === 1 && (await sec.locator('code').first().innerText()) === 'vvl_loan_status';
-    return (ok ? PASS : FAIL)(`${ok ? 'Section with name input, id vvl_loan_status and an empty Code/Label/Status/Actions table.' : `section count ${await sec.count()}`}${rej ? ` Rejected ${rej}` : ''}`);
+    const ok = (await sec.count()) === 1 && (await doc()).vvls.some((v) => v.id === 'vvl_loan_status') && !(await sec.innerText()).includes('vvl_');
+    return (ok ? PASS : FAIL)(`${ok ? 'Section with name input (no id shown) and an empty Code/Label/Status/Actions table.' : `section count ${await sec.count()}`}${rej ? ` Rejected ${rej}` : ''}`);
   },
   'vvl-values': async () => {
     let rej = '';

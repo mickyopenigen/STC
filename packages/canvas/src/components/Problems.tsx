@@ -1,7 +1,7 @@
 // Diagnostics on the canvas (#89): count badges for nodes and edges, and the collapsible Problems drawer.
 import type { Diagnostic, Fix } from '@stc/core';
 import type { ModelDoc } from '@stc/schema';
-import { plainText, problemTarget, type ProblemCounts, type ProblemTarget } from '../view/problems.js';
+import { fixTitle, problemHint, problemTarget, problemText, where, type ProblemCounts, type ProblemTarget } from '../view/problems.js';
 
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
 
@@ -60,15 +60,15 @@ export function ProblemsDrawer({ doc, diagnostics, open, onToggle, reveal, apply
           <ul>
             {rows.map(({ target, d }, i) => (
               <li key={i}>
-                <button type="button" className="stc-link" onClick={() => reveal(target)} title={d.path}>
-                  {d.severity} <code>{d.code}</code>: {plainText(doc, d) ?? d.message}
+                <button type="button" className="stc-link" onClick={() => reveal(target)} title={where(doc, d.path)}>
+                  {d.severity} <code>{d.code}</code>: {problemText(doc, d)}
                 </button>
-                {d.hint && !plainText(doc, d) && <div className="stc-problem-hint">Fix: {d.hint}</div>}
+                {problemHint(doc, d) && <div className="stc-problem-hint">Fix: {problemHint(doc, d)}</div>}
                 {d.fixes && (
                   <span className="stc-problem-fixes">
                     {d.fixes.map((f) => (
                       <button type="button" key={f.title} onClick={() => applyFix(f)}>
-                        {f.title}
+                        {fixTitle(doc, f)}
                       </button>
                     ))}
                   </span>

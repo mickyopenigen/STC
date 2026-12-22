@@ -5,7 +5,7 @@ import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { ModelDoc } from '@stc/schema';
 import { workspaceRegistry } from '../src/registry.js';
-import { batchEdit, buildState, ghostsFor, importedVvlsFor, minimalEdit, Session } from '../src/session.js';
+import { batchEdit, buildState, errorText, ghostsFor, importedVvlsFor, minimalEdit, Session } from '../src/session.js';
 import { exampleText, FakeDoc, MODELS, session } from './fake.js';
 
 const REFERENCE = 'reference/reference.model.json';
@@ -191,6 +191,15 @@ describe('quick fixes and hints (#89)', () => {
   });
 });
 
+describe('errorText', () => {
+  it('names elements in notifications, and keeps the message of a model that does not load (#207)', () => {
+    const doc = JSON.parse(exampleText('product/product.model.json')) as ModelDoc;
+    const err = { code: 'PHYS_PARAM_INVALID', severity: 'error', path: '/objects/0/physicalization/params/columns/0', objectId: doc.objects[0]!.id, message: `${doc.objects[0]!.id} is wrong.` } as const;
+    expect(errorText(JSON.stringify(doc), [err])).toBe(`${doc.objects[0]!.name} is wrong.`);
+    expect(errorText('{', [err])).toBe(err.message);
+  });
+});
+
 describe('ghosts and views', () => {
   it('fills ghosts for imported objects the diagrams place, from the registry', async () => {
     const reg = await workspaceRegistry(join(MODELS, 'customer'), (p) => readFile(p, 'utf8').catch(() => undefined));
@@ -200,7 +209,8 @@ describe('ghosts and views', () => {
     const i = reg!.view.model('product')!.objects.findIndex((o) => o.id === 'obj_account');
     expect(ghosts).toEqual([{ ref: 'product:obj_account', object: reg!.view.model('product')!.objects[i], path: `/objects/${i}` }]);
     expect(buildState(JSON.stringify(doc), 1, reg!.view).ghosts).toEqual(ghosts);
-    expect(buildState(exampleText(REFERENCE), 1, reg!.view).ghosts).toBeUndefined();
+    // It places none, but the landscape names the objects registry links join (#207).
+    expect(buildState(exampleText(REFERENCE), 1, reg!.view).ghosts?.map((g) => g.object.name)).toEqual(['Customer', 'Account']);
   });
 
   it('resolves imported VVLs through the registry (customer imports reference:vvl_country); a missing one is left out', async () => {

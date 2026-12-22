@@ -29,7 +29,7 @@ export interface MemberNode {
 
 export interface LandscapeGraph {
   nodes: (ClusterNode | MemberNode)[];
-  edges: { id: string; source: string; target: string; type: 'crowsfoot'; data: EdgeData }[];
+  edges: { id: string; source: string; target: string; type: 'crowsfoot'; ariaLabel: string; data: EdgeData }[];
 }
 
 export function landscapeGraph(registry: RegistryDoc, doc?: ModelDoc, ghosts: readonly GhostObject[] = []): LandscapeGraph {
@@ -63,6 +63,7 @@ export function landscapeGraph(registry: RegistryDoc, doc?: ModelDoc, ghosts: re
   const shown = new Set(nodes.map((n) => n.id));
   const edges = registry.links.filter((l) => shown.has(l.from) && shown.has(l.to)).map((l) => ({
     id: l.id,
+    ariaLabel: `${l.relationship}. ${relationshipSentence(l, nameOf(l.from), nameOf(l.to))}`,
     source: l.from,
     target: l.to,
     type: 'crowsfoot' as const,

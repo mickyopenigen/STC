@@ -18,7 +18,7 @@ export interface StateMessage {
   registry?: RegistryDoc;
   /** True when the stored physical section differs from what physicalize would produce now. */
   physicalStale: boolean;
-  /** Imported objects that this model's diagrams place (`<modelId>:<objectId>` refs), for read-only ghost nodes. */
+  /** Imported objects that this model's diagrams place or registry links join (`<modelId>:<objectId>` refs), for read-only ghost nodes and landscape names. */
   ghosts?: GhostObject[];
   /** VVLs this model imports, resolved through the registry. An import missing here was not found. */
   importedVvls?: ImportedVvl[];
