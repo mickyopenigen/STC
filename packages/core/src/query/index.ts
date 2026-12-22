@@ -64,6 +64,42 @@ export function vvlKey(from: string, ref: string): string {
   return qualifyRef(r.modelId ?? from, r.id);
 }
 
+/** One place another registered model needs a VVL: an attribute, or (no names) an import no attribute there uses. */
+export interface VvlUseElsewhere {
+  /** The VVL's id in the model that defines it. */
+  vvlId: string;
+  modelId: string;
+  modelName: string;
+  objectName?: string;
+  attributeName?: string;
+  /** Pointer to the vvlRef, or to the import entry, in the other model. */
+  path: string;
+}
+
+/** Where other registered models use `doc`'s VVLs, in registry order. Deleting such a VVL would break those models (#235). */
+export function vvlUsesElsewhere(doc: ModelDoc, registry: RegistryView): VvlUseElsewhere[] {
+  const own = `${doc.model.id}:`;
+  return registry.modelIds().flatMap((modelId) => {
+    const m = modelId === doc.model.id ? undefined : registry.model(modelId);
+    if (!m) return [];
+    const at = { modelId, modelName: m.model.name };
+    const uses = m.objects.flatMap((o, oi) =>
+      o.attributes.flatMap((a, ai): VvlUseElsewhere[] =>
+        a.vvlRef?.startsWith(own)
+          ? [{ vvlId: a.vvlRef.slice(own.length), ...at, objectName: o.name, attributeName: a.name, path: toPointer(['objects', String(oi), 'attributes', String(ai), 'vvlRef']) }]
+          : [],
+      ),
+    );
+    const used = new Set(uses.map((u) => u.vvlId));
+    const unused = m.imports.flatMap((imp, i) =>
+      imp.model === doc.model.id
+        ? imp.vvls.flatMap((vvlId, vi) => (used.has(vvlId) ? [] : [{ vvlId, ...at, path: toPointer(['imports', String(i), 'vvls', String(vi)]) }]))
+        : [],
+    );
+    return [...uses, ...unused];
+  });
+}
+
 // ── "Driven by" for physical elements ──────────────────────────────────────
 
 export interface DrivenBy {

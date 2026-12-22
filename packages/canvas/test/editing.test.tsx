@@ -395,6 +395,26 @@ describe('VVL manager', () => {
     expectApplies(doc, unused.ops().map((m) => m.ops));
   });
 
+  it('does not delete a list another model uses, and names the model and attribute (#235)', () => {
+    delete doc.objects[1]!.attributes[1]!.vvlRef;
+    const at = { vvlId: 'vvl_segment', modelId: 'product', modelName: 'Product' };
+    const use = { ...at, objectName: 'Account', attributeName: 'Segment', path: '/objects/0/attributes/3/vvlRef' };
+    const { ops, posted } = setup(doc, 'logical', { vvlUsesElsewhere: [use] });
+    fireEvent.click(screen.getByText('Valid value lists'));
+    expect(screen.getByLabelText('Uses of Segment').textContent).toBe('Account › Segment in Product');
+    fireEvent.click(screen.getByLabelText('Delete list Segment'));
+    expect(screen.getByText('Not deleted: Segment is used by Account › Segment in Product. In the properties of each attribute, choose another list or (none) first.')).toBeTruthy();
+    fireEvent.click(screen.getByText('Account › Segment in Product'));
+    expect(posted).toContainEqual({ type: 'goToSource', location: { file: 'model', modelId: 'product', id: 'vvl_segment', path: use.path } });
+    expect(ops()).toEqual([]);
+    cleanup();
+    const imported = setup(doc, 'logical', { vvlUsesElsewhere: [{ ...at, path: '/imports/0/vvls/0' }] });
+    fireEvent.click(screen.getByText('Valid value lists'));
+    fireEvent.click(screen.getByLabelText('Delete list Segment'));
+    expect(screen.getByText(/^Not deleted: Segment is used by the imports of Product\..* take the list out there\.$/)).toBeTruthy();
+    expect(imported.ops()).toEqual([]);
+  });
+
   it('attaches a list to an attribute, and says so before replacing another list', () => {
     const { ops } = open();
     const pick = (object: string, attribute: string) => {

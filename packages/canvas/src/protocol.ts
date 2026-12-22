@@ -1,7 +1,7 @@
 // Canvas ↔ host message protocol (ARCHITECTURE §9, Decision 11). The host (packages/vscode) owns the
 // TextDocument and applies ops; the canvas renders `state` and emits op batches. Shared by both sides.
 import type { Diagnostic } from '@stc/core';
-import type { SourceLocation } from '@stc/core/query';
+import type { SourceLocation, VvlUseElsewhere } from '@stc/core/query';
 import type { ModelDoc, ModelObject, ModelOpBatch, RegistryDoc, Vvl } from '@stc/schema';
 
 // ── host → canvas ──────────────────────────────────────────────────────────
@@ -22,6 +22,8 @@ export interface StateMessage {
   ghosts?: GhostObject[];
   /** VVLs this model imports, resolved through the registry. An import missing here was not found. */
   importedVvls?: ImportedVvl[];
+  /** Where other registry models use this model's VVLs; the canvas does not delete those. */
+  vvlUsesElsewhere?: VvlUseElsewhere[];
 }
 
 /** An object from another registry model, as the host resolved it. The canvas never edits it. */
