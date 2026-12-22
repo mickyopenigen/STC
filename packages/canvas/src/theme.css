@@ -139,6 +139,7 @@ body { background: var(--stc-bg); color: var(--stc-fg); font-family: var(--stc-f
 .stc-field textarea { field-sizing: content; min-height: 1lh; max-height: 16lh; }
 .stc-field textarea.stc-json { min-height: 3lh; }
 .stc-field textarea.stc-longtext { font-family: inherit; font-size: inherit; }
+.stc-sentence { line-height: 2; }
 .stc-field-error { color: var(--stc-error-border); font-size: 12px; }
 .stc-panel-list { margin: 0; padding-left: 18px; }
 .stc-panel-list li { display: flex; gap: 4px; align-items: center; margin: 2px 0; }

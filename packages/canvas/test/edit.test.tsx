@@ -168,11 +168,9 @@ describe('canvas actions emit one op batch each', () => {
     const { batch } = setup();
     selectObject('Customer');
     fireEvent.click(button('Customer address'));
-    fireEvent.change(field('Cardinality'), { target: { value: '1:N' } });
-    expect(batch()).toEqual([{ op: 'updateRelationship', id: 'rel_customer_address', set: { cardinality: '1:N' } }]);
-    fireEvent.change(field('To optional (a to need not have a from)'), { target: { value: 'false' } });
-    expect(batch()).toEqual([{ op: 'updateRelationship', id: 'rel_customer_address', set: { toOptional: false } }]);
-    fireEvent.change(field('From optional (a from need not have a to)'), { target: { value: 'true' } });
+    fireEvent.change(field('How many Customer each Address belongs to'), { target: { value: 'exactly one' } });
+    expect(batch()).toEqual([{ op: 'updateRelationship', id: 'rel_customer_address', set: { cardinality: '1:N', toOptional: false } }]);
+    fireEvent.change(field('How many Address each Customer has'), { target: { value: 'zero or more' } });
     expect(batch()).toEqual([{ op: 'updateRelationship', id: 'rel_customer_address', set: { fromOptional: true } }]);
     type('Parameters (JSON)', '{"tableName":"cust_addr"}');
     expect(batch()).toEqual([

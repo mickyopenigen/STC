@@ -6,10 +6,11 @@ import type { Layer, LogicalType, ModelDoc, ModelObject, ModelOpBatch, ObjectPhy
 import { objectParams, relationshipParams, type ParamMeta } from '@stc/schema/params';
 import type { Diagnostic } from '@stc/core';
 import * as edit from '../edit/ops.js';
-import { holderText, pairLine, pairText } from '../view/keys.js';
+import { holderText, objectName, pairLine, pairText } from '../view/keys.js';
 import { modelTags } from '../view/graph.js';
 import { plainText } from '../view/problems.js';
 import type { Selection } from './context.js';
+import { SentenceEditor } from './SentenceEditor.js';
 
 type Options = readonly (readonly [value: string, label: string])[];
 type FieldKind = 'text' | 'longtext' | 'number' | 'scalar' | 'bool' | 'list' | 'json' | { options: Options };
@@ -95,9 +96,6 @@ const relationshipFields = (objects: Options): FieldDef[] => [
   { key: 'description', label: 'Description', kind: 'longtext' },
   { key: 'from', label: 'From', kind: { options: objects }, required: true, help: 'The parent (the one side): its key is what the foreign key points at.' },
   { key: 'to', label: 'To', kind: { options: objects }, required: true, help: 'The child: it holds the foreign key column(s).' },
-  { key: 'cardinality', label: 'Cardinality', kind: opts(['1:1', '1:N', 'M:N']), required: true },
-  { key: 'fromOptional', label: 'From optional (a from need not have a to)', kind: 'bool', unsetLabel: '(unspecified)' },
-  { key: 'toOptional', label: 'To optional (a to need not have a from)', kind: 'bool', unsetLabel: '(unspecified)' },
 ];
 
 // Worked examples use the retail-lending Loan's ids (test/edit.test.tsx applies each one with core).
@@ -951,6 +949,9 @@ export function PropertiesPanel({ doc, selection, select, emit, diagnostics = []
         >
           Delete relationship
         </button>
+        <section className="stc-panel-section" aria-label="In a sentence">
+          <SentenceEditor rel={rel} from={objectName(doc, rel.from)} to={objectName(doc, rel.to)} emit={emit} />
+        </section>
         <Fields defs={relationshipFields(objects)} values={rel} onCommit={(k, v) => emit(edit.setField('relationship', rel.id, k, v))} />
         <KeysSection doc={doc} rel={rel} fk={fk} select={select} emit={emit} />
         <PhysicalizationEditor target={rel.id} value={rel.physicalization} patterns={['bridge']} patternRequired={false} example={RELATIONSHIP_PARAMS_EXAMPLE}
