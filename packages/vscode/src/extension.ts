@@ -436,24 +436,29 @@ async function openRegistryLandscape(): Promise<void> {
   sessions.get(uri.toString())?.showLandscape();
 }
 
-/** Serves the bundled dist/schemas/<name> files to the JSON language service. */
-const SCHEMA_SCHEME = 'stc-schema';
 /** The `$schema` URLs STC writes into files (D53 placeholder host). */
 const SCHEMA_URLS = ['model', 'registry', 'dq'].map((k) => `https://schemas.stc.invalid/${k}.schema.v1.json`);
 
 /**
  * The JSON text editor loads a file's own `$schema` URL ahead of any jsonValidation match, and the placeholder host
  * never resolves ("Unable to load schema"). Only the `json.schemas` setting can key a schema by URL, so each STC URL
- * is added to the user's settings as a `$ref` to the bundled file. Existing entries are left alone.
+ * is added to the user's settings as a `$ref` to the bundled file. The user's own entries are left alone; ours are
+ * rewritten when the path changes (each extension version has its own folder).
+ *
+ * It must be a `file:` URI, which JSON support reads itself. Any other scheme is opened as a document, which VS Code
+ * closes after 3 minutes; JSON support then drops our entry, fetches the placeholder host and warns after all (#208).
  * shortcut: edits user settings; drop this once the schemas have a real host (#189).
  */
-async function registerSchemaUrls(): Promise<void> {
+async function registerSchemaUrls(extensionUri: vscode.Uri): Promise<void> {
   const json = vscode.workspace.getConfiguration('json');
-  const current = json.inspect<{ url?: string }[]>('schemas')?.globalValue ?? [];
-  const missing = SCHEMA_URLS.filter((url) => !current.some((s) => s.url === url));
-  if (!missing.length) return;
-  const added = missing.map((url) => ({ url, schema: { $ref: `${SCHEMA_SCHEME}://schemas/${basename(url)}` } }));
-  await json.update('schemas', [...current, ...added], vscode.ConfigurationTarget.Global);
+  const current = json.inspect<{ url?: string; schema?: { $ref?: string } }[]>('schemas')?.globalValue ?? [];
+  const ours = SCHEMA_URLS.map((url) => ({ url, schema: { $ref: vscode.Uri.joinPath(extensionUri, 'dist/schemas', basename(url)).toString() } }));
+  // Written by another version of the extension: `stc-schema:` before #208, another folder's dist/schemas since.
+  const stale = (s: (typeof current)[number]) =>
+    ours.some((o) => o.url === s.url && o.schema.$ref !== s.schema?.$ref && /^stc-schema:|^file:.*\/dist\/schemas\/[^/]+$/.test(s.schema?.$ref ?? ''));
+  const kept = current.filter((s) => !stale(s));
+  const missing = ours.filter((o) => !kept.some((s) => s.url === o.url));
+  if (missing.length) await json.update('schemas', [...kept, ...missing], vscode.ConfigurationTarget.Global);
 }
 
 export function activate(context: vscode.ExtensionContext): TestApi | undefined {
@@ -476,12 +481,8 @@ export function activate(context: vscode.ExtensionContext): TestApi | undefined 
     vscode.commands.registerCommand('stc.openSample', (parent?: unknown) => openSample(vscode.Uri.joinPath(context.extensionUri, 'dist/sample'), parent)),
     vscode.commands.registerCommand('stc.compileDdl', compileDdlCommand),
     vscode.commands.registerCommand('stc.reopenAsText', () => vscode.commands.executeCommand('workbench.action.reopenTextEditor')),
-    vscode.workspace.registerTextDocumentContentProvider(SCHEMA_SCHEME, {
-      provideTextDocumentContent: async (uri) =>
-        new TextDecoder().decode(await vscode.workspace.fs.readFile(vscode.Uri.joinPath(context.extensionUri, 'dist/schemas', basename(uri.path)))),
-    }),
   );
-  registerSchemaUrls().catch((e: unknown) => output.appendLine(`Could not register the STC JSON schemas in settings: ${String(e)}`));
+  registerSchemaUrls(context.extensionUri).catch((e: unknown) => output.appendLine(`Could not register the STC JSON schemas in settings: ${String(e)}`));
   if (process.env.STC_EXTENSION_TEST !== '1') return undefined;
   return {
     onPost: (listener) => (testPosts.add(listener), new vscode.Disposable(() => testPosts.delete(listener))),

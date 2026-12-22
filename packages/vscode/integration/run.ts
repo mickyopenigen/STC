@@ -3,7 +3,7 @@
 // extra object, so the suite can check out between them. Needs `pnpm --filter @stc/vscode build` first; on Linux
 // without a display run it under xvfb-run. Run: node --experimental-strip-types integration/run.ts
 import { execFileSync } from 'node:child_process';
-import { cpSync, mkdtempSync, rmSync } from 'node:fs';
+import { cpSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { runTests } from '@vscode/test-electron';
@@ -33,6 +33,12 @@ try {
   await stc('physicalize', 'customer/customer.model.json');
   git('commit', '-q', '-am', 'add Teller');
   git('checkout', '-q', 'main');
+
+  // Start from the settings entry the extension wrote before #208, which it must replace.
+  const user = join(pkg, '.vscode-test/user-data/User');
+  mkdirSync(user, { recursive: true });
+  const old = { url: 'https://schemas.stc.invalid/model.schema.v1.json', schema: { $ref: 'stc-schema://schemas/model.schema.v1.json' } };
+  writeFileSync(join(user, 'settings.json'), JSON.stringify({ 'json.schemas': [old] }));
 
   await runTests({
     version: VSCODE_VERSION,
