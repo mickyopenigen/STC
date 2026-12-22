@@ -46,8 +46,7 @@ const type = (label: string, value: string) => {
   fireEvent.change(el, { target: { value } });
   fireEvent.blur(el);
 };
-// A single click only selects (focus mode); a double-click opens the properties popover (#72).
-const selectObject = (name: string) => fireEvent.doubleClick([...document.querySelectorAll('.stc-node-header')].find((e) => e.textContent === name)!);
+const selectObject = (name: string) => fireEvent.click([...document.querySelectorAll('.stc-node-header')].find((e) => e.textContent === name)!);
 
 describe('canvas actions emit one op batch each', () => {
   it('adds an object on the current layer', () => {

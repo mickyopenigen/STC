@@ -1,7 +1,7 @@
 import { memo, useContext } from 'react';
 import { Handle, Position, type Node, type NodeProps } from '@xyflow/react';
 import type { AttrRow, ObjectNodeData, Stub } from '../view/graph.js';
-import { SelectContext, ShowObjectContext, ShowVvlContext } from './context.js';
+import { AddAttributeContext, SelectContext, ShowObjectContext, ShowVvlContext } from './context.js';
 import type { ProblemCounts } from '../view/problems.js';
 import { ProblemBadge } from './Problems.js';
 
@@ -145,6 +145,7 @@ export function AttrList({
 export const ObjectNode = memo(function ObjectNode({ data, isConnectable }: NodeProps<Node<ObjectNodeData>>) {
   const select = useContext(SelectContext);
   const showVvl = useContext(ShowVvlContext);
+  const addAttribute = useContext(AddAttributeContext);
   return (
     <div className="stc-node" role="group" aria-label={`Object ${data.name}`}>
       <Anchors connectable={isConnectable} />
@@ -153,7 +154,7 @@ export const ObjectNode = memo(function ObjectNode({ data, isConnectable }: Node
           {data.name}
           <ProblemBadge counts={data.problems as ProblemCounts | undefined} />
         </button>
-        <button type="button" className="stc-node-props" aria-label={`Properties of ${data.name}`} title="Properties (double-click or Enter)" onClick={() => select({ kind: 'object', id: data.id }, true)}>
+        <button type="button" className="stc-node-props" aria-label={`Properties of ${data.name}`} title="Properties (Enter)" onClick={() => select({ kind: 'object', id: data.id }, 'focus')}>
           <span aria-hidden="true">⋯</span>
         </button>
       </div>
@@ -161,10 +162,23 @@ export const ObjectNode = memo(function ObjectNode({ data, isConnectable }: Node
         <AttrList
           rows={data.attributes}
           {...(data.selectedAttr ? { selectedId: data.selectedAttr } : {})}
-          onSelect={(id) => select({ kind: 'attribute', id })}
+          onSelect={(id) => select({ kind: 'attribute', id }, 'open')}
           onVvl={showVvl}
           connectable={isConnectable}
         />
+      )}
+      {data.attributes && isConnectable && (
+        <button
+          type="button"
+          className="stc-node-add"
+          aria-label={`Add attribute to ${data.name}`}
+          onClick={(e) => {
+            e.stopPropagation(); // not a click on the object
+            addAttribute(data.id);
+          }}
+        >
+          + Add attribute
+        </button>
       )}
       <Stubs stubs={data.stubs} />
     </div>

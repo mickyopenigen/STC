@@ -15,7 +15,7 @@ export interface ProblemTarget {
   element: string | null;
   /** Drawer group: the owning object, relationship or table, or 'Model'. */
   group: string;
-  /** What a click selects, opening the properties popover at that object, attribute or relationship. */
+  /** What a click selects, opening the properties panel at that object, attribute or relationship. */
   selection: Selection;
 }
 

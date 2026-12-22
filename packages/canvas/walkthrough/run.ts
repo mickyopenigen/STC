@@ -70,10 +70,14 @@ async function openProps(name) {
     await page.keyboard.press('Enter');
   }
   await pop().waitFor();
+  // The add-attribute box must be in view as the panel opens, before anything is scrolled or unfolded (#216).
+  const [add, panel] = [await field('New attribute name').boundingBox(), await pop().boundingBox()];
+  if (!add || add.y + add.height > panel.y + panel.height) note(`The add-attribute box of ${name} was not in view when its panel opened.`);
+  if (!(await pop().locator('.stc-advanced[open]').count())) await pop().locator('.stc-advanced > summary').click();
 }
 const closeProps = async () => (await isOpen()) && pop().getByRole('button', { name: 'Close properties' }).click();
 
-/** Types into a popover field and commits it (Enter for inputs, Tab for selects' neighbours and textareas). */
+/** Types into a panel field and commits it (Enter for inputs, Tab for selects' neighbours and textareas). */
 async function setText(label, value, key = 'Enter') {
   return act(async () => {
     await field(label).fill(value);
@@ -107,7 +111,7 @@ const rowHandle = (o, a, side) => row(o, a).locator(`xpath=..`).locator(`.react-
 const overlap = (a, b) => a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
 async function popCovers(name) {
   const [p, n] = [await pop().boundingBox(), await node(name).boundingBox()];
-  return p && n && overlap(p, n) ? ` NOTE: the popover overlaps the ${name} box.` : '';
+  return p && n && overlap(p, n) ? ` NOTE: the panel overlaps the ${name} box.` : '';
 }
 
 // Facts collected along the way for later checkpoints.
@@ -213,10 +217,10 @@ const steps = {
   'node-dots': async () => {
     await page.getByRole('button', { name: 'Properties of Customer', exact: true }).click();
     await settle();
-    if (!(await isOpen())) return FAIL('No popover after pressing ⋯.');
+    if (!(await isOpen())) return FAIL('No panel after pressing ⋯.');
     const [p, n] = [await pop().boundingBox(), await node('Customer').boundingBox()];
-    const side = p.x >= n.x + n.width ? 'right of' : p.x + p.width <= n.x ? 'left of' : 'over';
-    return (side === 'over' ? DIFFERS : PASS)(`Popover "${await pop().locator('h2').innerText()}" opens ${side} the box.`);
+    const over = overlap(p, n);
+    return (over ? DIFFERS : PASS)(`Panel "${await pop().locator('h2').innerText()}" opens; it covers the box: ${over}.`);
   },
   'pop-close': async () => {
     const notes = [];
@@ -349,7 +353,7 @@ const steps = {
     return (ok ? PASS : FAIL)(o.join(', '));
   },
   'attr-a-key': async () => {
-    // Mike's report: the row showed in the properties popup but not on the box. Check both, popover closed and open.
+    // Mike's report: the row showed in the properties popup but not on the box. Check both, after a click and with the panel opened from ⋯.
     await closeProps();
     await header('Loan').click();
     await settle();
@@ -366,8 +370,8 @@ const steps = {
     const pressed = await row('Loan', 'New attribute').getAttribute('aria-pressed');
     if (renaming) await rename.press('Escape');
     const ok = model.length === 1 && onBox.length === 1 && !clipped && renaming && pressed === 'true';
-    const obs = `Popover closed, Loan selected, pressed A: model has [${model.join(', ')}]; box rows before ${before}, after [${onBox.map((r) => r.replace(/\s+/g, ' ')).join(' | ')}]; row inside box: ${!clipped}; new row selected: ${pressed === 'true'}; rename bar on it: ${renaming} (Esc keeps the name); focus was on ${focus}.${rej ? ` Rejected: ${rej}` : ''}`;
-    // Second try with the popover open, as in Mike's report.
+    const obs = `Clicked Loan, pressed A: model has [${model.join(', ')}]; box rows before ${before}, after [${onBox.map((r) => r.replace(/\s+/g, ' ')).join(' | ')}]; row inside box: ${!clipped}; new row selected: ${pressed === 'true'}; rename bar on it: ${renaming} (Esc keeps the name); focus was on ${focus}.${rej ? ` Rejected: ${rej}` : ''}`;
+    // Second try with the panel open, as in Mike's report.
     await openProps('Loan');
     await header('Loan').click();
     await settle();
@@ -378,15 +382,15 @@ const steps = {
     const box2 = await node('Loan').locator('.stc-row').count();
     const diags2 = await page.evaluate(() => window.stcLive.log.filter((m) => m.message.type === 'state').at(-1).message.diagnostics.map((d) => d.code).join(', '));
     const shows2 = await pop().locator('h2').innerText().catch(() => '(closed)');
-    await page.screenshot({ path: `${out}/attr-a-key-popover-open.png` });
+    await page.screenshot({ path: `${out}/attr-a-key-panel-open.png` });
     // Undo the second one with its Delete button so the walkthrough continues with one "New attribute".
-    // The popover follows the selection to the new row, so its Delete attribute removes it.
+    // The panel follows the selection to the new row, so its Delete attribute removes it.
     if (model2 > 1 && shows2 === name2) await act(() => pop().getByRole('button', { name: 'Delete attribute' }).click());
     await closeProps();
     await header('Loan').click();
     const ok2 = name2 === 'New attribute 2' && shows2 === name2 && !diags2.includes('NAMING_VIOLATION') && !rej2;
     return (ok && ok2 ? PASS : FAIL)(
-      `${obs} With the popover open (clicked the Loan name bar, pressed A): added "${name2}", model ${model2} attributes, box rows ${box2}, popover shows "${shows2}", problems: ${diags2 || 'none'}${rej2 ? `, rejected ${rej2}` : ''} (screenshot attr-a-key-popover-open.png); removed the extra row.`,
+      `${obs} With the panel open (clicked the Loan name bar, pressed A): added "${name2}", model ${model2} attributes, box rows ${box2}, panel shows "${shows2}", problems: ${diags2 || 'none'}${rej2 ? `, rejected ${rej2}` : ''} (screenshot attr-a-key-panel-open.png); removed the extra row.`,
     );
   },
   'attr-row-click': async () => {
@@ -394,7 +398,8 @@ const steps = {
     await r.click();
     await settle();
     const pressed = await r.getAttribute('aria-pressed');
-    return (pressed === 'true' ? PASS : FAIL)(`aria-pressed=${pressed}; popover open: ${await isOpen()} (row click selects only; it does not open the popover).`);
+    const h = (await isOpen()) ? await pop().locator('h2').innerText() : '(no panel)';
+    return (pressed === 'true' && h === 'New attribute' ? PASS : FAIL)(`aria-pressed=${pressed}; panel shows "${h}".`);
   },
   'attr-up-down': async () => {
     await openProps('Loan');
@@ -449,7 +454,7 @@ const steps = {
     await settle();
     const h3 = await pop().locator('h2').innerText();
     const ok = h1 === 'Principal' && h2 === 'Loan' && h3 === 'Principal' && (await isOpen());
-    return (ok ? PASS : FAIL)(`Popover heading: ${h1} -> Back to Loan -> ${h2} -> click Principal -> ${h3}; stayed open. (Clicking a row only shows the attribute when the popover is already open.)${await popCovers('Loan')}`);
+    return (ok ? PASS : FAIL)(`Panel heading: ${h1} -> Back to Loan -> ${h2} -> click Principal -> ${h3}; stayed open.${await popCovers('Loan')}`);
   },
   'a-name': async () => PASS(`Name = "${await field('Name').inputValue()}".`),
   'a-type': async () => {
@@ -684,7 +689,7 @@ const steps = {
     const r = d.relationships[0];
     const fk = d.objects.find((o) => o.name === 'Repayment').attributes.find((a) => a.name === 'Loan Number')?.fkOf;
     const ok = left === 0 && r && r.cardinality === '1:N' && fk?.relationship === r.id;
-    return (ok ? PASS : FAIL)(`Deleted the first relationship via the popover (${left} left); row drag -> ${r ? `"${r.name}" ${r.cardinality} ${r.from}->${r.to}` : 'nothing'}; Repayment.Loan Number fkOf = ${JSON.stringify(fk)}.${notes.filter(Boolean).length ? ` Rejected: ${notes.filter(Boolean).join('; ')}` : ''}`);
+    return (ok ? PASS : FAIL)(`Deleted the first relationship via the panel (${left} left); row drag -> ${r ? `"${r.name}" ${r.cardinality} ${r.from}->${r.to}` : 'nothing'}; Repayment.Loan Number fkOf = ${JSON.stringify(fk)}.${notes.filter(Boolean).length ? ` Rejected: ${notes.filter(Boolean).join('; ')}` : ''}`);
   },
   'rel-form': async () => {
     await openProps('Loan');
@@ -700,7 +705,7 @@ const steps = {
   'rel-list': async () => {
     await pop().getByRole('button', { name: 'Loan Customer', exact: true }).click();
     const h = await pop().locator('h2').innerText();
-    return (h === 'Loan Customer' ? PASS : FAIL)(`Popover heading now "${h}".`);
+    return (h === 'Loan Customer' ? PASS : FAIL)(`Panel heading now "${h}".`);
   },
   'edge-label': async () => {
     await closeProps();
@@ -712,14 +717,24 @@ const steps = {
   'edge-click': async () => {
     const id = (await doc()).relationships.find((r) => r.name === 'Loan Customer').id;
     const e = page.locator(`.react-flow__edge[data-id="${id}"]`);
-    await e.locator('.react-flow__edge-interaction').click({ force: true });
+    // A box can lie over the middle of the line: click a part of it that shows.
+    const at = await e.locator('.react-flow__edge-interaction').evaluate((p) => {
+      const [m, len] = [p.getScreenCTM(), p.getTotalLength()];
+      for (let i = 1; i < 40; i++) {
+        const q = p.getPointAtLength((len * i) / 40).matrixTransform(m);
+        if (document.elementFromPoint(q.x, q.y) === p) return { x: q.x, y: q.y };
+      }
+      return null;
+    });
+    if (!at) return FAIL('No visible part of the line to click.');
+    await page.mouse.click(at.x, at.y);
     await settle();
     const sel = (await e.getAttribute('class')).includes('selected');
     const openAfterClick = await isOpen();
-    await e.locator('.react-flow__edge-interaction').dblclick({ force: true });
+    await page.mouse.dblclick(at.x, at.y);
     await settle();
-    const h = (await isOpen()) ? await pop().locator('h2').innerText() : '(no popover)';
-    return (sel && !openAfterClick && h === 'Loan Customer' ? PASS : FAIL)(`Click: selected=${sel}, popover=${openAfterClick}; double-click: popover "${h}".`);
+    const h = (await isOpen()) ? await pop().locator('h2').innerText() : '(no panel)';
+    return (sel && !openAfterClick && h === 'Loan Customer' ? PASS : FAIL)(`Click: selected=${sel}, panel=${openAfterClick}; double-click: panel "${h}".`);
   },
   'r-name': async () => {
     const rej = (await setText('Name', 'Holds')) + (await setText('Description', 'Customers who are parties to a loan.'));
@@ -900,9 +915,9 @@ const steps = {
     const [what, group] = [await first.innerText(), await page.locator('details.stc-problems section h3').first().innerText()];
     await first.click();
     await settle(500);
-    const h = (await isOpen()) ? await pop().locator('h2').innerText() : '(no popover)';
+    const h = (await isOpen()) ? await pop().locator('h2').innerText() : '(no panel)';
     const sel = await page.locator('.react-flow__node.selected').allInnerTexts();
-    return (h !== '(no popover)' && sel.length ? PASS : FAIL)(`Clicked "${what}" (group ${group}): popover "${h}", selected box ${sel.map((t) => t.split('\n')[0]).join(', ') || '(none)'}.${(await isOpen()) ? await popCovers(group) : ''}`);
+    return (h !== '(no panel)' && sel.length ? PASS : FAIL)(`Clicked "${what}" (group ${group}): panel "${h}", selected box ${sel.map((t) => t.split('\n')[0]).join(', ') || '(none)'}.${(await isOpen()) ? await popCovers(group) : ''}`);
   },
   'prob-fix': async () => {
     const fixes = await page.locator('.stc-problem-fixes button').allInnerTexts();
@@ -1031,7 +1046,7 @@ const steps = {
     await openProps('Repayment');
     const hide = await pop().getByText(/diagram/i).count();
     await closeProps();
-    return (shown === 'Main' ? PASS : FAIL)(`Switched to "${shown}". Controls mentioning "diagram" in the object popover: ${hide} (no way to hide an object from one diagram).`);
+    return (shown === 'Main' ? PASS : FAIL)(`Switched to "${shown}". Controls mentioning "diagram" in the object panel: ${hide} (no way to hide an object from one diagram).`);
   },
   'dg-rename': async () => {
     await page.getByRole('button', { name: 'Edit diagram' }).click();
@@ -1140,10 +1155,10 @@ const steps = {
     const sel = (await e.getAttribute('class')).includes('selected');
     await e.dblclick({ force: true });
     await settle();
-    const h = (await isOpen()) ? await pop().locator('h2').innerText() : '(no popover)';
+    const h = (await isOpen()) ? await pop().locator('h2').innerText() : '(no panel)';
     const posted = (await since(n)).filter((m) => m.message.type === 'ops').length;
     await closeProps();
-    return (!sel && h === '(no popover)' && !posted ? PASS : FAIL)(`Click: selected=${sel}; double-click: popover ${h}; op batches posted: ${posted}.`);
+    return (!sel && h === '(no panel)' && !posted ? PASS : FAIL)(`Click: selected=${sel}; double-click: panel ${h}; op batches posted: ${posted}.`);
   },
   'sub-split': async () => {
     await openProps('Account');
