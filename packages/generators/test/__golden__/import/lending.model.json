@@ -430,6 +430,7 @@
           "name": "repayment_id",
           "nullable": false,
           "physicalType": "BIGINT",
+          "realizes": "att_repayment_id_2",
           "role": "foreignKey"
         },
         {

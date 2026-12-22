@@ -15,6 +15,9 @@ const UPDATE = { object: 'updateObject', attribute: 'updateAttribute', relations
 /** With `tag` (a filtered diagram's first tag), the new object carries it, so it stays on the diagram it was added to. */
 export const addObject = (name: string, layer: Layer, tag?: string): ModelOpBatch => [{ op: 'addObject', name, layers: [layer], ...(tag ? { fields: { tags: [tag] } } : {}) }];
 
+/** The id core gives a new object of this name, to place it in the batch that adds it. */
+export const newObjectId = (doc: ModelDoc, name: string): string => uniqueId('obj', name, new Set(doc.objects.map((o) => o.id)));
+
 /** Tags typed as comma-separated text: trimmed, empties and duplicates dropped (core rejects those; it sorts). */
 export const parseTags = (text: string): string[] => [...new Set(text.split(',').map((t) => t.trim()).filter(Boolean))];
 

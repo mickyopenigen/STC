@@ -127,7 +127,10 @@ function checkModel(doc: ModelDoc, ctx: OpContext): Diagnostic[] {
     } else if (r.to !== o.id) {
       out.push(diag('FK_ATTRIBUTE_INVALID', `${ap}/fkOf`, attrId, `${r.id} puts its FK columns on ${r.to} (the to end); move ${attrId} to ${r.to} or remove its fkOf.`));
     } else if (fk.attr !== undefined) {
-      ref(fk.attr, `${ap}/fkOf/attr`, attrId, new Map(objects.get(r.from)?.attributes.map((x) => [x.id, x])), 'REF_DANGLING');
+      // A kind may be keyed by the key of an object above it (D70).
+      const chain = new Set<ModelObject>();
+      for (let x = objects.get(r.from); x && !chain.has(x); x = objects.get(x.supertype ?? '')) chain.add(x);
+      ref(fk.attr, `${ap}/fkOf/attr`, attrId, new Map([...chain].flatMap((x) => x.attributes.map((y) => [y.id, y] as const))), 'REF_DANGLING');
     }
   }
 

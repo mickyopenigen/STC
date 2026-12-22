@@ -67,8 +67,8 @@ export function pinMatches(p: FkColumnPin, e: Pick<End, 'end' | 'modelId'>, attr
 
 /**
  * Adds one FK column per key of `e` (named after the referenced column unless pinned) at index `at`.
- * A declared FK attribute's column becomes that FK column where it stands (#223), under the derived FK column ID;
- * key/partition/cluster refs to the old column ID follow it.
+ * A declared FK attribute's column becomes that FK column where it stands (#223), under the derived FK column ID, and
+ * still realizes its attribute (D75); key/partition/cluster refs to the old column ID follow it.
  */
 export function withForeignKey(t: PhysicalObject, e: End, c: Connection, ctx: PhysCtx, nullable: boolean, at: number): PhysicalObject {
   const declared = new Map<string, PhysicalColumn>(); // declared column ID -> its FK column
@@ -85,6 +85,7 @@ export function withForeignKey(t: PhysicalObject, e: End, c: Connection, ctx: Ph
       name: o?.name ?? ctx.name(pin?.name ?? col.name, pin ? `${c.pinsPath}/${k}/name` : c.path, c.source),
       physicalType: o?.physicalType ?? col.physicalType,
       nullable: nullable && (o?.nullable ?? true),
+      ...(o?.realizes !== undefined && { realizes: o.realizes }),
       role: 'foreignKey',
     };
     if (o) declared.set(o.id, fkCol);

@@ -12,7 +12,7 @@ The examples use the fictional retail-lending fixture in `test/fixtures/lending/
 - **Diagnostics** carry `code`, `severity`, `path` (JSON pointer), `objectId`, `message`, and `opIndex` (apply) and
   `file` where they apply. Codes come from core's catalogue, plus two shell codes: `CLI_USAGE` (exit 2) and `CLI_IO` (exit 3).
   Most also carry a `hint` (the specific remedy) and some carry `fixes`: `[{ title, ops, physicalize? }]`, an op batch
-  for that file that clears the diagnostic (run `stc physicalize` after it when `physicalize` is true). A fix for an
+  for that file that clears the diagnostic (run `stc physicalize` after it when `physicalize` is set; `"required"` means the fix is only good if that succeeds). A fix for an
   `OP_*` code includes the failing op and replaces it in its batch. `stc explain <CODE>` prints the long form.
 - **Human diagnostics** are grouped by file: `severity CODE path (op n): message`, then an indented `fix:` line (the
   hint, else the code's generic fix).
@@ -562,7 +562,30 @@ atomically under `--out` (default: the current directory).
 Target options are flags: `--allow-destructive` becomes `{ "allowDestructive": true }`. A flag whose schema
 property is a boolean takes no value; any other takes the next argument or `--flag=value`, and values are coerced
 to the schema's types. Put `--registry` after the file, or use `--registry=<path>`, so it does not take the file as
-its path. With `--json` the envelope lists the artifacts (without their content):
+its path.
+
+`stc compile --help` lists every target with its options, read from each target's `optionsSchema`;
+`stc compile <target> --help` lists only that target's. `--[no-]checks` means both `--checks` and `--no-checks` work:
+
+```console
+$ stc compile ddl-databricks --help
+…
+Options of target ddl-databricks:
+  --mode <create|alter>     create: DDL for every table. alter: only the changes
+                            since the --from version. (default: create)
+  --from <value>            The deployed version, as a model file or Git ref.
+                            Required with --mode alter.
+  --[no-]allow-destructive  With --mode alter: write changes that can lose data
+                            instead of refusing them. (default: false)
+  --catalog <value>         Catalog of the tables. Default: the model's
+                            settings.ddl.catalog, else main.
+  --schema <value>          Schema of the tables. Default: the model's
+                            settings.ddl.schema, else the model ID.
+  --[no-]checks             CHECK constraints from value lists and min/max.
+                            Default: the model's settings.ddl.checks, else true.
+```
+
+With `--json` the envelope lists the artifacts (without their content):
 
 ```json
 $ stc compile ddl-databricks customer/customer.model.json --out build --json
@@ -577,19 +600,19 @@ $ stc compile ddl-databricks customer/customer.model.json --out build --json
       },
       {
         "mediaType": "application/sql",
-        "path": "tables/tbl_address.sql"
+        "path": "tables/address.sql"
       },
       {
         "mediaType": "application/sql",
-        "path": "tables/tbl_customer.sql"
+        "path": "tables/customer.sql"
       },
       {
         "mediaType": "application/sql",
-        "path": "tables/tbl_customer_address.sql"
+        "path": "tables/customer_address.sql"
       },
       {
         "mediaType": "application/sql",
-        "path": "tables/tbl_holds.sql"
+        "path": "tables/holds.sql"
       }
     ],
     "out": "build",
@@ -598,10 +621,10 @@ $ stc compile ddl-databricks customer/customer.model.json --out build --json
   "diagnostics": [],
   "writes": [
     "build/deploy.sql",
-    "build/tables/tbl_address.sql",
-    "build/tables/tbl_customer.sql",
-    "build/tables/tbl_customer_address.sql",
-    "build/tables/tbl_holds.sql"
+    "build/tables/address.sql",
+    "build/tables/customer.sql",
+    "build/tables/customer_address.sql",
+    "build/tables/holds.sql"
   ]
 }
 ```
@@ -609,7 +632,7 @@ $ stc compile ddl-databricks customer/customer.model.json --out build --json
 #### Target `ddl-databricks`
 
 Compiles the model's **physical** layer (never the logical one) to Unity Catalog DDL: one
-`tables/<tableId>.sql` per table plus `deploy.sql`, which runs every `CREATE TABLE` (with its CHECKs) first and
+`tables/<table name>.sql` per table plus `deploy.sql`, which runs every `CREATE TABLE` (with its CHECKs) first and
 every foreign key last, so table order and FK cycles do not matter. Output is deterministic. Tables are Delta,
 with `NOT NULL`, comments from object and attribute descriptions, `PARTITIONED BY` / `CLUSTER BY` /
 `TBLPROPERTIES` from the physicalization params, and informational `PRIMARY KEY` / `FOREIGN KEY` constraints.
@@ -640,6 +663,12 @@ Databricks and are not in the list.
 A cross-model FK (or, with checks on, a cross-model VVL) needs the registry; without one the compile exits 1
 with `REF_CROSS_UNCHECKED`. Each golden DDL file is parsed in CI with sqlglot's Databricks dialect
 (`python tools/check-ddl.py`).
+
+Table files are named after the physical table, so renaming a table renames its file; the table's ID stays in the
+file's header. Characters that Windows does not allow in file names, and names it reserves such as `con`, are written
+as `%XX`. Compile never deletes files: after a table is renamed or removed, its old file stays in `--out` until you
+delete it. That includes the `tables/tbl_*.sql` files that earlier versions wrote. Run `deploy.sql`, or compile into an
+empty folder, rather than running everything in `tables/`.
 
 **Alter mode** diffs the physical layers of the two versions (core's semantic diff, by ID) and emits only the
 statements that change, split into two files that it always writes both of (D69; the contract file may hold only

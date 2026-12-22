@@ -7,6 +7,7 @@ import { modelRules } from '../model/rules.js';
 import type { RegistryView } from '../registry/view.js';
 import { diag, withDiagnosticLevels, type Diagnostic, type Fix } from '../validate/codes.js';
 import { physicalizationFix } from './fix.js';
+import { namePins, unpinOps } from './pins.js';
 import { namingProblem, physicalName } from './naming.js';
 import { bridge, pinMatches, withForeignKey, type BridgeInput, type Connection, type End } from './patterns/bridge.js';
 import { keyAttributes, oneToOne } from './patterns/one-to-one.js';
@@ -75,7 +76,8 @@ export function physicalize(model: ModelDoc, registry?: RegistryView, patterns: 
   const foreign = new Map<string, PhysicalObject[]>();
   const tablesOf = (m: ModelDoc): PhysicalObject[] => {
     if (m.model.id === model.model.id) return tables;
-    if (!foreign.has(m.model.id)) foreign.set(m.model.id, objectTables(m, context(m), pattern)); // their diagnostics are theirs
+    // In full, since its keys may hold FK columns; without the registry, so it cannot recurse. Their diagnostics are theirs.
+    if (!foreign.has(m.model.id)) foreign.set(m.model.id, physicalize(m, undefined, patterns).physical);
     return foreign.get(m.model.id) ?? [];
   };
   // keyObject: whose keys the table carries (the supertype for a rolled-up subtype).
@@ -90,6 +92,8 @@ export function physicalize(model: ModelDoc, registry?: RegistryView, patterns: 
   // attributes) and the FK columns generated before it (#223).
   const fkAt = new Map<string, number>();
   type Declared = { a: Attribute; path: string };
+  // Declared FK attribute -> the key attribute it takes its value from (undefined: a surrogate key), to find key loops.
+  const inherits = new Map<string, { from: string | undefined; path: string }>();
   const connect = (c: Connection & { cardinality: Cardinality; toOptional: boolean | undefined; bridged: boolean; declared: readonly Declared[]; from: ReturnType<typeof endOf>; to: ReturnType<typeof endOf> }): void => {
     if (!c.from || !c.to) return; // a conceptual-only end has no table
     // Override -> setting -> surrogateKey; a target without a surrogate is referenced by its key attributes, and one
@@ -160,6 +164,7 @@ export function physicalize(model: ModelDoc, registry?: RegistryView, patterns: 
       if (column.physicalType !== key.col.physicalType) {
         return bad(`${path}/logicalType`, `${a.id} is ${column.physicalType} but the key it references is ${key.col.physicalType}; change its logicalType (or physicalType override) to match.`);
       }
+      inherits.set(a.id, { from: key.attr, path });
       return [{ end: 'from' as const, ...(key.attr !== undefined && { attr: key.attr }), name: column.name, column, path }];
     });
     declared.forEach((d, k) => {
@@ -181,6 +186,17 @@ export function physicalize(model: ModelDoc, registry?: RegistryView, patterns: 
       const next = withForeignKey(to.table, from, { ...c, pins: [...declared, ...c.pins] }, ctx, c.toOptional !== false || c.to.keyObject !== c.to.object, at);
       fkAt.set(next.id, at + next.columns.length - to.table.columns.length);
       tables.splice(tables.indexOf(to.table), 1, next);
+      // The declared columns now have their FK column IDs; FKs already built onto this table (its own included) follow.
+      const ids = new Map(declared.map((d) => [d.column.id, next.columns.find((x) => x.realizes === d.column.realizes)!.id]));
+      const follow = (id: string): string => ids.get(id) ?? id;
+      tables.forEach((t, i) => {
+        if (!t.foreignKeys?.some((f) => f.references.table === next.id && f.references.columns.some((id) => ids.has(id)))) return;
+        const foreignKeys = t.foreignKeys.map((f) => {
+          const [first, ...rest] = f.references.columns;
+          return f.references.table === next.id ? { ...f, references: { ...f.references, columns: [follow(first), ...rest.map(follow)] as [string, ...string[]] } } : f;
+        });
+        tables[i] = { ...t, foreignKeys };
+      });
     }
   };
 
@@ -241,6 +257,7 @@ export function physicalize(model: ModelDoc, registry?: RegistryView, patterns: 
     });
   }
 
+  keyLoops(inherits, ctx);
   duplicates(model, tables, ctx);
   return { physical: tables.sort(byId), diagnostics: withDiagnosticLevels(model.settings.diagnostics, ctx.diags) };
 }
@@ -282,13 +299,17 @@ function context(model: ModelDoc): PhysCtx {
   };
 }
 
-/** Hint and fixes for a name that breaks the standard: a pinned name can be re-pinned in conforming form. */
+/** Hint and fixes for a name that breaks the standard: a pinned name can follow the logical name again, or be re-pinned in conforming form. */
 function namingRemedy(model: ModelDoc, name: string, path: string, objectId: string): [string, Fix[]] {
   if (path.startsWith('/settings/')) return [`Change ${path.slice(1).replace(/\//g, '.')} or settings.namingStandard.`, []];
   if (!path.includes('/physicalization/')) return [`Rename ${objectId}, or pin a conforming physical name in its physicalization params.`, []];
+  // Table, column and FK column pins can go. The generated name may clash with another, so the batch must physicalize.
+  const pins = namePins(model).filter((p) => p.path === path);
+  const follow: Fix[] = pins.length ? [{ title: `Follow the logical name instead of "${name}"`, ops: unpinOps(model, pins), physicalize: 'required' }] : [];
+  const pin = pins.length ? 'Follow the logical name, or pin' : 'Pin';
   const conforming = physicalName(name, model.settings.namingStandard);
-  if (conforming === name || namingProblem(conforming, model.settings.namingStandard)) return ['Pin a name that follows settings.namingStandard.', []];
-  return [`Pin "${conforming}" instead.`, physicalizationFix(model, path, `Pin "${conforming}" instead of "${name}"`, conforming)];
+  if (conforming === name || namingProblem(conforming, model.settings.namingStandard)) return [`${pin} a name that follows settings.namingStandard.`, follow];
+  return [`${pin} "${conforming}" instead.`, [...follow, ...physicalizationFix(model, path, `Pin "${conforming}" instead of "${name}"`, conforming)]];
 }
 
 /** Tables for logical objects, in object-ID order so collision suffixes are stable. */
@@ -298,6 +319,22 @@ function objectTables(model: ModelDoc, ctx: PhysCtx, pattern: (id: string) => Pa
     .filter(({ object }) => object.layers.includes('logical') && !realizedBySupertype(object, model.objects))
     .sort((a, b) => byId(a.object, b.object))
     .flatMap(({ object, path }) => pattern(object.physicalization?.pattern ?? '1:1').expand({ kind: 'object', object, path }, ctx));
+}
+
+/** Key attributes that inherit from each other in a loop (D75). One naming itself is a self-reference that shares part of the key: fine. */
+function keyLoops(inherits: ReadonlyMap<string, { from: string | undefined; path: string }>, ctx: PhysCtx): void {
+  const seen = new Set<string>();
+  for (const start of [...inherits.keys()].sort()) {
+    const chain: string[] = [];
+    let id: string | undefined = start;
+    for (; id !== undefined && !seen.has(id); id = inherits.get(id)?.from) {
+      seen.add(id);
+      chain.push(id);
+    }
+    if (id === undefined || !chain.includes(id) || inherits.get(id)!.from === id) continue; // it ends at a value, joins a chain already walked, or names itself
+    const loop = [...chain.slice(chain.indexOf(id)), id].join(' -> ');
+    ctx.diags.push(diag('FK_ATTRIBUTE_LOOP', `${inherits.get(id)!.path}/fkOf`, id, `${id} takes its value from itself through fkOf (${loop}), so no table assigns it first.`));
+  }
 }
 
 /** Table names are unique per model and column names per table (case-insensitive, as in Databricks). */

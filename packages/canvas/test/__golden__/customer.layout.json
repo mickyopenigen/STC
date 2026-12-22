@@ -1,7 +1,7 @@
 {
   "logical": {
     "obj_address": {
-      "x": 400,
+      "x": 420,
       "y": 20
     },
     "obj_customer": {
@@ -19,11 +19,11 @@
       "y": 220
     },
     "tbl_customer_address": {
-      "x": 400,
+      "x": 420,
       "y": 20
     },
     "tbl_holds": {
-      "x": 400,
+      "x": 420,
       "y": 220
     }
   }

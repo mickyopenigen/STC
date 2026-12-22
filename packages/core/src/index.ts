@@ -17,6 +17,8 @@ export { ENGINE_VERSION, PATTERNS, physicalize, type PatternDef, type PatternInp
 export * from './json/pos.js';
 export * from './json/ranges.js';
 export { physicalName, tableName } from './physicalize/naming.js';
+export { namePins, unpinOps, type NamePin } from './physicalize/pins.js';
+export { unpinNames, type UnpinResult } from './workflows/unpin.js';
 export { physicalType } from './physicalize/types.js';
 export { rootOf } from './physicalize/patterns/subtype.js';
 export { createRng, type Clock, type Rng } from './util/rng.js';

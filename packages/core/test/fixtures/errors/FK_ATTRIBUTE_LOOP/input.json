@@ -1,0 +1,108 @@
+{
+  "$schema": "https://schemas.stc.invalid/model.schema.v1.json",
+  "formatVersion": "1.3",
+  "model": {
+    "id": "employees",
+    "name": "Employees"
+  },
+  "settings": {
+    "targets": [
+      "databricks"
+    ]
+  },
+  "imports": [],
+  "vvls": [],
+  "objects": [
+    {
+      "attributes": [
+        {
+          "fkOf": {
+            "attr": "att_employee_no",
+            "relationship": "rel_manages"
+          },
+          "id": "att_org_id",
+          "keyRole": "primary",
+          "logicalType": "string",
+          "name": "Org id"
+        },
+        {
+          "fkOf": {
+            "attr": "att_org_id",
+            "relationship": "rel_manages"
+          },
+          "id": "att_employee_no",
+          "keyRole": "primary",
+          "logicalType": "string",
+          "name": "Employee no"
+        }
+      ],
+      "id": "obj_employee",
+      "layers": [
+        "logical"
+      ],
+      "name": "Employee"
+    }
+  ],
+  "relationships": [
+    {
+      "cardinality": "1:N",
+      "from": "obj_employee",
+      "id": "rel_manages",
+      "name": "manages",
+      "to": "obj_employee",
+      "toOptional": true
+    }
+  ],
+  "physical": [
+    {
+      "columns": [
+        {
+          "id": "col_employee__employee_no",
+          "name": "org_id",
+          "nullable": false,
+          "physicalType": "STRING",
+          "realizes": "att_org_id",
+          "role": "foreignKey"
+        },
+        {
+          "id": "col_employee__org_id",
+          "name": "employee_no",
+          "nullable": false,
+          "physicalType": "STRING",
+          "realizes": "att_employee_no",
+          "role": "foreignKey"
+        }
+      ],
+      "foreignKeys": [
+        {
+          "columns": [
+            "col_employee__org_id",
+            "col_employee__employee_no"
+          ],
+          "realizes": "rel_manages",
+          "references": {
+            "columns": [
+              "col_employee__employee_no",
+              "col_employee__org_id"
+            ],
+            "table": "tbl_employee"
+          }
+        }
+      ],
+      "generatedBy": {
+        "engineVersion": "0.0.0",
+        "pattern": "1:1"
+      },
+      "id": "tbl_employee",
+      "name": "employee",
+      "primaryKey": [
+        "col_employee__employee_no",
+        "col_employee__org_id"
+      ],
+      "realizes": [
+        "obj_employee"
+      ]
+    }
+  ],
+  "diagrams": []
+}

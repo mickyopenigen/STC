@@ -23,7 +23,7 @@ const golden = (dir: string, artifacts: Artifact[]): void => {
 describe('ddl-databricks create mode', () => {
   it.each([...docs.keys()])('compiles the example model %s to the golden DDL', (id) => {
     const artifacts = ddlDatabricks.compile(docs.get(id)!, view, {});
-    expect(artifacts.map((a) => a.path)).toEqual(['deploy.sql', ...docs.get(id)!.physical.map((t) => `tables/${t.id}.sql`)]);
+    expect(artifacts.map((a) => a.path)).toEqual(['deploy.sql', ...docs.get(id)!.physical.map((t) => `tables/${t.name}.sql`)]);
     golden(id, artifacts);
     expect(ddlDatabricks.compile(docs.get(id)!, view, {})).toEqual(artifacts);
   });
@@ -57,6 +57,26 @@ describe('ddl-databricks create mode', () => {
       ['REF_CROSS_UNCHECKED', 'error', '/objects/1/attributes/1/vvlRef'],
     ]);
     expect(ddlDatabricks.check!(docs.get('customer')!, undefined, { checks: false }).map((d) => d.path)).toEqual(['/physical/3/foreignKeys/1/references/table']);
+  });
+});
+
+describe('table file names (#222)', () => {
+  const files = (...names: string[]): Artifact[] => {
+    const m = structuredClone(docs.get('product')!);
+    names.forEach((n, i) => (m.physical[i]!.name = n));
+    return ddlDatabricks.compile(m, view, {}).slice(1);
+  };
+
+  it('follow the physical name; a rename keeps the order and the ID in the header', () => {
+    const renamed = files('zebra');
+    expect(renamed.map((a) => a.path)).toEqual(['tables/zebra.sql', 'tables/loan.sql']);
+    expect(renamed[0]!.content.split('\n')[0]).toContain(', table tbl_account.');
+  });
+
+  it('are safe on Windows and never shared by two tables', () => {
+    expect(files('a:b', 'a%3Ab').map((a) => a.path)).toEqual(['tables/a%3Ab.sql', 'tables/a%253Ab.sql']);
+    expect(files('../x', 'con').map((a) => a.path)).toEqual(['tables/..%2Fx.sql', 'tables/%63on.sql']);
+    expect(files('NUL.old', 'contract').map((a) => a.path)).toEqual(['tables/%4EUL.old.sql', 'tables/contract.sql']);
   });
 });
 
@@ -315,6 +335,35 @@ describe('ddl-databricks alter mode', () => {
     const got = ddlDatabricks.check!(doc('input.json'), undefined, { mode: 'alter', from: doc('from.json') });
     expect(got.map(({ code, path, objectId }) => ({ code, path, objectId }))).toEqual(JSON.parse(readFileSync(new URL('expected.json', at), 'utf8')));
     for (const d of got) expect(d.severity).toBe(CODES[d.code].severity);
+  });
+});
+
+describe('ddl-databricks with composite, inherited keys (D75)', () => {
+  const r = load(readFileSync(new URL('../../core/test/__golden__/physical.identifying.instalments.json', import.meta.url), 'utf8'), modelKind);
+  if (!r.ok) throw new Error(JSON.stringify(r.errors));
+
+  it('emits one composite FK per relationship, and the comments and CHECKs of declared FK attributes', () => {
+    const artifacts = ddlDatabricks.compile(r.doc, undefined, { checks: true });
+    golden('identifying', artifacts);
+    expect(artifacts[0]!.content).toContain('FOREIGN KEY (`charged_loan`, `charged_instalment`, `charge_no`) REFERENCES `main`.`instalments`.`charge` (`charged_loan`, `charged_instalment`, `charge_no`)');
+  });
+
+  it('altering a model physicalized before D75 adds only what the declared attributes had lost', () => {
+    const before = structuredClone(r.doc);
+    for (const c of before.physical.flatMap((t) => t.columns)) if (c.role === 'foreignKey') delete c.realizes;
+    const options = { mode: 'alter' as const, from: before, checks: true };
+    expect(ddlDatabricks.check!(r.doc, undefined, options)).toEqual([]);
+    golden('identifying-alter', ddlDatabricks.compile(r.doc, undefined, options));
+  });
+
+  it('a self-reference that shares part of the key is a composite FK onto the same table (D61)', () => {
+    const e = load(readFileSync(new URL('../../core/test/fixtures/physicalize/employee.model.json', import.meta.url), 'utf8'), modelKind);
+    if (!e.ok) throw new Error(JSON.stringify(e.errors));
+    const { physical, diagnostics } = physicalize(e.doc);
+    expect(diagnostics).toEqual([]);
+    const artifacts = ddlDatabricks.compile({ ...e.doc, physical }, undefined, {});
+    golden('identifying-self', artifacts);
+    expect(artifacts[0]!.content).toContain('FOREIGN KEY (`org_id`, `manager_no`) REFERENCES `main`.`employees`.`employee` (`org_id`, `employee_no`)');
   });
 });
 

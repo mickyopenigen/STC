@@ -1,5 +1,5 @@
 import { readFileSync } from 'node:fs';
-import { applyText, createRegistryView, load, modelKind, physicalize, physicalizeText, registryKind, serialize, type RegistryView } from '@stc/core';
+import { applyModelText, applyText, createRegistryView, load, modelKind, physicalize, physicalizeText, registryKind, serialize, unpinNames, type RegistryView } from '@stc/core';
 import type { ModelDoc } from '@stc/schema';
 import { describe, expect, it } from 'vitest';
 import { expectGolden } from '../../../tools/golden.js';
@@ -84,6 +84,35 @@ describe('import ddl of hand-written DDL', () => {
     expectGolden(import.meta.url, 'import/lending.json', text);
     expectGolden(import.meta.url, 'import/lending.model.json', serialize(model, modelKind));
     expect(JSON.stringify(planImport(parseDatabricksDdl(sql)))).toBe(JSON.stringify(plan));
+  });
+
+  it('import, rename, unpin and compile gives the new names; a name that would clash stays (#212)', () => {
+    const legacy = `CREATE TABLE lending.servicing.BRW_MST (BRW_ID STRING NOT NULL, REFD_BY STRING, EML STRING, CONSTRAINT BRW_PK PRIMARY KEY (BRW_ID),
+        CONSTRAINT REF_FK FOREIGN KEY (REFD_BY) REFERENCES lending.servicing.BRW_MST (BRW_ID));
+      CREATE TABLE lending.servicing.LN_MST (LN_ID STRING NOT NULL, LN_BRW STRING NOT NULL, CONSTRAINT LN_PK PRIMARY KEY (LN_ID),
+        CONSTRAINT LN_BRW_FK FOREIGN KEY (LN_BRW) REFERENCES lending.servicing.BRW_MST (BRW_ID));`;
+    const model = importDdl(parseDatabricksDdl(legacy), undefined, 'servicing');
+    const renames = [
+      { op: 'updateObject', id: 'obj_brw_mst', set: { name: 'Borrower' } },
+      { op: 'updateObject', id: 'obj_ln_mst', set: { name: 'Loan' } },
+      { op: 'updateAttribute', id: 'att_brw_id', set: { name: 'Borrower number' } },
+      { op: 'updateAttribute', id: 'att_eml', set: { name: 'Email' } },
+      { op: 'updateAttribute', id: 'att_ln_id', set: { name: 'Loan number' } },
+    ];
+    const renamed = applyModelText(serialize(model, modelKind), renames);
+    if (!renamed.ok) throw new Error(JSON.stringify(renamed.errors));
+    const doc = (text: string) => (load(text, modelKind) as { doc: ModelDoc }).doc;
+    const tables = (m: ModelDoc) => m.physical.map((t) => [t.name, t.columns.map((c) => c.name)]);
+    expect(tables(doc(renamed.text))).toEqual(tables(model)); // pinned: the rename alone changes no table or column
+
+    const { ops, kept } = unpinNames(doc(renamed.text));
+    expect(kept.map((k) => k.pin.name)).toEqual(['REFD_BY']); // it would take the name of the key it references, in the same table
+    const out = applyModelText(renamed.text, ops, {}, 'required');
+    if (!out.ok) throw new Error(JSON.stringify(out.errors));
+    const ddl = ddlDatabricks.compile(doc(out.text), undefined, { catalog: 'lending', schema: 'servicing' })[0]!.content;
+    expect(ddl).toContain('FOREIGN KEY (`borrower_number`) REFERENCES `lending`.`servicing`.`borrower` (`borrower_number`)');
+    for (const name of ['loan', 'email', 'loan_number', 'REFD_BY']) expect(ddl).toContain(`\`${name}\``);
+    expect(ddl).not.toMatch(/BRW|LN_|EML/);
   });
 
   it('plans only new tables into an existing model and points FKs at its objects', () => {

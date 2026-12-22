@@ -722,7 +722,7 @@
         },
         "fkOf": {
           "title": "FkOf",
-          "description": "Declares this attribute as an FK column of a local relationship (D43): it must sit on the relationship's to object, and supplies the FK column's name and type in place of the derived one. attr names the from-end key attribute it references; omit it when that end has a single key column (surrogate or key attribute). Additive: model formatVersion 1.3 (D56).",
+          "description": "Declares this attribute as an FK column of a local relationship (D43): it must sit on the relationship's to object, and supplies the FK column's name and type in place of the derived one. attr names the key attribute of the from object it references (its direct parent, even when that key is itself inherited through fkOf; for a kind, the key attribute of the object at the top of its kinds); omit it when that end has a single key column (surrogate or key attribute). Additive: model formatVersion 1.3 (D56).",
           "type": "object",
           "properties": {
             "relationship": {

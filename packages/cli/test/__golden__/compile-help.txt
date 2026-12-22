@@ -1,0 +1,26 @@
+Usage: stc compile|generate [options] <target> [args...]
+
+compile a model with a compile target: stc compile <target> <file> [target
+options]
+
+Options:
+  --json             print the result envelope as canonical JSON
+  --out <dir>        directory to write the artifacts under (default: current
+                     directory)
+  --registry [path]  resolve cross-model refs via registry.json (walks up when
+                     no path is given)
+  -h, --help         display help for command
+
+Options of target ddl-databricks:
+  --mode <create|alter>     create: DDL for every table. alter: only the changes
+                            since the --from version. (default: create)
+  --from <value>            The deployed version, as a model file or Git ref.
+                            Required with --mode alter.
+  --[no-]allow-destructive  With --mode alter: write changes that can lose data
+                            instead of refusing them. (default: false)
+  --catalog <value>         Catalog of the tables. Default: the model's
+                            settings.ddl.catalog, else main.
+  --schema <value>          Schema of the tables. Default: the model's
+                            settings.ddl.schema, else the model ID.
+  --[no-]checks             CHECK constraints from value lists and min/max.
+                            Default: the model's settings.ddl.checks, else true.

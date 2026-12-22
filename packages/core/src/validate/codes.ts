@@ -164,6 +164,15 @@ export const CODES = {
       'have exactly the same physical type as that key (no widening: INT cannot reference BIGINT), and be the only declaration or pin for that column. M:N relationships use a bridge and cannot take declared FK attributes. ' +
       'Fix the fkOf target or the attribute type (updateAttribute), or remove fkOf to let physicalization derive the column.',
   },
+  FK_ATTRIBUTE_LOOP: {
+    severity: 'warning',
+    gates: ALL,
+    description: 'Key attributes inherit their value from each other in a loop through fkOf (D75), so no table assigns the value first.',
+    fix: 'Remove fkOf from the attribute whose object first assigns the value, or set settings.diagnostics.FK_ATTRIBUTE_LOOP to off if the loop is intended.',
+    explain:
+      'An inherited key attribute (one with fkOf) takes its value from the key attribute it references, and a chain of them normally ends at an attribute or surrogate key that supplies the value. Here the chain leads back to itself through several attributes. ' +
+      'The tables and FKs are still generated correctly, so this is a warning, but it usually means one relationship points the wrong way. An attribute that references itself, as in a self-reference that shares part of the key, is not reported.',
+  },
   REALIZES_LAYER_INVALID: {
     severity: 'warning',
     gates: ALL,
@@ -240,10 +249,10 @@ export const CODES = {
     severity: 'warning',
     gates: ['validate', 'check'],
     description: 'A pinned or configured physical name breaks the settings.namingStandard case; it is used as written (D48).',
-    fix: 'Change the pinned name to match the naming case, or set settings.diagnostics.NAMING_STYLE to off.',
+    fix: 'Remove the pinned name so it follows the logical name, change it to match the naming case, or set settings.diagnostics.NAMING_STYLE to off.',
     explain:
       'Pinned and configured names (surrogate key, audit and scd2 columns, FK pins, table names) are used exactly as written, even when they break the naming case. ' +
-      'That is allowed, so this is a warning: change the pin to match settings.namingStandard.case, or silence the code if the mixed case is deliberate.',
+      'That is allowed, so this is a warning: remove the pin so the name is generated from the logical name, change it to match settings.namingStandard.case, or silence the code if the mixed case is deliberate.',
   },
   PHYS_PARAM_INVALID: {
     severity: 'error',
@@ -467,13 +476,14 @@ export function withDiagnosticLevels(levels: DiagnosticLevels | undefined, diags
 }
 
 /**
- * Apply `ops` (an op batch for the diagnosed document), then regenerate the physical layer when `physicalize`.
+ * Apply `ops` (an op batch for the diagnosed document), then regenerate the physical layer when `physicalize`;
+ * with 'required', refuse the whole batch when the physical layer cannot be generated.
  * A fix for an OP_ code includes the failing op and replaces it in its batch; any other fix applies to the document as diagnosed.
  */
 export interface Fix {
   title: string;
   ops: object[];
-  physicalize?: true;
+  physicalize?: true | 'required';
 }
 
 export function diag(code: ErrorCode, path: string, objectId: string | null, message: string, hint?: string, fixes?: Fix[]): Diagnostic {
