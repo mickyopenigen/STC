@@ -257,10 +257,11 @@ export const CODES = {
   PHYS_PARAM_IGNORED: {
     severity: 'warning',
     gates: ['validate', 'check'],
-    description: 'A physicalization param does not apply to the chosen pattern (e.g. a relationship tableName without bridge, tableName on a rolled-up kind, discriminatorColumn without subtype.rollup, history on a rolled-up subtype), so generation ignores it.',
+    description: 'A physicalization param does not apply to the chosen pattern (e.g. a relationship tableName without bridge, tableName on a rolled-up kind, discriminatorColumn without subtype.rollup, history on a rolled-up subtype), or a subtype.* pattern is set on an object with no kinds (D77), so generation ignores it.',
     fix: 'Remove the param or change the pattern.',
     explain:
       'Some params only mean something for one pattern: a relationship tableName and to-end FK pins for bridge, discriminatorColumn for subtype.rollup. With another pattern the engine generates the table without them. ' +
+      'In the same way subtype.rollup and subtype.split only mean something on an object that has kinds: without any (for example after its last kind was deleted) the object is stored as 1:1, keeping its history and other params. ' +
       'Remove the param (setPhysicalization), or switch to the pattern it belongs to.',
   },
   BUSINESS_KEY_CONFLICT: {
