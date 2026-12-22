@@ -5,7 +5,7 @@ import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { ReactFlowProvider, useOptionsStore, type ConnectionInProgress, type Edge, type EdgeProps } from '@xyflow/react';
 import { applyText, physicalize } from '@stc/core';
 import type { ModelDoc, ModelOpBatch } from '@stc/schema';
-import { Canvas, CONNECT_HINT, ConnectHint, edgeInteraction } from '../src/components/Canvas.js';
+import { Canvas, CONNECT_HINT, ROW_HINT, ConnectHint, edgeInteraction } from '../src/components/Canvas.js';
 import { CrowsFootEdge } from '../src/components/CrowsFootEdge.js';
 import { PropertiesPanel } from '../src/components/PropertiesPanel.js';
 import { swapDirection } from '../src/edit/ops.js';
@@ -111,12 +111,12 @@ describe('logical edge tooltip', () => {
 });
 
 describe('connect hint', () => {
-  it('shows only while a connect drag is in progress', () => {
-    let start = () => {};
+  it('shows only while a connect drag is in progress, and says which end becomes what', () => {
+    let start: (fromHandle: object | null) => void = () => {};
     function Probe() {
       const update = useOptionsStore((s) => s.updateConnection);
       const p = { x: 0, y: 0 };
-      start = () => update({ inProgress: true, isValid: null, from: p, to: p, pointer: p, fromHandle: null, toHandle: null, fromNode: null, toNode: null, fromPosition: 'right', toPosition: 'left' } as unknown as ConnectionInProgress);
+      start = (fromHandle) => update({ inProgress: true, isValid: null, from: p, to: p, pointer: p, fromHandle, toHandle: null, fromNode: null, toNode: null, fromPosition: 'right', toPosition: 'left' } as unknown as ConnectionInProgress);
       return null;
     }
     render(
@@ -126,8 +126,10 @@ describe('connect hint', () => {
       </ReactFlowProvider>,
     );
     expect(screen.queryByText(CONNECT_HINT)).toBeNull();
-    act(() => start());
+    act(() => start({ id: null, type: 'source' }));
     expect(screen.getByRole('status').textContent).toBe(CONNECT_HINT);
+    act(() => start({ id: 'att_x', type: 'source' }));
+    expect(screen.getByRole('status').textContent).toBe(ROW_HINT);
   });
 });
 

@@ -576,8 +576,6 @@ function RelationshipParamsForm({ rel, fk, onChange }: { rel: Relationship; fk: 
 
 /** How the relationship becomes FK columns (#145): who holds the FK, each column pair, and a direction swap. */
 function KeysSection({ doc, rel, fk, select, emit }: { doc: ModelDoc; rel: Relationship; fk: FkMapping | undefined; select(s: Selection): void; emit(ops: ModelOpBatch): void }) {
-  const noteId = useId();
-  const declarers = edit.fkDeclarers(doc, rel.id);
   const parent = doc.objects.find((o) => o.id === rel.from);
   return (
     <section className="stc-panel-section" aria-label="Keys">
@@ -602,16 +600,31 @@ function KeysSection({ doc, rel, fk, select, emit }: { doc: ModelDoc; rel: Relat
           Change {parent.name}&apos;s key or surrogate key
         </button>
       )}{' '}
-      <button type="button" disabled={declarers.length > 0} aria-describedby={declarers.length ? noteId : undefined} onClick={() => emit(edit.swapDirection(rel))}>
+      <SwapButton doc={doc} rel={rel} onSwap={() => emit(edit.swapDirection(rel))} />
+    </section>
+  );
+}
+
+/** Swap direction with when to use it, or why it is off. */
+export function SwapButton({ doc, rel, onSwap }: { doc: ModelDoc; rel: Relationship; onSwap(): void }) {
+  const noteId = useId();
+  const declarers = edit.fkDeclarers(doc, rel.id);
+  const note = declarers.length
+    ? `Swap direction is off while ${declarers.map((a) => a.name).join(', ')} ${declarers.length === 1 ? 'is' : 'are'} declared as this relationship's FK column. Clear that first.`
+    : rel.cardinality === '1:N' && rel.from !== rel.to
+      ? `Swap if each ${objectName(doc, rel.to)} has many ${objectName(doc, rel.from)}.`
+      : undefined;
+  return (
+    <>
+      <button type="button" disabled={declarers.length > 0} aria-describedby={note && noteId} onClick={onSwap}>
         Swap direction
       </button>
-      {declarers.length > 0 && (
+      {note && (
         <p id={noteId} className="stc-muted">
-          Swap direction is off while {declarers.map((a) => a.name).join(', ')} {declarers.length === 1 ? 'is' : 'are'} declared as this relationship&apos;s FK column. Clear
-          that first.
+          {note}
         </p>
       )}
-    </section>
+    </>
   );
 }
 

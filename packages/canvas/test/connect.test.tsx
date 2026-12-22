@@ -1,13 +1,14 @@
 // Drag-to-connect (#81): each gesture resolves to logical ends and posts one batch that core accepts and
 // physicalizes to an FK column. Physical-layer gestures compile to the same logical ops (D23).
+import { useState } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { ReactFlowProvider, useConnection, useOptionsStore, type ConnectionInProgress } from '@xyflow/react';
-import { applyText, physicalize } from '@stc/core';
+import { applyText, physicalize, type Diagnostic } from '@stc/core';
 import type { ModelDoc, ModelOpBatch } from '@stc/schema';
 import { Canvas, CancelConnectOnEscape } from '../src/components/Canvas.js';
 import { connect } from '../src/edit/ops.js';
-import type { CanvasToHost } from '../src/protocol.js';
+import type { CanvasToHost, StateMessage } from '../src/protocol.js';
 import { buildGraph, connectEnd } from '../src/view/graph.js';
 import { exampleModel, exampleRegistry } from './examples.js';
 
@@ -29,19 +30,21 @@ const loanTable = (doc: ModelDoc) => {
 };
 
 describe('logical gestures', () => {
-  it('table → table: 1:N with the drop target on the one side, no pattern; physicalizes to an FK column', () => {
+  it('child and parent table: 1:N with the parent on the one side and required, no pattern; physicalizes to an FK column', () => {
     const g = buildGraph(product, 'logical');
     const ops = connect(product, connectEnd(g, 'obj_loan')!, connectEnd(g, 'obj_account')!);
-    expect(ops).toEqual([{ op: 'addRelationship', name: 'Loan Account', from: 'obj_account', to: 'obj_loan', cardinality: '1:N' }]);
+    expect(ops).toEqual([{ op: 'addRelationship', id: 'rel_loan_account', name: 'Loan Account', from: 'obj_account', to: 'obj_loan', cardinality: '1:N', fromOptional: true, toOptional: false }]);
     const t = loanTable(apply(product, ops));
     expect(t.foreignKeys).toMatchObject([{ realizes: 'rel_loan_account', references: { table: 'tbl_account' } }]);
+    // A required parent (#220): the FK column is NOT NULL.
+    expect(t.columns.find((c) => c.id === t.foreignKeys![0]!.columns[0])!.nullable).toBe(false);
   });
 
   it('attribute → key: the relationship and the fkOf declaration in one batch; the attribute becomes the FK column', () => {
     const g = buildGraph(product, 'logical');
     const ops = connect(product, connectEnd(g, 'obj_loan', 'att_product_type')!, connectEnd(g, 'obj_account', 'att_account_number')!);
     expect(ops).toEqual([
-      { op: 'addRelationship', id: 'rel_loan_account', name: 'Loan Account', from: 'obj_account', to: 'obj_loan', cardinality: '1:N' },
+      { op: 'addRelationship', id: 'rel_loan_account', name: 'Loan Account', from: 'obj_account', to: 'obj_loan', cardinality: '1:N', fromOptional: true, toOptional: false },
       { op: 'updateAttribute', id: 'att_product_type', set: { fkOf: { relationship: 'rel_loan_account', attr: 'att_account_number' } } },
     ]);
     const after = apply(product, ops);
@@ -91,8 +94,22 @@ describe('physical gestures', () => {
 });
 
 describe('drop resolution (#116)', () => {
+  /** A host that applies what the canvas posts, as VS Code's does. */
+  function Live({ layer, posted }: { layer: 'logical' | 'physical'; posted: CanvasToHost[] }) {
+    const [state, setState] = useState<StateMessage>({ type: 'state', version: 1, doc: product, diagnostics: [], physicalStale: false });
+    // A new empty list with each state, as App passes it.
+    const [rejected, setRejected] = useState<Diagnostic[]>([]);
+    const post = (m: CanvasToHost) => {
+      posted.push(m);
+      if (m.type !== 'ops') return;
+      setRejected([]);
+      setState((s) => ({ ...s, version: s.version + 1, doc: apply(s.doc!, m.ops) }));
+    };
+    return <Canvas state={state} layer={layer} onLayerChange={() => {}} host={{ post }} rejected={rejected} />;
+  }
+  const DOT = '.stc-node > .react-flow__handle-right';
   /** A real handle drag in jsdom: React Flow resolves the drop through elementFromPoint, stubbed to `under`. */
-  function dragTo(layer: 'logical' | 'physical', from: string, under: (c: HTMLElement) => Element | null): CanvasToHost[] {
+  function dragTo(layer: 'logical' | 'physical', from: string, under: (c: HTMLElement) => Element | null, handle = DOT): CanvasToHost[] {
     const posted: CanvasToHost[] = [];
     // Measure the observed nodes once the flow has mounted, so React Flow knows the handle a drag starts from.
     const stub = globalThis.ResizeObserver;
@@ -105,9 +122,7 @@ describe('drop resolution (#116)', () => {
       unobserve() {}
       disconnect() {}
     };
-    const { container } = render(
-      <Canvas state={{ type: 'state', version: 1, doc: product, diagnostics: [], physicalStale: false }} layer={layer} onLayerChange={() => {}} host={{ post: (m) => void posted.push(m) }} />,
-    );
+    const { container } = render(<Live layer={layer} posted={posted} />);
     globalThis.ResizeObserver = stub;
     // A pane big enough that onlyRenderVisibleElements keeps every node mounted.
     const size = Object.getOwnPropertyDescriptors(HTMLElement.prototype);
@@ -118,7 +133,7 @@ describe('drop resolution (#116)', () => {
     const before = document.elementFromPoint;
     document.elementFromPoint = () => hit;
     try {
-      fireEvent.mouseDown(container.querySelector(`.react-flow__node[data-id="${from}"] .stc-node > .react-flow__handle-right`)!, { clientX: 0, clientY: 0 });
+      fireEvent.mouseDown(container.querySelector(`.react-flow__node[data-id="${from}"] ${handle}`)!, { clientX: 0, clientY: 0 });
       fireEvent.mouseMove(document, { clientX: 50, clientY: 50 });
       fireEvent.mouseUp(document, { clientX: 50, clientY: 50 });
     } finally {
@@ -129,13 +144,27 @@ describe('drop resolution (#116)', () => {
   const inNode = (id: string, sel: string) => (c: HTMLElement) => c.querySelector(`.react-flow__node[data-id="${id}"] ${sel}`);
   const ops = (posted: CanvasToHost[]) => posted.flatMap((m) => (m.type === 'ops' ? m.ops : []));
 
-  it('a drop anywhere on the target box connects at object level', () => {
-    expect(ops(dragTo('logical', 'obj_loan', inNode('obj_account', '.stc-row-name')))).toEqual(connect(product, { object: 'obj_loan' }, { object: 'obj_account' }));
+  const loanOfAccount = connect(product, { object: 'obj_loan' }, { object: 'obj_account' });
+  const accountKey = '[data-attr="att_account_number"] ~ .react-flow__handle-left';
+  const loanRow = '[data-attr="att_product_type"] ~ .react-flow__handle-right';
+
+  it('object to object: the object the drag starts from is stored as the one side (#210)', () => {
+    const posted = ops(dragTo('logical', 'obj_account', inNode('obj_loan', '.stc-row-name')));
+    expect(posted).toEqual(loanOfAccount);
+    expect(posted[0]).toMatchObject({ from: 'obj_account', to: 'obj_loan' });
   });
 
-  it('a drop exactly on a key row keeps the row-level meaning', () => {
-    const key = inNode('obj_account', '[data-attr="att_account_number"] ~ .react-flow__handle-left');
-    expect(ops(dragTo('logical', 'obj_loan', key))).toEqual(connect(product, { object: 'obj_loan' }, { object: 'obj_account', attr: 'att_account_number' }));
+  it('either dot of the start object, and a drop exactly on a row, mean the same', () => {
+    expect(ops(dragTo('logical', 'obj_account', inNode('obj_loan', loanRow), '.stc-node > .react-flow__handle-left'))).toEqual(loanOfAccount);
+    cleanup();
+    expect(ops(dragTo('logical', 'obj_loan', inNode('obj_account', accountKey)))).toEqual(connect(product, { object: 'obj_account' }, { object: 'obj_loan' }));
+  });
+
+  it('from an attribute row: that attribute is the FK of the object it is dropped on', () => {
+    const child = { object: 'obj_loan', attr: 'att_product_type' };
+    expect(ops(dragTo('logical', 'obj_loan', inNode('obj_account', '.stc-row-name'), loanRow))).toEqual(connect(product, child, { object: 'obj_account' }));
+    cleanup();
+    expect(ops(dragTo('logical', 'obj_loan', inNode('obj_account', accountKey), loanRow))).toEqual(connect(product, child, { object: 'obj_account', attr: 'att_account_number' }));
   });
 
   it('a drop back on the start node or on empty canvas posts nothing', () => {
@@ -144,9 +173,51 @@ describe('drop resolution (#116)', () => {
   });
 
   it('physical: table dot onto a table body is object level, with no fkOf', () => {
-    const posted = ops(dragTo('physical', 'tbl_loan', inNode('tbl_account', '.stc-row-name')));
-    expect(posted).toEqual(connect(product, { object: 'obj_loan' }, { object: 'obj_account' }));
+    const posted = ops(dragTo('physical', 'tbl_account', inNode('tbl_loan', '.stc-row-name')));
+    expect(posted).toEqual(loanOfAccount);
     expect(JSON.stringify(posted)).not.toMatch(/fkOf/);
+  });
+
+  describe('the new link’s sentence (#210)', () => {
+    const popover = () => screen.queryByRole('dialog', { name: 'New relationship' });
+    const count = (label: string) => screen.getByLabelText<HTMLSelectElement>(label).value;
+
+    it('opens focused after the drop, says who has what, and edits the link', () => {
+      const posted = dragTo('logical', 'obj_account', inNode('obj_loan', '.stc-row-name'));
+      expect(document.activeElement).toBe(popover());
+      expect(popover()!.textContent).toContain('Swap if each Loan has many Account.');
+      expect([count('How many Loan each Account has'), count('How many Account each Loan belongs to')]).toEqual(['zero or more', 'exactly one']);
+      fireEvent.change(screen.getByLabelText('How many Account each Loan belongs to'), { target: { value: 'at most one' } });
+      expect(ops(posted).at(-1)).toEqual({ op: 'updateRelationship', id: 'rel_loan_account', set: { toOptional: true } });
+      expect(popover()).not.toBeNull();
+    });
+
+    it('Swap direction trades the objects, keeps the counts and moves a required FK', () => {
+      const posted = dragTo('logical', 'obj_loan', inNode('obj_account', '.stc-row-name'));
+      fireEvent.click(screen.getByRole('button', { name: 'Swap direction' }));
+      expect([count('How many Loan each Account has'), count('How many Account each Loan belongs to')]).toEqual(['zero or more', 'exactly one']);
+      const t = loanTable(apply(product, ops(posted) as ModelOpBatch));
+      expect(t.foreignKeys).toMatchObject([{ references: { table: 'tbl_account' } }]);
+      expect(t.columns.find((c) => c.id === t.foreignKeys![0]!.columns[0])!.nullable).toBe(false);
+    });
+
+    it('Swap is off, with the reason, when the drag started from an attribute row', () => {
+      dragTo('logical', 'obj_loan', inNode('obj_account', '.stc-row-name'), loanRow);
+      expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Swap direction' }).disabled).toBe(true);
+    });
+
+    it('Escape or a press elsewhere closes it, posting nothing; Delete in it deletes nothing', () => {
+      for (const dismiss of [() => fireEvent.keyDown(document.activeElement!, { key: 'Escape' }), () => fireEvent.pointerDown(document.body)]) {
+        const posted = dragTo('logical', 'obj_account', inNode('obj_loan', '.stc-row-name'));
+        fireEvent.keyDown(popover()!, { key: 'Delete' });
+        fireEvent.pointerDown(screen.getByRole('button', { name: 'Swap direction' }));
+        expect(popover()).not.toBeNull();
+        dismiss();
+        expect(popover()).toBeNull();
+        expect(posted).toHaveLength(1);
+        cleanup();
+      }
+    });
   });
 });
 
@@ -160,6 +231,7 @@ describe('keyboard and Escape', () => {
     fireEvent.change(screen.getByLabelText('Object Loan references'), { target: { value: 'obj_account' } });
     fireEvent.click(screen.getByText('Add relationship'));
     expect(posted).toEqual([{ type: 'ops', baseVersion: 3, ops: connect(product, { object: 'obj_loan' }, { object: 'obj_account' }) }]);
+    expect(screen.queryByRole('dialog', { name: 'New relationship' })).toBeNull();
   });
 
   it('Escape during a connect drag cancels it', () => {

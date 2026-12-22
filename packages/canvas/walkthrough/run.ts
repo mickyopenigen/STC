@@ -574,7 +574,7 @@ const steps = {
       rej += await act(async () => {
         await page.getByLabel('New code for Loan Status').fill(c);
         await page.getByLabel('New label for Loan Status').fill(l);
-        await page.getByRole('button', { name: 'Add value' }).click();
+        await page.getByRole('button', { name: 'Add value', exact: true }).click();
       });
     const v = (await doc()).vvls[0].values.map((x) => `${x.code}=${x.label}`);
     return (v.length === 3 && !rej ? PASS : FAIL)(`${v.join(', ')}${rej ? `; rejected ${rej}` : ''}`);
@@ -639,20 +639,27 @@ const steps = {
   },
   // 08
   'rel-drag-box': async () => {
-    await node('Repayment').hover();
-    const h = rightHandle(node('Repayment'));
+    await node('Loan').hover();
+    const h = rightHandle(node('Loan'));
     const from = await centre(h);
     const notes = [];
-    // Drop on the middle of the Loan box, not its dot (#116).
-    const rej = await act(async () => drag(from, await centre(node('Loan'))));
+    // Drop on the middle of the Repayment box, not its dot (#116).
+    const rej = await act(async () => drag(from, await centre(node('Repayment'))));
     const r = (await doc()).relationships[0];
-    if (!r) return FAIL(`Dropping on the middle of the Loan box created nothing.${rej ? ` Rejected ${rej}` : ''}`);
+    if (!r) return FAIL(`Dropping on the middle of the Repayment box created nothing.${rej ? ` Rejected ${rej}` : ''}`);
     const edges = await page.locator('.react-flow__edge').count();
     const fk = (await doc()).physical.find((t) => t.name === 'repayment')?.columns.filter((c) => c.name.includes('loan')).map((c) => c.name);
     notes.push(`Created "${r.name}" ${r.cardinality} from ${r.from} to ${r.to}; ${edges} edge(s) drawn; repayment FK columns: ${fk?.join(', ')}`);
-    return (rej ? FAIL : PASS)(notes.join('; ') + (rej ? `; rejected ${rej}` : '') + '.');
+    const box = page.getByRole('dialog', { name: 'New relationship' });
+    const said = await Promise.all(['How many Repayment each Loan has', 'How many Loan each Repayment belongs to'].map((l) => box.getByLabel(l).inputValue().catch(() => 'missing')));
+    notes.push(`sentence at the drop: ${said.join(' / ')}`);
+    const ok = !rej && r.from === 'obj_loan' && said.join() === 'zero or more,exactly one';
+    return (ok ? PASS : FAIL)(notes.join('; ') + (rej ? `; rejected ${rej}` : '') + '.');
   },
   'rel-esc': async () => {
+    // First Escape closes the new link's sentence; the link stays.
+    await page.keyboard.press('Escape');
+    const closed = (await page.getByRole('dialog', { name: 'New relationship' }).count()) === 0;
     const n0 = (await doc()).relationships.length;
     const m = await log();
     await node('Repayment').hover();
@@ -666,7 +673,7 @@ const steps = {
     });
     const posted = (await since(m)).filter((x) => x.dir === 'out').length;
     const n1 = (await doc()).relationships.length;
-    return (n0 === n1 && posted === 0 && line ? PASS : FAIL)(`Line drawn then gone on Esc: ${line}; batches posted: ${posted}; relationships ${n0} -> ${n1}.`);
+    return (closed && n0 === 1 && n0 === n1 && posted === 0 && line ? PASS : FAIL)(`Sentence closed by Esc: ${closed}; line drawn then gone on Esc: ${line}; batches posted: ${posted}; relationships ${n0} -> ${n1}.`);
   },
   'rel-drag-row': async () => {
     const notes = [];
@@ -687,6 +694,7 @@ const steps = {
     await node('Repayment').hover();
     await row('Repayment', 'Loan Number').hover();
     notes.push(await act(() => drag(from, to)));
+    await page.keyboard.press('Escape');
     const d = await doc();
     const r = d.relationships[0];
     const fk = d.objects.find((o) => o.name === 'Repayment').attributes.find((a) => a.name === 'Loan Number')?.fkOf;
@@ -859,15 +867,16 @@ const steps = {
   'p-connect': async () => {
     const ids0 = new Set((await doc()).relationships.map((r) => r.id));
     const m = await log();
-    await table('loan').hover();
-    const from = await centre(table('loan').locator('.stc-node > .react-flow__handle-right'));
-    // Drop on the middle of the customer table, not its dot (#116).
-    const rej = await act(async () => drag(from, await centre(table('customer'))));
+    await table('customer').hover();
+    const from = await centre(table('customer').locator('.stc-node > .react-flow__handle-right'));
+    // Drop on the middle of the loan table, not its dot (#116).
+    const rej = await act(async () => drag(from, await centre(table('loan'))));
+    await page.keyboard.press('Escape');
     const r = (await doc()).relationships.find((x) => !ids0.has(x.id));
     const ops = (await since(m)).filter((x) => x.dir === 'out').map((x) => JSON.stringify(x.message.ops));
     // A table-level drag must not start from a column handle (that column would become an FK).
     const fk = ops.some((o) => o.includes('fkOf')) ? ' NOTE: the batch declared an fkOf, so the drag started from a column handle.' : '';
-    return (r && !rej && !fk ? PASS : FAIL)(`Dropped on the customer table body: ${r ? `created "${r.name}" ${r.cardinality} ${r.from}->${r.to}` : 'nothing created'}${rej ? `; rejected ${rej}` : ''}. Posted: ${ops.join(' ')}.${fk}`);
+    return (r && !rej && !fk ? PASS : FAIL)(`Dropped on the loan table body: ${r ? `created "${r.name}" ${r.cardinality} ${r.from}->${r.to}` : 'nothing created'}${rej ? `; rejected ${rej}` : ''}. Posted: ${ops.join(' ')}.${fk}`);
   },
   'p-bridge-tip': async () => {
     await page.getByRole('button', { name: 'Fit View' }).click();
@@ -1287,7 +1296,7 @@ const steps = {
       await page.keyboard.press('Escape');
     });
     const after = await page.locator('.stc-connect-hint').count();
-    const ok = shown.startsWith('Drop on the parent (the one side)') && after === 0;
+    const ok = shown.startsWith('Drop on the many side') && after === 0;
     return (ok ? PASS : FAIL)(`During the drag: "${shown}"; hints left after it: ${after}.`);
   },
   'fk-tags': async () => {
