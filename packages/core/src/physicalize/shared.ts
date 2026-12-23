@@ -5,6 +5,7 @@ import type { PhysCtx } from './engine.js';
 import { physicalName } from './naming.js';
 import { pinMatches, type Connection, type End } from './patterns/bridge.js';
 import { columnId } from './patterns/one-to-one.js';
+import { rootOf } from './patterns/subtype.js';
 
 /** A relationship or registry link that generated FK columns, with its ends. */
 export interface Linked extends Connection {
@@ -36,7 +37,8 @@ interface Member {
  * they hold the same key (origin and type) and reference different parents; otherwise each generated one is named from
  * its link. If any two of a group cannot share, no generated one does. Declared and pinned names stay, and two links
  * pinned to one name share it even when they reference the same parent. The FK columns of an object linked to itself
- * are always named from the link: the plain name is that of the row's own key. Tables without such columns are unchanged.
+ * are always named from the link: the plain name is that of the row's own key. So are those of a link within one tree
+ * of kinds, where the plain name is a key column of the table. Tables without such columns are unchanged.
  */
 export function shareOrRename(model: ModelDoc, tables: PhysicalObject[], foreign: ReadonlyMap<string, readonly PhysicalObject[]>, links: ReadonlyMap<string, Linked>, ctx: PhysCtx): void {
   const before = [...tables];
@@ -84,6 +86,7 @@ export function shareOrRename(model: ModelDoc, tables: PhysicalObject[], foreign
     }
   };
 
+  const primary = new Set(model.objects.flatMap((o) => o.attributes.filter((a) => a.keyRole === 'primary').map((a) => a.id)));
   const reId = new Map<string, Map<string, string>>(); // table ID -> old column ID -> new
   before.forEach((t, ti) => {
     const nth = new Map<string, number>();
@@ -115,9 +118,13 @@ export function shareOrRename(model: ModelDoc, tables: PhysicalObject[], foreign
     const into = new Map<Member, Member>(); // a shared column -> the member whose column stays
     const roles: Member[] = [];
     const groups = new Map<string, Member[]>();
+    // A split kind's own key is a member, which the groups below already keep apart from a link within its tree.
+    const ownKey = new Set(t.columns.filter((x) => (t.primaryKey?.includes(x.id) || (x.realizes !== undefined && primary.has(x.realizes))) && !members.some((m) => !m.link && m.id === x.id)).map((x) => x.name.toLowerCase()));
+    const ownRow = (c: Linked, name: string): boolean =>
+      c.from.object === c.to.object || (!c.from.foreign && ownKey.has(name.toLowerCase()) && rootOf(c.from.object, model.objects) === rootOf(c.to.object, model.objects));
     for (const m of members) {
       const c = m.link?.c;
-      if (c && !m.fixed && !c.bridged && c.from.object === c.to.object) roles.push(m);
+      if (c && !m.fixed && !c.bridged && ownRow(c, m.col.name)) roles.push(m);
       else groups.set(m.col.name.toLowerCase(), [...(groups.get(m.col.name.toLowerCase()) ?? []), m]);
     }
     for (const group of groups.values()) {
