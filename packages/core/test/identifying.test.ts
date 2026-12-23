@@ -1,7 +1,7 @@
 import type { ModelDoc, ModelOp } from '@stc/schema';
 import { describe, expect, it } from 'vitest';
 import { applyOps, load, modelKind, physicalize, serialize } from '../src/index.js';
-import { fkMappings, identifyingBlocked, setIdentifying } from '../src/query/index.js';
+import { fkMappings, identifyingBlocked, keepIdentifying, setIdentifying } from '../src/query/index.js';
 
 const empty = load(JSON.stringify({ $schema: 'https://schemas.stc.invalid/model.schema.v1.json', formatVersion: '1.3', model: { id: 'loans', name: 'Loans' }, settings: { targets: ['databricks'] }, imports: [], vvls: [], objects: [], relationships: [], physical: [], diagrams: [] }), modelKind);
 if (!empty.ok) throw new Error(JSON.stringify(empty.errors));
@@ -179,6 +179,88 @@ describe('setIdentifying (D75, #217)', () => {
     const [d] = physicalize(later).diagnostics;
     expect(d).toMatchObject({ code: 'FK_ATTRIBUTE_INVALID', fixes: [{ title: 'Reference the primary-key attributes of obj_loan' }] });
     expect(state(run(later, d!.fixes![0]!.ops), LI)).toBe('yes');
+  });
+
+  describe('a parent that starts to keep history afterwards, with keepIdentifying (#296)', () => {
+    /** One batch, checked like `on`: no errors, byte-exact undo. */
+    const keeping = (doc: ModelDoc, ops: unknown[]): ModelDoc => {
+      const r = applyOps(doc, [...(ops as ModelOp[]), ...keepIdentifying(doc, ops as ModelOp[])], modelKind);
+      if (!r.ok) throw new Error(JSON.stringify(r.errors));
+      expect(errors(r.doc)).toEqual([]);
+      const back = applyOps(r.doc, r.inverse, modelKind);
+      expect(back.ok && serialize(back.doc, modelKind)).toBe(serialize(doc, modelKind));
+      return r.doc;
+    };
+    /** Without attribute ids, which follow the order things were added in. */
+    const model = (doc: ModelDoc): string => {
+      const names = new Map(doc.objects.flatMap((o) => o.attributes.map((a) => [a.id, `${o.name}.${a.name}`] as const)));
+      return serialize({ ...doc, physical: [] }, modelKind).replace(/"(att_\w+)"/g, (_, id: string) => `"${names.get(id)}"`);
+    };
+    const sk = (strategy: string): unknown => ({ op: 'setPhysicalization', target: 'obj_loan', physicalization: { pattern: '1:1', params: { surrogateKey: { strategy } } } });
+    const all = run(chain, [link('loan', 'payment')]);
+
+    it.each([
+      ['no surrogate key', all, history('obj_loan')],
+      ['a surrogate key', run(all, [sk('identity')]), history('obj_loan', { surrogateKey: { strategy: 'identity' } })],
+      ['a hash key', run(all, [sk('hash')]), history('obj_loan', { surrogateKey: { strategy: 'hash' } })],
+      ['a hash key, with mapped types', run(all, [{ op: 'updateSettings', set: { typeMapping: { databricks: { string: 'VARCHAR', uuid: 'CHAR(36)' } } } }, sk('hash')]), history('obj_loan', { surrogateKey: { strategy: 'hash' } })],
+      ['a uuid key, with mapped types', run(all, [{ op: 'updateSettings', set: { typeMapping: { databricks: { string: 'VARCHAR', uuid: 'CHAR(36)' } } } }, sk('uuid')]), history('obj_loan', { surrogateKey: { strategy: 'uuid' } })],
+      ['a surrogate key by the model setting', run(all, [{ op: 'updateSettings', set: { surrogateKey: { strategy: 'uuid' } } }]), history('obj_loan')],
+    ])('gives the same model as the other order, also further down (%s before)', (_, base, turn) => {
+      for (const rels of [[LI], [LI, IP], [IP, LI], [LI, IP, 'rel_loan_payment']]) {
+        const all = (d: ModelDoc) => rels.reduce((x, r) => on(x, r), d);
+        // Without the third link: its column would be shared, and so in the key, in one order only.
+        const start = rels.length < 3 ? run(base, [{ op: 'removeRelationship', id: 'rel_loan_payment' }]) : base;
+        const after = keeping(all(start), [turn]);
+        expect(model(after)).toBe(model(all(run(start, [turn]))));
+        for (const r of rels) expect(state(after, r)).toBe('yes');
+        expect(pairs(after, LI)).toEqual(['loan_no->loan_no']);
+      }
+    });
+
+    it('a middle parent, and both', () => {
+      const linked = on(on(chain, LI), IP);
+      for (const first of ['obj_loan', 'obj_instalment']) {
+        const one = keeping(linked, [history(first)]);
+        const two = keeping(one, [history(first === 'obj_loan' ? 'obj_instalment' : 'obj_loan')]);
+        expect(model(two)).toBe(model(on(on(run(chain, [history('obj_loan'), history('obj_instalment')]), LI), IP)));
+      }
+    });
+
+    it('adds nothing for an ordinary link, a parent without a primary key attribute, or history turned off', () => {
+      expect(keepIdentifying(chain, [history('obj_loan')] as ModelOp[])).toEqual([]);
+      const noKey = on(run(chain, [sk('identity'), { op: 'updateAttribute', id: 'att_loan_no', unset: ['keyRole'] }]), LI);
+      expect(keepIdentifying(noKey, [history('obj_loan')] as ModelOp[])).toEqual([]);
+      const kept = keeping(on(chain, LI), [history('obj_loan')]);
+      expect(keepIdentifying(kept, [{ op: 'setPhysicalization', target: 'obj_loan', physicalization: null }])).toEqual([]);
+    });
+
+    it('keeps an attribute that held the surrogate key but says more than the gesture wrote', () => {
+      const doc = on(run(chain, [sk('identity')]), LI);
+      const described = run(doc, [{ op: 'updateAttribute', id: attrs(doc, 'obj_instalment')[0]!.id, set: { description: 'Used by the ledger.' } }]);
+      expect(attrs(keeping(described, [history('obj_loan')]), 'obj_instalment').map((a) => a.name).sort()).toEqual(['Due on', 'Instalment no', 'Loan no', 'Loan sk'].map((n) => (n === 'Loan sk' ? 'loan sk' : n)).sort());
+    });
+
+    it.each(['subtype.rollup', 'subtype.split'])('a parent that is a kind (%s): history on the root, on the kind, or by becoming a kind', (pattern) => {
+      const FEE = 'rel_bridging_loan_fee';
+      const turn = (target: string, own = pattern): unknown => ({ op: 'setPhysicalization', target, physicalization: { pattern: own, history: 'scd2' } });
+      const store = (params?: object): unknown => ({ op: 'setPhysicalization', target: 'obj_loan', physicalization: { pattern, ...(params && { params }) } });
+      const kind = run(chain, [object('Bridging loan', [], { fields: { supertype: 'obj_loan' } }), store(), object('Fee', [key('Fee no')]), link('bridging_loan', 'fee')]);
+      const same = (base: ModelDoc, t: unknown) => {
+        const after = keeping(on(base, FEE), [t]);
+        expect(model(after)).toBe(model(on(run(base, [t]), FEE)));
+        expect(pk(after, 'fee')).toEqual(['loan_no', 'fee_no']);
+      };
+      same(kind, turn('obj_loan'));
+      if (pattern === 'subtype.split') same(kind, turn('obj_bridging_loan', '1:1'));
+      same(run(kind, [store({ surrogateKey: { strategy: 'identity' } })]), { op: 'setPhysicalization', target: 'obj_loan', physicalization: { pattern, history: 'scd2', params: { surrogateKey: { strategy: 'identity' } } } });
+      // Its own key gives way to the one it now shares; what held it was the user's, so it stays, as a plain attribute.
+      const alone = run(chain, [object('Bridging loan', [key('Bridging no')]), turn('obj_loan'), object('Fee', [key('Fee no')]), link('bridging_loan', 'fee')]);
+      const became = keeping(on(alone, FEE), [{ op: 'updateObject', id: 'obj_bridging_loan', set: { supertype: 'obj_loan' } }]);
+      expect(state(became, FEE)).toBe('yes');
+      expect(pk(became, 'fee')).toEqual(['loan_no', 'fee_no']);
+      expect(attrs(became, 'obj_fee').find((a) => a.name === 'Bridging no')).toEqual({ id: expect.any(String), name: 'Bridging no', logicalType: 'integer' });
+    });
   });
 
   it('names a child key that an attribute further down left out, now that there is more than one', () => {

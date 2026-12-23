@@ -110,6 +110,53 @@ export function setIdentifying(doc: ModelDoc, relId: string, on: boolean): Model
   return out;
 }
 
+/**
+ * The ops to add to a batch that makes a parent keep history (its own, or that of the object it becomes a kind of), so
+ * the links in their child's key stay there (#296): each now references the business key, as when it is turned on later.
+ * An attribute that only held the parent's surrogate key goes. A parent without a business key is left as it is.
+ */
+export function keepIdentifying(doc: ModelDoc, ops: readonly ModelOp[]): ModelOp[] {
+  const before = fkMappings(doc);
+  const out: ModelOp[] = [];
+  let now = applied(doc, ops);
+  const add = (more: ModelOp[]): void => {
+    out.push(...more);
+    now = applied(now, more);
+  };
+  const lost = new Set(doc.relationships.map((r) => r.id).filter((id) => before.get(id)?.identifying === 'yes'));
+  const longer = new Set<string>(); // objects whose key changed here: the links below them follow
+  for (let size = -1; size !== lost.size; ) {
+    size = lost.size;
+    for (const id of lost) {
+      const rel = now.relationships.find((r) => r.id === id);
+      const parent = now.objects.find((o) => o.id === rel?.from);
+      if (!rel || !parent || fkMappings(now).get(id)?.identifying === 'yes') continue;
+      if (![parent, rootOf(parent, now.objects)].some((o) => o.physicalization?.history || longer.has(o.id)) || 'blocked' in plan(now, id)) continue;
+      // An fkOf without attr means the parent's only key, and that is another one now.
+      const attr = keyOf(before.get(id)!.ends[0]!.pairs[0]!);
+      for (const a of now.objects.find((o) => o.id === rel.to)!.attributes.filter((x) => x.fkOf?.relationship === id && x.fkOf.attr === undefined)) {
+        add(attr !== undefined ? [{ op: 'updateAttribute', id: a.id, set: { fkOf: { relationship: id, attr } } }] : [{ op: 'updateAttribute', id: a.id, unset: a.keyRole ? ['fkOf', 'keyRole'] : ['fkOf'] }, ...releaseBelow(now, [a.id])]);
+      }
+      add(setIdentifying(now, id, true));
+      lost.delete(id);
+      longer.add(rel.to);
+    }
+  }
+  // What only held the surrogate key: a name and a type, as the gesture made it, that nothing refers to.
+  const held = new Set<string>();
+  const inKey = doc.objects.flatMap((o) => o.attributes.filter((a) => a.keyRole === 'primary' && a.fkOf));
+  for (let size = -1; size !== held.size; ) {
+    size = held.size;
+    for (const { id, fkOf } of inKey) {
+      if (fkOf!.attr !== undefined ? held.has(fkOf!.attr) : before.get(fkOf!.relationship)?.ends[0]?.pairs[0]?.key.kind === 'surrogateKey') held.add(id);
+    }
+  }
+  for (const a of now.objects.flatMap((o) => o.attributes)) {
+    if (held.has(a.id) && Object.keys(a).every((k) => ['id', 'name', 'logicalType'].includes(k)) && JSON.stringify({ ...now, physical: [] }).split(`"${a.id}"`).length === 2) add([{ op: 'removeAttribute', id: a.id }]);
+  }
+  return out;
+}
+
 /** `doc` with the ops applied, unchecked: only to look ahead. Core checks the whole batch when it applies it. */
 const applied = (doc: ModelDoc, ops: readonly ModelOp[]): ModelDoc => ops.reduce((d, op) => (modelOps[op.op] as OpDef<ModelDoc, ModelOp, ModelOp>).apply(d, op, {}), doc);
 
@@ -174,7 +221,10 @@ function turnOn(doc: ModelDoc, relId: string): ModelOp[] {
     names.add(physicalName(name, ns).toLowerCase());
     const id = uniqueId('att', name, ids);
     ids.add(id);
-    ops.push({ op: 'addAttribute', objectId: child.id, id, name, logicalType, index: index++, fields: { ...sizes, keyRole: 'primary', fkOf } });
+    // In the order of the parent's key: before the attribute of a later column that is in the key already.
+    const later = child.attributes.findIndex((x) => x.keyRole === 'primary' && found.indexOf(x) > k);
+    const added = ops.filter((o) => o.op === 'addAttribute').length;
+    ops.push({ op: 'addAttribute', objectId: child.id, id, name, logicalType, index: later < 0 ? index++ : Math.min(index++, later + added), fields: { ...sizes, keyRole: 'primary', fkOf } });
     // The column keeps the name and type it has now, unless another column of the child has that name.
     const clash = table.columns.some((c) => c.role !== 'foreignKey' && c.name.toLowerCase() === pair.column.toLowerCase());
     const over = {

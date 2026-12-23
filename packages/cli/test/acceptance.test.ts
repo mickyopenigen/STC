@@ -661,4 +661,20 @@ describe('identifying links (D75, #217)', () => {
     const sql = readdirSync(join(dir, 'build'), { recursive: true, encoding: 'utf8' }).map((f) => f.split(sep).join('/')).filter((f) => f.endsWith('.sql')).sort();
     expectGolden(import.meta.url, 'identifying.ddl.sql', sql.map((f) => read(`build/${f}`)).join('\n'));
   });
+
+  it('stc set supertype: a kind of an object that keeps history stays in the key of its child (#296)', async () => {
+    const FILE = 'lending.model.json';
+    await stc('init', 'Lending');
+    for (const [name, id] of [['Loan', 'obj_loan'], ['Bridging loan', 'obj_bridging_loan'], ['Fee', 'obj_fee']] as const) {
+      await stc('add', 'entity', FILE, name);
+      await stc('add', 'attribute', FILE, `${name} no`, '--object', id, '--logical-type', 'string');
+      await stc('set', FILE, `${name}.${name} no`, 'keyRole=primary');
+    }
+    write('ops.json', JSON.stringify([{ op: 'setPhysicalization', target: 'obj_loan', physicalization: { pattern: '1:1', history: 'scd2' } }]));
+    expect((await stc('apply', FILE, 'ops.json')).exitCode).toBe(0);
+    expect((await stc('add', 'rel', FILE, 'costs', '--from', 'obj_bridging_loan', '--to', 'obj_fee', '--cardinality', '1:N', '--identifying')).exitCode).toBe(0);
+    expect((await stc('set', FILE, 'Bridging loan', 'supertype=obj_loan')).exitCode).toBe(0);
+    expect((await stc('show', FILE)).stdout).toContain("part of Fee's key");
+    expect((await json('validate', FILE)).result.exitCode).toBe(0);
+  });
 });

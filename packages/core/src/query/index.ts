@@ -16,7 +16,7 @@ export { namePins, unpinOps, type NamePin } from '../physicalize/pins.js';
 
 /** The identifying gesture (D75): the FK of a relationship as part of the child's key. */
 export { previewRename, renameEffect, type PhysicalRename } from '../workflows/renames.js';
-export { identifyingBlocked, setIdentifying } from '../workflows/identifying.js';
+export { identifyingBlocked, keepIdentifying, setIdentifying } from '../workflows/identifying.js';
 
 /** What making an object a kind of another does to how the tree is stored (D78). */
 export { kindEffect, type KindEffect } from '../workflows/kinds.js';
