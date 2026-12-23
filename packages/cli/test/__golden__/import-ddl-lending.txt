@@ -15,3 +15,4 @@ Changed:
 Proposed, please review:
   repayment: CHECK (channel IN ('BRANCH', 'ONLINE', 'DIRECT_DEBIT')): Proposed the code list Channel; review its labels.
 Harmless (only names or order differ): 4 renamed constraint(s), 1 table(s) with reordered columns.
+2 table and column names kept as in the source. To let them follow the names in the model, run stc unpin "a.model.json", or import with --unpin.

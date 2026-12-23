@@ -1,0 +1,86 @@
+Usage: stc apply [options] <file> <ops>
+
+apply a JSON op batch (a file, or - for stdin), all or nothing; stc apply --help
+lists the ops
+
+Options:
+  --json            print the result envelope as canonical JSON
+  --dry-run         validate and apply in memory; write nothing
+  --no-physicalize  leave the physical layer as it was (a model edit
+                    re-physicalizes by default)
+  -h, --help        display help for command
+
+The ops file is a JSON array. The whole batch is applied, or nothing. stc show <file> lists the IDs.
+
+Rename an attribute (stc rename does this by name):
+  [
+    {"op":"updateAttribute","id":"att_full_name","set":{"name":"Customer name"}}
+  ]
+
+Link two objects:
+  [
+    {"op":"addRelationship","name":"holds","from":"obj_customer","to":"obj_loan","cardinality":"1:N"}
+  ]
+
+Add a code list and use it for an attribute:
+  [
+    {"op":"addVvl","id":"vvl_loan_status","name":"Loan status","values":[{"code":"OPEN","label":"Open"},{"code":"CLOSED","label":"Closed"}]},
+    {"op":"assignVvl","attributeId":"att_status","vvlRef":"vvl_loan_status"}
+  ]
+
+Operations on a model, with [optional] fields; unset takes a list of field names to clear:
+  addObject           name layers [id] [fields] [attributes] [physicalization];
+                      fields takes description, realizes, grain, supertype,
+                      volumeEstimate, temporalPattern, rules, tags
+  updateObject        id [set] [unset]; set takes description, realizes, grain,
+                      supertype, volumeEstimate, temporalPattern, rules, tags,
+                      name
+  removeObject        id
+  addAttribute        objectId name logicalType [id] [index] [fields]; fields
+                      takes businessName, description, synonyms, length,
+                      precision, scale, nullable, keyRole, vvlRef, fkOf, min,
+                      max, pattern, unique, default, distribution,
+                      applicableWhen, derivation, classification, owner,
+                      steward, sourceLineage
+  updateAttribute     id [set] [unset]; set takes businessName, description,
+                      synonyms, length, precision, scale, nullable, keyRole,
+                      vvlRef, fkOf, min, max, pattern, unique, default,
+                      distribution, applicableWhen, derivation, classification,
+                      owner, steward, sourceLineage, name, logicalType
+  removeAttribute     id
+  moveAttribute       id toObjectId index
+  addRelationship     name from to cardinality [id] [description] [fromOptional]
+                      [toOptional]
+  updateRelationship  id [set] [unset]; set takes name, description, from, to,
+                      cardinality, fromOptional, toOptional
+  removeRelationship  id
+  addVvl              name [id] [description] [values]
+  updateVvl           id [set] [unset]; set takes name, description
+  removeVvl           id
+  addVvlValue         vvlId code [index] [fields]; fields takes label,
+                      description, status, effectiveFrom, effectiveTo, parent,
+                      weight
+  updateVvlValue      vvlId code [set] [unset]; set takes label, description,
+                      status, effectiveFrom, effectiveTo, parent, weight
+  moveVvlValue        vvlId code index
+  deprecateVvlValue   vvlId code [effectiveTo]
+  removeVvlValue      vvlId code
+  assignVvl           attributeId vvlRef
+  setPhysicalization  target physicalization
+  setLayers           id layers
+  setLayout           diagramId nodes
+  addDiagram          name [id] [nodes] [tags]
+  updateDiagram       id [set] [unset]; set takes name, tags
+  removeDiagram       id
+  addImport           model vvls
+  removeImport        model
+  updateSettings      [set] [unset]; set takes ddl
+
+Operations on registry.json:
+  addModel     id path [ontology] [dq]
+  removeModel  id
+  addLink      from to relationship cardinality [id] [fromOptional] [toOptional]
+               [physicalization]
+  removeLink   id
+
+stc schema ops prints the exact format of every field.

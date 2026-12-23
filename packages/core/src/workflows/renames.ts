@@ -1,5 +1,8 @@
 // What a rename does to table and column names (D79). Shared by the CLI and the canvas; it only reads the model.
 import type { ModelDoc, ModelObject, ModelOp, PhysicalObject } from '@stc/schema';
+import { applyOps } from '../doc/engine.js';
+import type { OpContext } from '../doc/kind.js';
+import { modelKind } from '../model/kind.js';
 import { physicalize } from '../physicalize/engine.js';
 import { patternOf } from '../physicalize/patterns/subtype.js';
 import { fkMappings } from '../query/index.js';
@@ -24,6 +27,12 @@ export function physicalRenames(before: readonly PhysicalObject[], after: readon
       return to === undefined || to === x.name ? [] : [{ kind: x === t ? 'table' : 'column', id: x.id, table: t.name, from: x.name, to }];
     }),
   );
+}
+
+/** Every stored table and column that `ops` give another name; none when they do not apply. */
+export function batchRenames(doc: ModelDoc, ops: readonly ModelOp[], ctx: OpContext = {}): PhysicalRename[] {
+  const r = applyOps(doc, ops, modelKind, ctx);
+  return r.ok ? physicalRenames(doc.physical, physicalize(r.doc, ctx.registry).physical) : [];
 }
 
 /** The model after a rename batch: the new name, and any change of name pins that goes with it. */

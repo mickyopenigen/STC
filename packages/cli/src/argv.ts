@@ -1,6 +1,7 @@
 import { Command, CommanderError, Help } from 'commander';
 import { builtinTargets, createTargetRegistry, type CompileTarget, type TargetRegistry } from '@stc/generators';
 import { execute, usage, type CommandResult, type CommandSpec } from './command.js';
+import { applyHelp } from './apply-help.js';
 import * as c from './commands.js';
 import { createNodeHost, type Host } from './host.js';
 import { renderHuman, renderJson } from './render.js';
@@ -116,13 +117,14 @@ export async function runCli(
   leaf(program, 'show <file>', 'print a model', c.show, (file: string, o: object) => ({ file, ...o }))
     .option('--logical', 'the logical model view: leave out the generated physical layer and the diagrams')
     .option('--object <id>', 'one object only');
-  leaf(program, 'apply <file> <ops>', 'apply a JSON op batch (a file, or - for stdin; stc schema ops prints the format), all or nothing', c.apply, (file: string, ops: string, o: object) => ({
+  leaf(program, 'apply <file> <ops>', 'apply a JSON op batch (a file, or - for stdin), all or nothing; stc apply --help lists the ops', c.apply, (file: string, ops: string, o: object) => ({
     file,
     ops,
     ...o,
   }))
     .option('--dry-run', 'validate and apply in memory; write nothing')
-    .option('--no-physicalize', 'leave the physical layer as it was (a model edit re-physicalizes by default)');
+    .option('--no-physicalize', 'leave the physical layer as it was (a model edit re-physicalizes by default)')
+    .addHelpText('after', applyHelp);
 
   leaf(program, 'physicalize [file]', 'regenerate the physical layer of a model, or of every registry model', c.physicalize, (file: string | undefined, o: object) =>
     file === undefined ? o : { file, ...o },
@@ -166,10 +168,21 @@ export async function runCli(
     .option('--id <id>');
 
   const TARGET = 'by ID, by name, or as Object.Attribute';
-  leaf(program, 'rename <file> <target> <name>', `rename an object, attribute, relationship or code list, found ${TARGET}`, c.rename, (file: string, target: string, name: string, o: object) => ({ file, target, name, ...o }))
+  leaf(program, 'rename <file> [target] [name]', `rename an object, attribute, relationship or code list, found ${TARGET}; or many at once with --map`, c.rename, (file: string, target: string | undefined, name: string | undefined, o: object) => ({
+    file,
+    ...(target === undefined ? {} : { target }),
+    ...(name === undefined ? {} : { name }),
+    ...o,
+  }))
+    .option('--map <names>', 'rename many at once, all or nothing: a file with "old name,new name" per line, e.g. a spreadsheet saved as CSV')
     .option('--physical', 'rename the table or column too when its name is pinned')
     .option('--keep-physical', 'keep the table and column names as they are, by pinning them')
     .option('--dry-run', 'report the change; write nothing');
+  leaf(program, 'unpin <file> [names...]', `let table and column names that were kept, e.g. by an import, follow the names in the model again; for the whole model, or for objects (with their columns), attributes and relationships, found ${TARGET}`, c.unpin, (file: string, names: string[], o: object) => ({
+    file,
+    ...(names.length ? { names } : {}),
+    ...o,
+  })).option('--dry-run', 'report the change; write nothing');
   leaf(program, 'set <file> <target> <field=value...>', `set fields of one element, found ${TARGET}; field= clears one; identifying=true|false puts a relationship's foreign key in the child's key`, c.set, (file: string, target: string, fields: string[], o: object) => ({
     file,
     target,
@@ -208,14 +221,16 @@ export async function runCli(
   leaf(imp, 'ddl <file>', 'import Databricks DDL (CREATE TABLE/VIEW, ALTER TABLE ADD CONSTRAINT) into a new or existing model', c.importDdl, (file: string, o: object) => ({ file, ...o }))
     .option('--into <model>', 'add to this existing model file')
     .option('--out <file>', 'new model file (default <id>.model.json)')
-    .option('--id <modelId>', "new model's ID (default the first table's schema)");
+    .option('--id <modelId>', "new model's ID (default the first table's schema)")
+    .option('--unpin', 'let table and column names follow the names in the model, instead of keeping the old ones');
   leaf(imp, 'unity-catalog', 'import a Unity Catalog schema via read-only information_schema queries (Databricks SQL Statement API)', c.importUnityCatalog, (o: object) => o)
     .option('--warehouse <id>', 'SQL warehouse ID (required)')
     .option('--catalog <catalog>', '(required)')
     .option('--schema <schema>', '(required)')
     .option('--into <model>', 'add to this existing model file')
     .option('--out <file>', 'new model file (default <id>.model.json)')
-    .option('--id <modelId>', "new model's ID (default the schema)");
+    .option('--id <modelId>', "new model's ID (default the schema)")
+    .option('--unpin', 'let table and column names follow the names in the model, instead of keeping the old ones');
   leaf(program, 'schema <name>', 'print a published JSON Schema', c.schema, (name: string) => ({ name }));
   leaf(program, 'explain [code]', "a diagnostic code's severity, fix and explanation; every code when none is given", c.explain, (code: string | undefined) =>
     code === undefined ? {} : { code },

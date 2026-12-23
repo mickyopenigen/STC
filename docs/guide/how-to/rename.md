@@ -64,9 +64,11 @@ $ stc apply product/product.model.json ops.json
 $ stc rename product/product.model.json Loan "Loan agreement"
 Renamed Loan to Loan agreement.
 The table keeps its pinned name loan. Run stc rename "product/product.model.json" obj_loan "Loan agreement" --physical to rename the table too.
+To let every pinned name follow, run stc unpin "product/product.model.json".
 $ stc rename product/product.model.json Principal "Amount borrowed"
 Renamed Loan agreement.Principal to Amount borrowed.
 The column keeps its pinned name principal. Run stc rename "product/product.model.json" att_principal "Amount borrowed" --physical to rename the column too.
+To let every pinned name follow, run stc unpin "product/product.model.json".
 ```
 
 Add `--physical` to rename the table or column as well. `--dry-run` shows what would happen without changing the file.
@@ -75,7 +77,39 @@ Import pins the names that STC would not have made itself, such as `CustMaster`.
 
 ## Remove the pins
 
-To let every table and column follow the names in the model again, run **STC: Unpin Table and Column Names** in VS Code.
+To let every table and column follow the names in the model again, run **STC: Unpin Table and Column Names** in VS Code, or `stc unpin` in a terminal. Partitioning, types and other table settings stay as they are.
+
+```console
+$ stc unpin product/product.model.json
+1 table and 1 column now follow the names in the model:
+  loan → loan_agreement (principal → amount_borrowed)
+If these tables are deployed, an alter script renames them there: stc compile ddl-databricks --mode alter.
+```
+
+Name objects, attributes or relationships to do it only for those: `stc unpin <file> Loan "Account.Opened on"`. An object includes all its columns. If two columns would get the same name, the old name stays and STC tells you.
+
+## Rename many things at once
+
+Write the old and new names in a file, one pair per line. A spreadsheet with two columns, saved as CSV, works too:
+
+<!-- file: names.csv -->
+```csv
+old,new
+Account,Deposit account
+Account.Opened on,Opening date
+Loan agreement,Loan
+```
+
+```console
+$ stc rename product/product.model.json --map names.csv
+Renamed 3 names from names.csv.
+2 tables and 1 column renamed too:
+  account → deposit_account (opened_on → opening_date)
+  loan_agreement → loan
+If these tables are deployed, an alter script renames them there: stc compile ddl-databricks --mode alter.
+```
+
+Either every name changes or none does. The order of the lines does not matter, and two names can be swapped. Foreign key columns follow the key they point to. Pinned names stay unless you add `--physical`. If a line cannot be used, STC says which one and why.
 
 ## If the table is already deployed
 

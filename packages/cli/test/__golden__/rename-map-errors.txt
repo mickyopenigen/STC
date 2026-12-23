@@ -1,0 +1,4 @@
+names.csv
+  error CLI_USAGE: line 3: PMT.LN_REF is a foreign key column. It is generated from LN_MST.LN_NO and gets its name there, so remove this line.
+  error CLI_USAGE: line 4: BRNCH_CD is the name of 3 things. Use one of: BRNCH_MST.BRNCH_CD, BRW_MST.BRNCH_CD, LN_MST.BRNCH_CD.
+  error CLI_USAGE: line 5: the model has no NOPE. Use the name of an object, relationship or code list, or Object.Attribute; stc show lists them.

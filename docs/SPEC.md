@@ -111,6 +111,7 @@ Pieces:
 | D79 | **A rename says when it renames a table or column too** (#270, Mike 2026-12-22; extends D76). Import keeps pinning only names that differ from the generated ones. Any rename whose unpinned table or column name would change reports old name → new name, imported model or not, and offers to keep the old name, which adds the pin. *Built (engineering detail, DEFAULT):* core's `renameEffect` works out the list for the canvas and the CLI by comparing generated names by ID, limited to what is in the stored `physical`; it includes the surrogate key column and foreign key columns in other tables. Keeping pins every one of them, so a kept rename changes no physical name. Canvas: the D76 prompt, focused on Keep, one batch and one undo; placeholder names ("New object", "New attribute") do not ask. CLI: `stc rename` reports it (`data.renamed`) and `--keep-physical` keeps the names; no interactive prompt. No format change | LOCKED |
 | D80 | **The load fills the surrogate key** (#269, Mike 2026-12-22). STC creates the surrogate key column; the team's own load fills it. The DDL stays a plain `BIGINT` (`identity`) or `STRING` (`uuid`), with no `GENERATED ALWAYS AS IDENTITY` and no default. The stored values `identity`, `uuid` and `none` stay, so no format change; the canvas calls them **Number**, **UUID** and **None**, and no label, help, schema description, problem text or guide page may suggest that STC or the database generates the value | LOCKED |
 | D81 | **A Hash kind of surrogate key** (#278, Mike 2026-12-22; extends D80). `hash` joins `identity`, `uuid` and `none` as a surrogate-key strategy, per object and in `settings.surrogateKey`: a `STRING NOT NULL` column, named like the others, that the load fills; the canvas calls it **Hash**. Its type is the one for `string`, so foreign keys and kinds take that type. STC generates no hashing code and has no setting for the algorithm, length or input columns. Help and guide say that on a table with history the hash must cover the business key plus the version start, or versions share a key. Additive: model `formatVersion` 1.13 (D56) | LOCKED |
+| D82 | **Imported tables follow clean names from the command line, in bulk** (#298, Mike 2026-12-23; extends D76, D79). *Decided:* one command lets pinned names follow the model again, for the whole model or named elements, keeping every other table setting; the same choice at import; many renames as one all-or-nothing batch from a file, with the choice to carry them through to tables and columns; help with worked examples; warnings with one cause read as one. Imports and `stc rename` still keep old names unless asked. *Engineering:* `stc unpin <file> [names...]` keeps and reports a pin whose generated name would clash or would split a column that foreign keys share. `stc import … --unpin` drops only the pins that import made. `stc rename --map` reads `old,new` per line (comma, semicolon or tab); every old name is read against the model before the batch, so order does not matter and names can be swapped; a declared foreign key attribute (`fkOf`) with its key's old name follows the key, and with `--physical` so do pinned foreign key columns. More than three warnings of one code in a file print as one item; `--json` lists each. No format change | LOCKED |
 | D28 | Names: STC (product, CLI `stc`), Noosphere (ontology layer), Cogitator (oracle generator), Servitors (agents, internal only). Trademark check before any commercial release | LOCKED |
 
 ## 3. Architecture (DEFAULT)
@@ -285,6 +286,8 @@ stc context [--question "…"] --json
 stc apply <file> <ops.json|-> [--dry-run]                   # D57; - reads stdin (#197); over MCP ops are inline
 stc add entity|attribute|vvl|rel …
 stc rename <file> <name|id> <new name> [--physical | --keep-physical] [--dry-run]   # --physical: a pinned table/column name follows (#225, D76); --keep-physical: pin the names that would change (D79)
+stc rename <file> --map <names.csv> [--physical] [--dry-run]   # many at once, all or nothing: "old name,new name" per line (#298, D82)
+stc unpin <file> [name|id ...] [--dry-run]     # pinned table/column names follow the model again; the whole model without names (#298, D82)
 stc set <file> <name|id> <field=value…> [--dry-run]         # #225
 stc physicalize <file|--registry> [--check]                 # --registry: D44
 stc registry add|link|list
@@ -294,7 +297,7 @@ stc cogitator <file|--registry> --rows N --seed S [--include-violations] --out �
 stc cogitator answer <questions.json>
 stc compile ddl-databricks <file> [--mode create|alter --from <ref>]   # stc compile <targetId> (D35); alter: expand + contract files (D69)
 stc compile noosphere-metric-view|noosphere-ossie|noosphere-ttl|noosphere-jsonld <file>
-stc import ddl <file.sql> | stc import unity-catalog --warehouse <id> --catalog <c> --schema <s>
+stc import ddl <file.sql> | stc import unity-catalog --warehouse <id> --catalog <c> --schema <s> [--unpin]
 stc publish --registry --out site/
 stc diff <a> <b> --format json|markdown|html
 stc schema <name>                           # print a published JSON Schema (D57)

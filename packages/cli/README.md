@@ -15,7 +15,7 @@ The examples use the fictional retail-lending fixture in `test/fixtures/lending/
   for that file that clears the diagnostic (run `stc physicalize` after it when `physicalize` is set; `"required"` means the fix is only good if that succeeds). A fix for an
   `OP_*` code includes the failing op and replaces it in its batch. `stc explain <CODE>` prints the long form.
 - **Human diagnostics** are grouped by file: `severity CODE path (op n): message`, then an indented `fix:` line (the
-  hint, else the code's generic fix).
+  hint, else the code's generic fix). More than three warnings of one code in a file print as one item with the first three; `--json` lists every one.
 - **Registry:** `--registry <path>` names `registry.json`; a bare `--registry` finds it by walking up from the file
   (or the cwd). `apply`, `add`, `rename` and `set` always check a model against the `registry.json` found by walking up, if there is one.
 - Human output goes to stdout on success and stderr on failure.
@@ -178,6 +178,8 @@ $ stc show product/product.model.json --object obj_account --json
 
 ### `stc apply <file> <ops.json|-> [--dry-run] [--no-physicalize]`
 
+`stc apply --help` has worked examples and lists every op with its fields.
+
 Applies a JSON op batch (`stc schema ops`) to a model or registry, all or nothing. On success `data` has the
 ops as applied (with assigned IDs) and their exact `inverse`. On failure nothing is written and each
 diagnostic names the failing op's `opIndex`. `--dry-run` does everything except the write.
@@ -337,6 +339,7 @@ a new, empty table.
 $ stc rename product/product.model.json Account "Deposit account"      # its table is pinned as acct_mst
 Renamed Account to Deposit account.
 The table keeps its pinned name acct_mst. Run stc rename "product/product.model.json" obj_account "Deposit account" --physical to rename the table too.
+To let every pinned name follow, run stc unpin "product/product.model.json".
 
 $ stc rename product/product.model.json Branch Office --dry-run        # nothing pinned
 Dry run: Renamed Branch to Office.
@@ -393,6 +396,308 @@ Each entry of `renamed` names the table it is in, by its old name:
 
 ```json
 { "from": "branch_sk", "id": "col_account__branch_sk", "kind": "column", "table": "account", "to": "office_sk" }
+```
+
+#### Many at once: `stc rename <file> --map <names.csv> [--physical] [--dry-run]`
+
+The file has one `old name,new name` per line; a spreadsheet with two columns, saved as CSV, works. Semicolons and tabs
+work too. A first line `old,new`, empty lines and lines that start with `#` are skipped. The old name is what `<target>`
+takes, or the name in the database (`table` or `table.column`):
+
+```text
+old,new
+LN_MST,Loan
+LN_MST.LN_NO,Loan number
+LN_MST.STRT_DT,Start date
+```
+
+It is one batch: all names change or none does. Old names are read before anything changes, so the order of the lines
+does not matter and two names can be swapped. Foreign keys follow: an attribute that is a foreign key and has the name of
+the key it points to gets the key's new name, unless a line names it. `--physical` lets pinned tables and columns follow,
+foreign key columns too; other table settings, such as partitioning, stay.
+
+```text
+$ stc rename m.model.json --map names.csv --physical --dry-run
+Dry run: Renamed 13 names from names.csv.
+Also renamed, with the key they point to: BRW_MST.BRNCH_CD → Branch code, LN_MST.BRNCH_CD → Branch code.
+4 tables and 13 columns renamed too:
+  BRNCH_MST → branch (BRNCH_CD → branch_code, BRNCH_NM → branch_name)
+  BRW_MST → borrower (BRNCH_CD → branch_code, BRW_NO → borrower_number, FULL_NM → full_name)
+  LN_MST → loan (LN_NO → loan_number, BRW_NO → borrower_number, BRNCH_CD → branch_code, ORIG_AMT → original_amount, STRT_DT → start_date)
+  PMT → payment (PMT_ID → payment_id, LN_REF → loan_number, PMT_DT → payment_date)
+If these tables are deployed, an alter script renames them there: stc compile ddl-databricks --mode alter.
+```
+
+A line that cannot be used is a usage error (exit 2) with its number and the reason; all of them are listed at once. Names
+that clash are refused (exit 1) with the lines they come from. Either way the file stays as it was.
+
+```text
+$ stc rename m.model.json --map names.csv
+names.csv
+  error CLI_USAGE: line 3: PMT.LN_REF is a foreign key column. It is generated from LN_MST.LN_NO and gets its name there, so remove this line.
+  error CLI_USAGE: line 4: BRNCH_CD is the name of 3 things. Use one of: BRNCH_MST.BRNCH_CD, BRW_MST.BRNCH_CD, LN_MST.BRNCH_CD.
+  error CLI_USAGE: line 5: the model has no NOPE. Use the name of an object, relationship or code list, or Object.Attribute; stc show lists them.
+```
+
+`data.names` has an entry per renamed element; `pinned` and `renamed` are as above.
+
+```json
+$ stc rename m.model.json --map names.csv --json
+{
+  "ok": true,
+  "exitCode": 0,
+  "data": {
+    "applied": [
+      {
+        "id": "obj_pmt",
+        "op": "updateObject",
+        "set": {
+          "name": "Payment"
+        }
+      },
+      {
+        "id": "att_pmt_dt",
+        "op": "updateAttribute",
+        "set": {
+          "name": "Paid on"
+        }
+      }
+    ],
+    "changed": true,
+    "dryRun": false,
+    "inverse": [
+      {
+        "id": "att_pmt_dt",
+        "op": "updateAttribute",
+        "set": {
+          "name": "PMT_DT"
+        }
+      },
+      {
+        "id": "obj_pmt",
+        "op": "updateObject",
+        "set": {
+          "name": "PMT"
+        }
+      }
+    ],
+    "names": [
+      {
+        "from": "PMT",
+        "id": "obj_pmt",
+        "kind": "object",
+        "line": 1,
+        "to": "Payment"
+      },
+      {
+        "from": "PMT.PMT_DT",
+        "id": "att_pmt_dt",
+        "kind": "attribute",
+        "line": 2,
+        "to": "Paid on"
+      }
+    ],
+    "physicalChanges": [],
+    "physicalized": true,
+    "pinned": [
+      {
+        "kind": "table",
+        "name": "PMT"
+      },
+      {
+        "kind": "column",
+        "name": "PMT_DT"
+      }
+    ],
+    "renamed": []
+  },
+  "diagnostics": [],
+  "writes": [
+    "m.model.json"
+  ]
+}
+```
+
+### `stc unpin <file> [names...] [--dry-run]`
+
+Lets table and column names that were kept, by `stc import` for example, follow the names in the model again. Without names
+it does so for the whole model. A name is an ID, an exact name or `<object name>.<attribute name>`: an object covers its
+table and every column in it, a relationship its link table and foreign key columns. Only names change; partitioning,
+clustering, types and other table settings stay. Names pinned on a registry link stay too, since they live in `registry.json`.
+
+An old name stays, and `data.kept` says why, when the model is not valid without it, for example because two columns would
+get the same name. That is not an error.
+
+```text
+$ stc unpin m.model.json PMT LN_MST.STRT_DT --dry-run
+Dry run: 1 table and 4 columns now follow the names in the model:
+  LN_MST (STRT_DT → strt_dt)
+  PMT → pmt (PMT_ID → pmt_id, LN_REF → LN_NO, PMT_DT → pmt_dt)
+If these tables are deployed, an alter script renames them there: stc compile ddl-databricks --mode alter.
+```
+
+```json
+$ stc unpin m.model.json PMT --json
+{
+  "ok": true,
+  "exitCode": 0,
+  "data": {
+    "applied": [
+      {
+        "op": "setPhysicalization",
+        "physicalization": {
+          "params": {
+            "clusterBy": [
+              "att_pmt_dt"
+            ]
+          },
+          "pattern": "1:1"
+        },
+        "target": "obj_pmt"
+      },
+      {
+        "op": "setPhysicalization",
+        "physicalization": null,
+        "target": "rel_ln_mst_pmt"
+      }
+    ],
+    "changed": true,
+    "dryRun": false,
+    "inverse": [
+      {
+        "op": "setPhysicalization",
+        "physicalization": {
+          "params": {
+            "fkColumns": [
+              {
+                "attr": "att_ln_no",
+                "end": "from",
+                "name": "LN_REF"
+              }
+            ]
+          }
+        },
+        "target": "rel_ln_mst_pmt"
+      },
+      {
+        "op": "setPhysicalization",
+        "physicalization": {
+          "params": {
+            "clusterBy": [
+              "att_pmt_dt"
+            ],
+            "columns": [
+              {
+                "attr": "att_pmt_id",
+                "physicalName": "PMT_ID"
+              },
+              {
+                "attr": "att_pmt_dt",
+                "physicalName": "PMT_DT"
+              }
+            ],
+            "tableName": "PMT"
+          },
+          "pattern": "1:1"
+        },
+        "target": "obj_pmt"
+      }
+    ],
+    "kept": [],
+    "physicalChanges": [
+      {
+        "entity": "physicalObject",
+        "fields": [
+          {
+            "after": "pmt",
+            "before": "PMT",
+            "path": "/name"
+          }
+        ],
+        "id": "tbl_pmt",
+        "kind": "changed",
+        "section": "physical"
+      },
+      {
+        "entity": "physicalColumn",
+        "fields": [
+          {
+            "after": "LN_NO",
+            "before": "LN_REF",
+            "path": "/name"
+          }
+        ],
+        "id": "col_pmt__ln_no",
+        "kind": "changed",
+        "parentId": "tbl_pmt",
+        "section": "physical"
+      },
+      {
+        "entity": "physicalColumn",
+        "fields": [
+          {
+            "after": "pmt_dt",
+            "before": "PMT_DT",
+            "path": "/name"
+          }
+        ],
+        "id": "col_pmt__pmt_dt",
+        "kind": "changed",
+        "parentId": "tbl_pmt",
+        "section": "physical"
+      },
+      {
+        "entity": "physicalColumn",
+        "fields": [
+          {
+            "after": "pmt_id",
+            "before": "PMT_ID",
+            "path": "/name"
+          }
+        ],
+        "id": "col_pmt__pmt_id",
+        "kind": "changed",
+        "parentId": "tbl_pmt",
+        "section": "physical"
+      }
+    ],
+    "physicalized": true,
+    "renamed": [
+      {
+        "from": "PMT",
+        "id": "tbl_pmt",
+        "kind": "table",
+        "table": "PMT",
+        "to": "pmt"
+      },
+      {
+        "from": "PMT_ID",
+        "id": "col_pmt__pmt_id",
+        "kind": "column",
+        "table": "PMT",
+        "to": "pmt_id"
+      },
+      {
+        "from": "LN_REF",
+        "id": "col_pmt__ln_no",
+        "kind": "column",
+        "table": "PMT",
+        "to": "LN_NO"
+      },
+      {
+        "from": "PMT_DT",
+        "id": "col_pmt__pmt_dt",
+        "kind": "column",
+        "table": "PMT",
+        "to": "pmt_dt"
+      }
+    ]
+  },
+  "diagnostics": [],
+  "writes": [
+    "m.model.json"
+  ]
+}
 ```
 
 ### `stc set <file> <target> <field=value...> [--dry-run]`
@@ -985,7 +1290,7 @@ main.product;` and so on), deploy models that others reference first (for the ex
 statements. Informational PK/FK constraints need Unity Catalog. Re-running fails on existing tables by design:
 create mode never replaces a table.
 
-### `stc import ddl <file.sql> [--out <file> --id <modelId> | --into <model>]`
+### `stc import ddl <file.sql> [--out <file> --id <modelId> | --into <model>] [--unpin]`
 
 Imports Databricks DDL (`CREATE TABLE`, `CREATE VIEW`, `ALTER TABLE … ADD CONSTRAINT`) as **logical** objects
 (D29). It parses text only; it never connects to a database. The import is a batch of model ops (validate → apply →
@@ -1003,6 +1308,9 @@ physicalize → validate), so nothing is written unless the result is valid and 
   `col IS NULL OR` is understood. A nullable column whose CHECK lacks it is reported as `changed`, because the
   generated CHECK allows NULL.
 - A new model keeps the first table's catalog and schema in `settings.ddl` when they are not the defaults (D74).
+- `--unpin` lets the tables and columns it imports follow the names in the model at once, like `stc unpin`; `data` then has `renamed`
+  and `kept`. Without it, names that STC would write differently stay as in the source, because deployed tables depend on them,
+  and the report says how many. The differences are always counted before the names change.
 - Without `--into` it writes a new model file (`--out`, default `<id>.model.json`; `--id`, default the first
   table's schema) and refuses to overwrite one. `--into` adds only the tables its physical layer does not already
   have.
@@ -1021,6 +1329,7 @@ Changed:
 Proposed, please review:
   REMINDER: CHECK (STAT_CD IN ('OPEN', 'SENT')): Proposed the code list STAT_CD; review its labels.
 Harmless (only names or order differ): 12 renamed constraint(s), 1 table(s) with reordered columns.
+17 table and column names kept as in the source. To let them follow the names in the model, run stc unpin "lending/lending.model.json", or import with --unpin.
 ```
 
 With `--json`, `unmapped` lists what could not be carried as written: views, cross-model FKs (they need `stc registry link`), an FK whose key or clustering column has
@@ -1074,9 +1383,9 @@ $ stc import ddl build/deploy.sql --out product/product.model.json --id product 
 }
 ```
 
-### `stc import unity-catalog --warehouse <id> --catalog <c> --schema <s> [--out <file> --id <modelId> | --into <model>]`
+### `stc import unity-catalog --warehouse <id> --catalog <c> --schema <s> [--out <file> --id <modelId> | --into <model>] [--unpin]`
 
-Imports a Unity Catalog schema the same way as `stc import ddl` (same planner, same plain and `--json` reports, same `--into`/`--out`/`--id`
+Imports a Unity Catalog schema the same way as `stc import ddl` (same planner, same plain and `--json` reports, same `--into`/`--out`/`--id`/`--unpin`
 rules; `--id` defaults to the schema). It reads `information_schema` (`tables`, `columns`, `table_constraints`,
 `key_column_usage`, `referential_constraints`) with four read-only `SELECT` statements through the Databricks SQL
 Statement API on the given SQL warehouse; it never writes to the workspace. Partition columns come from

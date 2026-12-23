@@ -1,0 +1,4 @@
+Dry run: 1 table and 4 columns now follow the names in the model:
+  LN_MST (STRT_DT → strt_dt)
+  PMT → pmt (PMT_ID → pmt_id, LN_REF → LN_NO, PMT_DT → pmt_dt)
+If these tables are deployed, an alter script renames them there: stc compile ddl-databricks --mode alter.

@@ -31,6 +31,7 @@ $ stc import ddl lending.sql --out lending.model.json
 Imported into lending.model.json (model lending, 8 op(s)).
 0 lost, 0 changed, 0 proposed, 3 harmless difference(s).
 Harmless (only names or order differ): 3 renamed constraint(s).
+3 table and column names kept as in the source. To let them follow the names in the model, run stc unpin "lending.model.json", or import with --unpin.
 $ stc show lending.model.json
 lending (lending)
 obj_custmaster  CustMaster  [logical]
@@ -55,10 +56,44 @@ In VS Code, the report is in the **STC** output channel.
 
 ## After the import
 
-1. **Rename objects and attributes** to words people use. Table and column names that STC would not have made itself, such as `CustMaster`, are pinned, so they stay. Others, such as `loan`, change with the object. STC tells you when a rename changes one and lets you keep it: see [Rename an object or attribute](rename.md).
+1. **Rename objects and attributes** to words people use, [many at once](rename.md#rename-many-things-at-once) if you like. Table and column names that STC would not have made itself, such as `CustMaster`, are pinned, so they stay. Others, such as `loan`, change with the object. STC tells you when a rename changes one and lets you keep it: see [Rename an object or attribute](rename.md).
 2. **Add missing keys.** A table without a `PRIMARY KEY` gives an object without a key. Set [**Key**](../concepts/keys.md#business-key) on the attributes.
 3. **Add missing relationships.** STC makes one for each `FOREIGN KEY` in the file. If the column is already there, [use it as the foreign key](use-an-existing-attribute-as-foreign-key.md).
 4. **Compile and compare.** [Compile the model](compile-ddl.md) and check the SQL against the original.
+
+## Let the tables follow the names in the model
+
+An import keeps the old table and column names, because your deployed tables have them. If you want new names in the database too, add `--unpin` to the import, or run [`stc unpin`](rename.md#remove-the-pins) later. This takes a legacy schema to clean names in four commands, with [the new names in a file](rename.md#rename-many-things-at-once):
+
+<!-- file: names.csv -->
+```csv
+old,new
+CustMaster,Customer
+CustMaster.CustNo,Customer number
+CustMaster.FullName,Full name
+```
+
+```console
+$ stc import ddl lending.sql --out clean.model.json --unpin
+Imported into clean.model.json (model lending, 8 op(s)).
+0 lost, 0 changed, 0 proposed, 3 harmless difference(s).
+Harmless (only names or order differ): 3 renamed constraint(s).
+1 table and 3 columns now follow the names in the model:
+  CustMaster → custmaster (CustNo → custno, FullName → fullname)
+  loan (CustNo → custno)
+$ stc rename clean.model.json --map names.csv
+Renamed 3 names from names.csv.
+1 table and 3 columns renamed too:
+  custmaster → customer (custno → customer_number, fullname → full_name)
+  loan (custno → customer_number)
+If these tables are deployed, an alter script renames them there: stc compile ddl-databricks --mode alter.
+$ stc validate clean.model.json
+1 file(s) valid.
+$ stc compile ddl-databricks clean.model.json --out clean
+Compiled 3 artifact(s) with ddl-databricks into clean.
+```
+
+Partitioning, clustering and column types stay as they were.
 
 ## Add tables to an existing model
 
