@@ -212,7 +212,7 @@ describe('physical key tags', () => {
 
   it('PK tooltips say what the key is and what references it, or that nothing does yet', () => {
     expect(cols(customer, 'tbl_customer').find((c) => c.name === 'customer_sk')!.pkTitle).toBe(
-      'Surrogate key (identity), one per version (scd2). Referenced by: customer_address.customer_sk, holds.customer_sk',
+      'Surrogate key (Number), one per version (scd2). Referenced by: customer_address.customer_sk, holds.customer_sk',
     );
     expect(cols(product, 'tbl_loan').find((c) => c.name === 'loan_id')!.pkTitle).toBe('Business key. Not referenced by any table yet');
     expect(cols(product, 'tbl_loan').find((c) => c.name === 'principal')!.pkTitle).toBeUndefined();

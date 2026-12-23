@@ -3,6 +3,7 @@
 import type { Attribute, Cardinality, ModelDoc, ModelObject, PhysicalObject, RegistryDoc, Relationship, Vvl } from '@stc/schema';
 import { diagramView, fkMappings, type DiagramView } from '@stc/core/query';
 import type { GhostObject, ImportedVvl } from '../protocol.js';
+import { KEY_KINDS } from './fields.js';
 import { edgeTitle, pairText, pkText } from './keys.js';
 import type { Route } from './route.js';
 import { relationshipSentence } from './sentence.js';
@@ -358,7 +359,7 @@ function physicalGraph(
     const strategy = (owner?.physicalization?.params?.surrogateKey ?? doc.settings.surrogateKey)?.strategy ?? 'identity';
     const keyKind = (c: PhysicalObject['columns'][number]): string =>
       c.role === 'surrogateKey'
-        ? `Surrogate key (${strategy})${t.generatedBy.pattern === 'scd2' ? ', one per version (scd2)' : ''}`
+        ? `Surrogate key (${KEY_KINDS[strategy]})${t.generatedBy.pattern === 'scd2' ? ', one per version (scd2)' : ''}`
         : c.role === 'validFrom'
           ? 'Valid-from: part of the key, one row per version (scd2)'
           : c.role === 'foreignKey'

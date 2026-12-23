@@ -158,7 +158,7 @@ describe('problem words', () => {
     );
     expect(
       refusal(edited((m) => (noKeys(m, 'obj_loan'), (obj(m, 'obj_loan').physicalization = { pattern: '1:1', history: 'scd2', params: { surrogateKey: { strategy: 'none' } } })))),
-    ).toContain('Loan keeps history but has no key, so its versions cannot be told apart. Set Key to Primary on an attribute, or set Surrogate key › Key kind to a generated number or UUID.');
+    ).toContain('Loan keeps history but has no key, so its versions cannot be told apart. Set Key to Primary on an attribute, or set Surrogate key › Key kind to Number or UUID.');
   });
 
   it('keeps the remedy for a column name used twice, and names the field only for a name that breaks the standard', () => {
