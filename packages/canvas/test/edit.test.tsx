@@ -2,7 +2,8 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { ReactFlowProvider, type Edge, type EdgeProps } from '@xyflow/react';
-import { applyText, physicalize, type Diagnostic } from '@stc/core';
+import { applyText, physicalize, setIdentifying, type Diagnostic } from '@stc/core';
+import { fkMappings } from '@stc/core/query';
 import type { ModelDoc, ModelOpBatch } from '@stc/schema';
 import { Canvas, edgeInteraction } from '../src/components/Canvas.js';
 import { PropertiesPanel } from '../src/components/PropertiesPanel.js';
@@ -552,6 +553,38 @@ describe('subtypes (#147, plain words #152)', () => {
     expect(text(product(...edit.setPhysicalization('obj_account', { pattern: '1:1' }), { op: 'updateObject', id: 'obj_branch', set: { supertype: 'obj_account' } }))).toBe(
       'Branch has no attributes, so its table would have no columns. Add an attribute, or set Pattern on Account to "Store kinds as: a table per kind", so Branch gets its key.',
     );
+  });
+
+  it("a parent that starts to keep history stays in its child's key, in one batch: its own setting, a kind of such an object, another pattern (#296)", () => {
+    const link = 'rel_branch_visit';
+    const visits: ModelOpBatch = [
+      { op: 'addObject', name: 'Visit', layers: ['logical'] },
+      { op: 'addAttribute', objectId: 'obj_visit', name: 'Visit no', logicalType: 'integer', fields: { keyRole: 'primary' } },
+      { op: 'addRelationship', id: link, name: 'gets', from: 'obj_branch', to: 'obj_visit', cardinality: '1:N' },
+    ];
+    const code: ModelOpBatch = [{ op: 'addAttribute', objectId: 'obj_branch', name: 'Branch Code', logicalType: 'string', fields: { keyRole: 'primary' } }];
+    const kept = (pattern: '1:1' | 'subtype.split' | 'subtype.rollup') => edit.setPhysicalization('obj_account', { pattern, history: 'scd2' });
+    const byKey = { params: { fkReferences: 'businessKey' } };
+    const cases: [ModelOpBatch, string, string, string, object | undefined][] = [
+      [code, 'Branch', 'Keep history', 'scd2', byKey],
+      // A kind's own table has one row per key, so its key is referenced anyway: Account's, no longer its own.
+      [[...code, ...kept('1:1')], 'Branch', 'Is a kind of', 'obj_account', undefined],
+      [[{ op: 'updateObject', id: 'obj_branch', set: { supertype: 'obj_account' } }, ...kept('subtype.split')], 'Account', 'Pattern', 'subtype.rollup', byKey],
+    ];
+    for (const [ops, name, label, value, references] of cases) {
+      const plain = product(...ops, ...visits);
+      const doc = apply(plain, setIdentifying(plain, link, true) as ModelOpBatch);
+      const { batch } = setup(doc);
+      selectObject(name);
+      fireEvent.change(field(label), { target: { value } });
+      const posted = batch();
+      expect(posted.length, label).toBeGreaterThan(1);
+      const after = apply(doc, posted);
+      expect(fkMappings(after).get(link)!.identifying, label).toBe('yes');
+      expect(after.relationships.find((r) => r.id === link)!.physicalization, label).toEqual(references);
+      expect(physicalize(after).diagnostics.filter((d) => d.severity === 'error'), label).toEqual([]);
+      cleanup();
+    }
   });
 
   describe('the root a kind leaves stops storing kinds once it has none (#224)', () => {

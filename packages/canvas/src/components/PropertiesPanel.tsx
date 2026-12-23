@@ -1,7 +1,7 @@
 // Properties and physicalization side panel for the selected object, attribute or relationship. It reads
 // the model from props and emits one op batch per commit; it never changes the model itself.
 import { useId, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react';
-import { fkMappings, identifyingBlocked, kindEffect, patternOf, rootOf, setIdentifying, type FkMapping } from '@stc/core/query';
+import { fkMappings, identifyingBlocked, keepIdentifying, kindEffect, patternOf, rootOf, setIdentifying, type FkMapping } from '@stc/core/query';
 import type { Layer, LogicalType, ModelDoc, ModelObject, ModelOpBatch, ObjectPhysicalization, Relationship, RelationshipPhysicalization } from '@stc/schema';
 import type { Diagnostic } from '@stc/core';
 import * as edit from '../edit/ops.js';
@@ -772,6 +772,8 @@ export function PropertiesPanel({ doc, selection, select, emit, diagnostics = []
     const ownPattern = phys && phys.pattern !== '1:1' ? diagnostics.find((d) => d.objectId === object.id && d.path.endsWith('/physicalization/pattern') && (isKind || d.code === 'PHYS_PARAM_IGNORED')) : undefined;
     // Under split a kind's table links to its direct parent's (D70), which is not the root below the first level.
     const parent = via === 'subtype.split' && object.supertype !== root.id ? doc.objects.find((o) => o.id === object.supertype) : undefined;
+    // A parent that starts to keep history stays in its children's keys (#296), in the same batch.
+    const emitKeeping = (ops: ModelOpBatch) => emit([...ops, ...keepIdentifying(doc, ops)] as ModelOpBatch);
     /**
      * One gesture (#152, D70): naming X as supertype makes X's tree root store its kinds; core's kindEffect gives the
      * pattern changes that go in the same batch, as in `stc set`.
@@ -791,12 +793,12 @@ export function PropertiesPanel({ doc, selection, select, emit, diagnostics = []
         setNotice({ id: object.id, split: top.id, text: `${top.name} now stores its kinds as ${storedAs(pattern)}. Change it in ${top.name}'s settings.` });
         if (stored.some((op) => 'target' in op && op.target === top.id)) gave.current.set(top.id, pattern);
       }
-      emit([...ops, ...stored] as ModelOpBatch);
+      (k === 'supertype' ? emitKeeping : emit)([...ops, ...stored] as ModelOpBatch);
     };
     const setHistory = (history: ObjectPhysicalization['history']) => {
       const next: ObjectPhysicalization = { ...phys, pattern: phys?.pattern ?? byDefault, history };
       if (history === undefined) delete next.history;
-      emit(edit.setPhysicalization(object.id, next));
+      emitKeeping(edit.setPhysicalization(object.id, next));
     };
     return (
       <aside key={object.id} className="stc-panel" aria-label={`Properties of object ${object.name}`}>
@@ -895,7 +897,8 @@ export function PropertiesPanel({ doc, selection, select, emit, diagnostics = []
             />
             <PhysicalizationEditor target={object.id} value={phys} patterns={patterns} patternRequired defaultPattern={byDefault === '1:1' ? undefined : byDefault} fixedPattern={via && '1:1'}
               example={OBJECT_PARAMS_EXAMPLE}
-              emit={emit}
+              // Only for another pattern, which can bring the root's history to a kind: params may be unchecked JSON.
+              emit={(ops) => (ops.some((o) => o.op === 'setPhysicalization' && o.physicalization?.pattern !== phys?.pattern) ? emitKeeping : emit)(ops)}
               form={(setParams) => <ObjectParamsForm key={object.id} object={object} via={via} onChange={setParams} />}
             >
               {via && (

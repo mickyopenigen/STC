@@ -44,7 +44,7 @@ Below, a customer changed their email address, so the table has two rows for the
 
 STC creates the columns. Your load closes the old row, adds the new one and fills in all four columns. If the key is a hash, it must cover the business key plus `valid_from`, or [versions share a key](../how-to/add-a-surrogate-key.md#use-a-hash). To change the column names, use [History column names](../reference/object-options.md#history-column-names) or the `scd2` [setting](models-and-layers.md#model-settings).
 
-Foreign keys that pointed to this table's business key now point to its `_sk` column. If the parent is linked from another model, [regenerate that model too](models-and-layers.md#when-tables-are-regenerated).
+Foreign keys that pointed to this table's business key now point to its `_sk` column. The exception is a link that is [part of the child's key](relationships.md#part-of-the-childs-key): it keeps using the business key, because an `_sk` value names only one version. If the parent is linked from another model, [regenerate that model too](models-and-layers.md#when-tables-are-regenerated).
 
 ## Turn it on in a terminal
 

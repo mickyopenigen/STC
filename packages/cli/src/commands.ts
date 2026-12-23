@@ -9,6 +9,7 @@ import {
   diff as diffDocs,
   findTargets,
   identifyingBlocked,
+  keepIdentifying,
   kindEffect,
   load,
   mergeText,
@@ -455,6 +456,8 @@ export const set: CommandSpec<SetInput, EditData> = {
       const supertype = built.op.op === 'updateObject' ? built.op.set?.supertype : undefined;
       kinds = supertype ? kindEffect(hit.doc, hit.target.id, supertype) : undefined;
       ops = [built.op, ...(kinds?.ops ?? [])];
+      // A kind of an object that keeps history stays in its children's keys, as in the canvas (#296).
+      if (supertype && applyOps(hit.doc, ops, modelKind).ok) ops.push(...keepIdentifying(hit.doc, ops));
     }
     if (gesture) {
       const all = withIdentifying(hit.doc, ops, hit.target.id, identifying.trim() === 'true');
