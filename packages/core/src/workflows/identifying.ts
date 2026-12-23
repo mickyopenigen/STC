@@ -8,7 +8,7 @@ import { physicalize } from '../physicalize/engine.js';
 import { physicalName } from '../physicalize/naming.js';
 import { pinMatches } from '../physicalize/patterns/bridge.js';
 import { patternOf, realizedBySupertype, rootOf } from '../physicalize/patterns/subtype.js';
-import { physicalType } from '../physicalize/types.js';
+import { physicalType, SURROGATE_TYPE } from '../physicalize/types.js';
 import { fkMappings, type FkPair } from '../query/index.js';
 
 interface Plan {
@@ -151,6 +151,8 @@ function turnOn(doc: ModelDoc, relId: string): ModelOp[] {
   const names = new Set(child.attributes.map((a) => physicalName(a.name, ns).toLowerCase()));
   const firstOwn = child.attributes.findIndex(isOwnKey);
   let index = firstOwn < 0 ? child.attributes.reduce((n, a, i) => (a.keyRole === 'primary' ? i + 1 : n), 0) : firstOwn;
+  const own = (rootOf(parent, doc.objects).physicalization?.params?.surrogateKey ?? doc.settings.surrogateKey)?.strategy;
+  const strategy = own === undefined || own === 'none' ? 'identity' : own;
   const columns: { attr: string; physicalName?: string; physicalType?: string }[] = [];
   pairs.forEach((pair, k) => {
     const attr = keyOf(pair);
@@ -163,8 +165,8 @@ function turnOn(doc: ModelDoc, relId: string): ModelOp[] {
       return;
     }
     const key = all.find((x) => x.id === attr);
-    // A surrogate key is no attribute: its column gives the name, and holds a number or a UUID.
-    const { logicalType, length, precision, scale } = key ?? { logicalType: physicalType({ logicalType: 'uuid' }, doc.settings) === pair.references.type ? ('uuid' as const) : ('bigint' as const) };
+    // A surrogate key is no attribute: its column gives the name, and its strategy the type. Kinds share the root's key.
+    const { logicalType, length, precision, scale } = key ?? { logicalType: SURROGATE_TYPE[strategy] };
     const sizes = { ...(length !== undefined && { length }), ...(precision !== undefined && { precision }), ...(scale !== undefined && { scale }) };
     const base = key?.name ?? pair.references.column.replace(/_/g, ' ');
     let name = base;

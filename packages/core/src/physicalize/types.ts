@@ -1,4 +1,4 @@
-import type { LogicalType, Settings } from '@stc/schema';
+import type { LogicalType, Settings, SurrogateKeySettings } from '@stc/schema';
 
 /** Default logical -> Databricks type table; settings.typeMapping.<target> overrides entries. */
 const DATABRICKS: Readonly<Record<LogicalType, string>> = {
@@ -13,6 +13,9 @@ const DATABRICKS: Readonly<Record<LogicalType, string>> = {
   binary: 'BINARY',
   uuid: 'STRING',
 };
+
+/** What a surrogate key column holds, by strategy. The load fills it (D80, D81). */
+export const SURROGATE_TYPE: Readonly<Record<Exclude<SurrogateKeySettings['strategy'], 'none'>, LogicalType>> = { identity: 'bigint', uuid: 'uuid', hash: 'string' };
 
 export const DEFAULT_TARGET = 'databricks';
 

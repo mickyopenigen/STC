@@ -415,7 +415,7 @@ This is a warning. To hide it for one model, set the code to `off` in [`settings
 
 A table with history (physicalization.history) has no surrogate key (surrogate-key strategy none), so it is keyed by its primary-key attributes plus valid-from.
 
-**Fix:** Set the surrogate-key strategy to identity (a number) or uuid, which adds a key column for your load to fill, or set settings.diagnostics.SCD2_NO_SURROGATE to off.
+**Fix:** Set the surrogate-key strategy to identity (a number), uuid or hash, which adds a key column for your load to fill, or set settings.diagnostics.SCD2_NO_SURROGATE to off.
 
 History keeps one row per version, so the primary-key attributes (the business key) repeat and cannot be the table key on their own. Without a surrogate key the table is keyed by them plus valid-from. That works, but FKs into the table then reference a repeating key (see SCD2_FK_BUSINESS_KEY). A surrogate key is a column that your load fills with a unique value for each version.
 

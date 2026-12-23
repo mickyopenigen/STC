@@ -35,7 +35,7 @@ Use **Alternate** for another attribute that also identifies the row, such as a 
 
 ## Surrogate key
 
-A surrogate key is an extra column that holds a number or a UUID instead of a real-life identifier. It is named after the object, such as `customer_sk`, and has no meaning outside the platform.
+A surrogate key is an extra column that holds a number, a UUID or a hash instead of a real-life identifier. It is named after the object, such as `customer_sk`, and has no meaning outside the platform.
 
 STC adds one in two cases:
 

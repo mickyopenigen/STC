@@ -82,7 +82,7 @@ This model uses most of them:
 ```json
 {
   "$schema": "https://schemas.stc.invalid/model.schema.v1.json",
-  "formatVersion": "1.12",
+  "formatVersion": "1.13",
   "model": { "id": "lending", "name": "Lending" },
   "settings": {
     "namingStandard": {
@@ -143,7 +143,7 @@ USING DELTA;
 | Setting | What it does | Default |
 | --- | --- | --- |
 | `namingStandard` | How table and column names are made: `case` (`snake`, `camel`, `pascal`, `upper_snake`), `maxLength`, `abbreviations`, `reservedWords`, `tablePrefix`, `tableSuffix` | snake case |
-| `surrogateKey` | The surrogate key for every table: `identity` (a number), `uuid` or `none`. [Your load fills it](../how-to/add-a-surrogate-key.md#fill-the-column) | A number on tables that keep history, none on the others |
+| `surrogateKey` | The surrogate key for every table: `identity` (a number), `uuid`, `hash` or `none`. [Your load fills it](../how-to/add-a-surrogate-key.md#fill-the-column) | A number on tables that keep history, none on the others |
 | `fkReferences` | What foreign keys point to: `surrogateKey` or `businessKey` | The surrogate key when the parent has one |
 | `auditColumns` | Extra columns on every table | None |
 | `scd2` | Names of the history columns | `valid_from`, `valid_to`, `is_current` |
