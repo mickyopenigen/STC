@@ -883,7 +883,10 @@ its header). Run them in order, with your own fill in between:
    `MERGE`, because the fill can carry business rules only your team knows.
 3. `alter.contract.sql`: `SET NOT NULL` on the new columns, then on existing columns that become `NOT NULL`,
    dropped and re-added primary keys, destructive drops, the rename and `SET NOT NULL` of re-typed columns, then new
-   CHECKs and new FKs.
+   CHECKs and new FKs. A primary key on a re-typed column is dropped before the old column and added once the new one
+   is `NOT NULL`; the FKs on that column, or referencing it, are dropped in the expand file and added last. FKs in other
+   models are not in these files: if one references that key, drop it before the contract file (Databricks refuses to
+   drop a referenced primary key) and add it again after.
 
 CHECKs in alter mode (D74):
 
