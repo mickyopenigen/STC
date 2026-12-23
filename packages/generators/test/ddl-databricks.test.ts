@@ -454,6 +454,133 @@ describe('ddl-databricks with shared and link-named FK columns (D75)', () => {
   });
 });
 
+describe('ddl-databricks alter mode when a key column is re-created (#286)', () => {
+  const fixture = (path: string): ModelDoc => {
+    const r = load(readFileSync(new URL(`../../core/test/fixtures/physicalize/${path}`, import.meta.url), 'utf8'), modelKind);
+    if (!r.ok) throw new Error(JSON.stringify(r.errors));
+    return r.doc;
+  };
+  const build = (m: ModelDoc, edit: (m: ModelDoc) => void = () => {}): ModelDoc => {
+    const doc = structuredClone(m);
+    edit(doc);
+    const { physical, diagnostics } = physicalize(doc, view);
+    expect(diagnostics).toEqual([]);
+    return { ...doc, physical };
+  };
+  const surrogate = (strategy: 'identity' | 'uuid' | 'hash') => (m: ModelDoc) => void (m.settings.surrogateKey = { strategy });
+  const retype = (...ids: string[]) => (m: ModelDoc): void => {
+    const found = m.objects.flatMap((o) => o.attributes).filter((a) => ids.includes(a.id));
+    expect(found).toHaveLength(ids.length);
+    for (const a of found) a.logicalType = 'integer';
+  };
+  const compile = (from: ModelDoc, to: ModelDoc): Artifact[] => ddlDatabricks.compile(to, view, { mode: 'alter', from, allowDestructive: true, checks: true });
+  /** Statements without the catalog and schema, in the order the two files run. */
+  const run = (artifacts: Artifact[]): string[] =>
+    artifacts.flatMap((a) => a.content.split('\n').filter((l) => l.startsWith('ALTER TABLE'))).map((l) => l.replace(/`main`\.`\w+`\./g, '').replace(/^ALTER TABLE |[`;]/g, ''));
+
+  /** Replays the statements: a key may only be added on columns that exist, and only dropped columns no key names. */
+  const replay = (from: ModelDoc, lines: string[]): { keys: string[]; dropped: string[] } => {
+    type Key = { table: string; name: string; body: string };
+    const keys: Key[] = [];
+    const cols = new Map(from.physical.map((t) => [t.name, new Map(t.columns.map((c) => [c.name, { type: c.physicalType, nullable: c.nullable }]))]));
+    const parse = (k: Key): { own: string[]; parent?: string; theirs: string[] } => {
+      const m = /^(?:PRIMARY|FOREIGN) KEY \(([^)]*)\)(?: REFERENCES (\w+) \(([^)]*)\))?$/.exec(k.body)!;
+      return { own: m[1]!.split(', '), ...(m[2] && { parent: m[2] }), theirs: m[3]?.split(', ') ?? [] };
+    };
+    const add = (k: Key): void => {
+      const { own, parent, theirs } = parse(k);
+      if (!parent) for (const c of own) expect(cols.get(k.table)!.get(c), `${k.name}: ${c} NOT NULL`).toMatchObject({ nullable: false });
+      else {
+        expect(keys.some((x) => x.table === parent && x.body === `PRIMARY KEY (${theirs.join(', ')})`), `${k.name}: the primary key it references exists`).toBe(true);
+        expect(own.map((c) => cols.get(k.table)!.get(c)!.type)).toEqual(theirs.map((c) => cols.get(parent)!.get(c)!.type));
+      }
+      keys.push(k);
+    };
+    const names = (t: ModelDoc['physical'][number], ids: readonly string[]): string => ids.map((id) => t.columns.find((c) => c.id === id)!.name).join(', ');
+    for (const t of from.physical) add({ table: t.name, name: `${t.name}_pk`, body: `PRIMARY KEY (${names(t, t.primaryKey!)})` });
+    const create = ddlDatabricks.compile(from, view, { checks: false })[0]!.content;
+    for (const l of run([{ path: '', mediaType: '', content: create }])) {
+      const m = /^(\w+) ADD CONSTRAINT (\w+) (FOREIGN KEY .*)$/.exec(l)!;
+      add({ table: m[1]!, name: m[2]!, body: m[3]! });
+    }
+    const start = keys.map((k) => `${k.name} ${k.body}`).sort();
+    const dropped: string[] = [];
+    for (const l of lines) {
+      const [, table, rest] = /^(\w+) (.*)$/.exec(l)! as unknown as [string, string, string];
+      const own = cols.get(table)!;
+      let m: RegExpExecArray | null;
+      if ((m = /^DROP CONSTRAINT (\w+)$/.exec(rest))) {
+        const i = keys.findIndex((k) => k.table === table && k.name === m![1]);
+        expect(i, l).toBeGreaterThanOrEqual(0);
+        if (!parse(keys[i]!).parent) expect(keys.filter((k) => parse(k).parent === table), l).toEqual([]);
+        keys.splice(i, 1);
+      } else if ((m = /^ADD CONSTRAINT (\w+) ((?:PRIMARY|FOREIGN) KEY .*)$/.exec(rest))) add({ table, name: m[1]!, body: m[2]! });
+      else if ((m = /^ADD COLUMN (\w+) (\S+)/.exec(rest))) own.set(m[1]!, { type: m[2]!, nullable: true });
+      else if ((m = /^ALTER COLUMN (\w+) SET NOT NULL$/.exec(rest))) own.get(m[1]!)!.nullable = false;
+      else if ((m = /^DROP COLUMN (\w+)$/.exec(rest)) || (m = /^RENAME COLUMN (\w+) TO \w+$/.exec(rest))) {
+        const gone = m[1]!;
+        expect(keys.filter((k) => (k.table === table && parse(k).own.includes(gone)) || (parse(k).parent === table && parse(k).theirs.includes(gone))), l).toEqual([]);
+        const to = / TO (\w+)$/.exec(rest)?.[1];
+        if (to) own.set(to, own.get(gone)!);
+        else dropped.push(`${table}.${gone}`);
+        own.delete(gone);
+      } else throw new Error(`unexpected statement: ${l}`);
+    }
+    expect(keys.map((k) => `${k.name} ${k.body}`).sort()).toEqual(start);
+    return { keys: start, dropped: dropped.sort() };
+  };
+
+  const product = docs.get('product')!;
+  const payments = fixture('payments.model.json');
+  const self = (m: ModelDoc): void => void m.relationships.push({ id: 'rel_refinances', name: 'refinances', from: 'obj_loan', to: 'obj_loan', cardinality: '1:N' });
+
+  it.each(['uuid', 'hash'] as const)('a Number surrogate key changed to %s, with the child foreign key column re-created too', (strategy) => {
+    const from = build(product, surrogate('identity'));
+    const artifacts = compile(from, build(product, surrogate(strategy)));
+    expect(replay(from, run(artifacts)).dropped).toEqual(['account.account_sk', 'loan.account_sk', 'loan.loan_sk']);
+    if (strategy === 'uuid') golden('key-retype-surrogate', artifacts);
+  });
+
+  it('a business key that changes type', () => {
+    const from = build(product);
+    expect(replay(from, run(compile(from, build(product, retype('att_account_number'))))).dropped).toEqual(['account.account_number', 'loan.account_number']);
+  });
+
+  it('composite keys of which one column changes type', () => {
+    const from = build(payments);
+    const { keys, dropped } = replay(from, run(compile(from, build(payments, retype('att_loan_id', 'att_instalment_loan_id')))));
+    expect(keys.some((k) => /PRIMARY KEY \(\w+, \w+\)/.test(k))).toBe(true);
+    expect(dropped.length).toBeGreaterThan(1);
+  });
+
+  it('a self link', () => {
+    const linked = (m: ModelDoc): void => (self(m), surrogate('identity')(m));
+    const from = build(product, linked);
+    const artifacts = compile(from, build(from, surrogate('uuid')));
+    const { keys, dropped } = replay(from, run(artifacts));
+    expect(keys.some((k) => /^loan_.*REFERENCES loan /.test(k))).toBe(true);
+    expect(dropped).toContain('loan.loan_sk');
+    golden('key-retype-self', artifacts);
+  });
+
+  it('a child table that is itself dropped and recreated gives up its foreign key before the primary key goes', () => {
+    const to = build(product, (m) => {
+      retype('att_account_number')(m);
+      m.objects.find((o) => o.id === 'obj_loan')!.physicalization = { pattern: '1:1', params: { partitionBy: ['att_product_type'] } };
+    });
+    const [expand, contract] = compile(build(product), to).map((a) => a.content);
+    expect(expand).toContain('ALTER TABLE `main`.`product`.`loan` DROP CONSTRAINT `loan_account_number_fk`;');
+    const at = ['DROP CONSTRAINT `account_pk`', 'DROP TABLE `main`.`product`.`loan`', 'ADD CONSTRAINT `account_pk`', 'ADD CONSTRAINT `loan_account_number_fk`'].map((s) => contract!.indexOf(s));
+    expect(at).not.toContain(-1);
+    expect(at).toEqual([...at].sort((a, b) => a - b));
+  });
+
+  it('a re-created column that is in no key leaves the keys alone', () => {
+    const from = build(product);
+    expect(run(compile(from, build(product, (m) => void (m.objects.flatMap((o) => o.attributes).find((a) => a.id === 'att_opened_on')!.logicalType = 'string')))).join('\n')).not.toContain('CONSTRAINT');
+  });
+});
+
 describe('ddl-databricks FKs that do not reference the primary key (#101)', () => {
   // Unity Catalog rejects an FK constraint onto non-PK columns, so the FK columns stay plain and a comment says why.
   const physical = (m: ModelDoc, codes: string[] = []): ModelDoc => {
