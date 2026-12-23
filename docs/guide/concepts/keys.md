@@ -12,6 +12,9 @@ On the canvas, open the attribute and set **Key** to **Primary (business key)**,
 ```console
 $ stc add entity product/product.model.json Fee
 Added obj_fee.
+product/product.model.json
+  warning TABLE_NO_COLUMNS /objects/1: obj_fee has no attributes, so its table would have no columns.
+    fix: Add an attribute to obj_fee, or if obj_fee is a kind of another object, set its supertype.
 $ stc add attribute product/product.model.json "Fee code" --object obj_fee --logical-type string
 Added att_fee_code.
 $ stc set product/product.model.json "Fee.Fee code" keyRole=primary nullable=false

@@ -1,9 +1,9 @@
 // Pure mapping of diagnostics onto canvas elements, for node/edge badges and the Problems drawer. Reads only.
 import type { Diagnostic, Fix } from '@stc/core';
-import { rootOf } from '@stc/core/query';
+import { patternOf, rootOf } from '@stc/core/query';
 import type { ModelDoc, ModelObject, Relationship } from '@stc/schema';
 import type { Selection } from '../components/context.js';
-import { FIELD_LABELS, KEY_KINDS, objectParams, relationshipParams } from './fields.js';
+import { FIELD_LABELS, KEY_KINDS, PATTERN_LABELS, objectParams, relationshipParams } from './fields.js';
 
 export interface ProblemCounts {
   errors: number;
@@ -200,12 +200,14 @@ export function plainText(doc: ModelDoc, d: Diagnostic): string | undefined {
   // A kind, at any level, with its own pattern: only the root may choose how kinds are stored (#164, D70).
   if (d.code === 'PHYS_PARAM_INVALID' && d.path.endsWith('/physicalization/pattern') && root !== o && supOf && o.physicalization?.pattern !== '1:1') {
     const decides = root === supOf ? `${root.name}'s settings decide how it is stored` : `${root.name} decides how every kind below it is stored`;
-    return root.physicalization?.pattern.startsWith('subtype.')
+    return patternOf(root, doc.objects).startsWith('subtype.')
       ? `${o.name} is a kind of ${supOf.name}, so ${decides}; it cannot have its own pattern. Reset it to stored with ${root.name}.`
       : `${o.name} is a kind of ${supOf.name}, so ${decides}; it cannot have its own pattern. Reset it, and choose how kinds are stored on ${root.name}.`;
   }
+  if (d.code === 'TABLE_NO_COLUMNS')
+    return `${o.name} has no attributes, so its table would have no columns. Add an attribute, or ${root === o ? 'if it is a kind of another object, choose that in "Is a kind of"' : `set Pattern on ${root.name} to "${PATTERN_LABELS['subtype.split']}", so ${o.name} gets its key`}.`;
   // The one PHYS_PARAM_INVALID at the object itself: a table per kind, and no key to link the kinds by. With history only a business key will do (D68).
-  if (d.code === 'PHYS_PARAM_INVALID' && d.path === `/objects/${doc.objects.indexOf(o)}` && root.physicalization?.pattern === 'subtype.split')
+  if (d.code === 'PHYS_PARAM_INVALID' && d.path === `/objects/${doc.objects.indexOf(o)}` && patternOf(root, doc.objects) === 'subtype.split')
     return o.physicalization?.history === 'scd2'
       ? `${o.name} keeps history, so each of its kinds links to it by its key, and it has none. Set Key to Primary on an attribute, or set Keep history to No.`
       : `Each kind of ${o.name} links to it by its key, and it has none. Set Key to Primary on an attribute, or set ${KEY_KIND} under Physicalization.`;
@@ -237,4 +239,14 @@ export function problemCounts(doc: ModelDoc, diags: readonly Diagnostic[]): Map<
     out.set(id, c);
   }
   return out;
+}
+
+/**
+ * Whether the Problems drawer opens by itself: when there are errors, except for objects that have no attributes yet
+ * (D78). Every new object starts that way, and the drawer would cover it; its badge and the drawer's count still show.
+ */
+export function opensProblems(diagnostics: readonly Diagnostic[]): boolean {
+  const errors = diagnostics.filter((d) => d.severity === 'error');
+  const empty = errors.some((d) => d.code === 'TABLE_NO_COLUMNS');
+  return errors.some((d) => !(empty && (d.code === 'TABLE_NO_COLUMNS' || d.code === 'PHYSICAL_DRIFT')));
 }

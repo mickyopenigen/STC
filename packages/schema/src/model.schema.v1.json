@@ -977,7 +977,7 @@
           "type": "string"
         },
         "supertype": {
-          "description": "This object is a subtype of that local object (no cycles). The supertype's physicalization pattern subtype.rollup or subtype.split decides the tables.",
+          "description": "This object is a subtype of that local object (no cycles). The physicalization pattern of the topmost supertype decides the tables: subtype.split (a table per kind, the default), subtype.rollup (one table for all kinds) or 1:1 (separate tables that are not linked).",
           "$ref": "#/$defs/objectId"
         },
         "volumeEstimate": {

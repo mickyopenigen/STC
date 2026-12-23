@@ -1178,18 +1178,17 @@ const steps = {
     const o = await field('Is a kind of').locator('option').allInnerTexts();
     const rej = await choose('Is a kind of', { label: 'Account' });
     const sup = (await obj('Loan Account')).supertype;
-    const said = await pop().getByRole('status').innerText().catch(() => '(no notice)');
-    const parent = (await obj('Account')).physicalization?.pattern;
+    const parent = (await obj('Account')).physicalization?.pattern ?? '(default)';
     const edge = page.locator('.react-flow__edge[data-id="obj_loan_account#supertype"] path.react-flow__edge-path');
     const marker = (await edge.count()) ? await edge.getAttribute('marker-start') : '(no line)';
     await openProps('Account');
     const back = await field('Is a kind of').locator('option').allInnerTexts();
     await closeProps();
     const ok =
-      sup === 'obj_account' && parent === 'subtype.split' && /^Account now stores its kinds as a table per kind/.test(said) && !o.includes('Loan Account') && o[0] === 'Nothing (standalone)' &&
+      sup === 'obj_account' && parent === '(default)' && !o.includes('Loan Account') && o[0] === 'Nothing (standalone)' &&
       marker === 'url(#stc-generalisation)' && !back.includes('Loan Account') && !rej;
     return (ok ? PASS : FAIL)(
-      `Loan Account options: ${o.join(', ')}; supertype now ${sup}; Account pattern ${parent}; notice "${said}"; line marker-start ${marker}; Account options: ${back.join(', ')}${rej ? `; rejected ${rej}` : ''}.`,
+      `Loan Account options: ${o.join(', ')}; supertype now ${sup}; Account pattern ${parent}; line marker-start ${marker}; Account options: ${back.join(', ')}${rej ? `; rejected ${rej}` : ''}.`,
     );
   },
   'sub-edge': async () => {
@@ -1210,7 +1209,7 @@ const steps = {
     await openProps('Account');
     const pattern = () => pop().getByRole('region', { name: 'Physicalization' }).getByLabel('Pattern', { exact: true });
     const o = await pattern().locator('option').allInnerTexts();
-    const chosen = await pattern().inputValue();
+    const chosen = await pattern().locator('option:checked').innerText();
     await openProps('Loan Account');
     const picker = await pattern().count();
     const said = await pop().getByText(/Stored with/).innerText().catch(() => '(no note)');
@@ -1221,7 +1220,7 @@ const steps = {
     const cols = await table('loan_account').locator('.stc-row').allInnerTexts().catch(() => []);
     await layer('Logical');
     const ok =
-      chosen === 'subtype.split' && o.includes('Store kinds as: a table per kind') && o.includes('Store kinds as: one table for all kinds') && !picker &&
+      chosen === 'Default: a table per kind' && o.includes('Store kinds as: a table per kind') && o.includes('Store kinds as: one table for all kinds') && !picker &&
       said.includes('Stored with Account (a table per kind)') && split.length === 2 && cols.some((c) => /account_number/.test(c));
     return (ok ? PASS : FAIL)(
       `Account patterns: ${o.join(', ')} (chosen ${chosen}); Loan Account pattern pickers: ${picker}, note "${said}"; subtype.split tables: ${split.join(' | ')}; loan_account rows: ${cols.map((c) => c.replace(/\s+/g, ' ')).join(', ')}.`,

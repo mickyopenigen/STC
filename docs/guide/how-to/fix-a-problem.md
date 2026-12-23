@@ -4,7 +4,7 @@ Click the problem in the canvas's **Problems** list. STC opens the item to chang
 
 ## On the canvas
 
-1. Open **Problems** at the top left. It opens by itself when there are errors, and is hidden when there is nothing to report. Problems are grouped by object.
+1. Open **Problems** at the top left. It opens by itself when there are errors, but not for a new object that has no attributes yet. It is hidden when there is nothing to report. Problems are grouped by object.
 2. Click a problem to go to the object, attribute or relationship.
 3. Make the change. The problem disappears as soon as it is fixed.
 

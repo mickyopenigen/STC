@@ -1,4 +1,4 @@
-import type { ModelObject, PhysicalColumn, PhysicalObject } from '@stc/schema';
+import type { ModelObject, ObjectPhysicalization, PhysicalColumn, PhysicalObject } from '@stc/schema';
 import type { PatternDef, PatternInput, PhysCtx } from '../engine.js';
 import { physicalizationFix } from '../fix.js';
 import { physicalName } from '../naming.js';
@@ -27,6 +27,12 @@ export function rootOf(o: ModelObject, objects: ObjectsOf): ModelObject {
   return o;
 }
 
+/** `o`'s pattern: the one it sets, else a table per kind for a root with kinds (D78), else 1:1. */
+export function patternOf(o: ModelObject, objects: ObjectsOf): ObjectPhysicalization['pattern'] {
+  if (o.physicalization) return o.physicalization.pattern;
+  return o.layers.includes('logical') && !parentOf(o, objects) && objects.some((k) => k.supertype === o.id && k.layers.includes('logical')) ? 'subtype.split' : '1:1';
+}
+
 /**
  * Every logical kind below `o`, depth first in pre-order with siblings by ID (D70), so a middle kind's columns and table
  * come right before its own kinds'. With one level this is the kinds sorted by ID, as before.
@@ -50,7 +56,7 @@ function descendants(o: ModelObject, ctx: PhysCtx): ObjectInput[] {
 /** The kinds the root's pattern realizes, at every level (D70). Their own pattern may only be 1:1 (to carry params). */
 function subtypes(input: ObjectInput, ctx: PhysCtx, rollup: boolean): ObjectInput[] {
   const { object: o, path } = input;
-  const pattern = o.physicalization?.pattern;
+  const pattern = patternOf(o, ctx.model.objects);
   const root = rootOf(o, ctx.model.objects);
   // A middle kind under a root without a subtype pattern: the root still decides for its tree (D70, no mixed storage).
   if (root !== o) ctx.invalid(`${path}/physicalization/pattern`, o.id, `${o.id} uses ${pattern}, but it is a kind of ${root.id}, and ${root.id} decides how every kind in its tree is stored.`, `Set the pattern of ${o.id} to 1:1, and set subtype.rollup or subtype.split on ${root.id} instead.`, physicalizationFix(ctx.model, `${path}/physicalization/pattern`, `Set the pattern of ${o.id} to 1:1`, '1:1'));
@@ -86,7 +92,7 @@ function withoutKinds({ object: o, path }: ObjectInput, ctx: PhysCtx): PhysicalO
 /** True when `o` gets no table of its own because the subtype.* pattern of its tree's root realizes it (D70). */
 export function realizedBySupertype(o: ModelObject, objects: readonly ModelObject[]): boolean {
   const root = rootOf(o, objects);
-  return root !== o && !!root.physicalization?.pattern.startsWith('subtype.');
+  return root !== o && patternOf(root, objects).startsWith('subtype.');
 }
 
 /**
@@ -144,7 +150,7 @@ export const subtypeSplit: PatternDef = {
       ? sup.columns.filter((c) => c.realizes !== undefined && keyAttributes(o).some((a) => a.id === c.realizes))
       : (sup.primaryKey ?? []).flatMap((id) => sup.columns.filter((c) => c.id === id));
     if (!keys.length && versioned) ctx.invalid(path, o.id, `${o.id} keeps history with subtype.split, so its subtypes link to it by its business key, and it has none.`, `Give ${o.id} a primary key (Key: primary).`);
-    else if (!keys.length) ctx.invalid(path, o.id, `${o.id} uses subtype.split, which needs a primary or surrogate key to share with its subtypes.`, `Give ${o.id} a primary key (Key: primary), or set settings.surrogateKey.strategy.`);
+    else if (!keys.length) ctx.invalid(path, o.id, `${o.id} stores a table per kind (subtype.split${o.physicalization ? '' : ', the default for an object with kinds'}), which needs a primary or surrogate key to share with its kinds.`, `Give ${o.id} a primary key (Key: primary), or set settings.surrogateKey.strategy.`);
     const rootEnd: End = {
       end: 'to',
       modelId: ctx.model.model.id,
