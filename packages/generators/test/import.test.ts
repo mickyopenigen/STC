@@ -86,7 +86,7 @@ describe('import ddl of hand-written DDL', () => {
     expect(JSON.stringify(planImport(parseDatabricksDdl(sql)))).toBe(JSON.stringify(plan));
   });
 
-  it('import, rename, unpin and compile gives the new names; a name that would clash stays (#212)', () => {
+  it('import, rename, unpin and compile gives the new names, also for a table that references itself (#212, #267)', () => {
     const legacy = `CREATE TABLE lending.servicing.BRW_MST (BRW_ID STRING NOT NULL, REFD_BY STRING, EML STRING, CONSTRAINT BRW_PK PRIMARY KEY (BRW_ID),
         CONSTRAINT REF_FK FOREIGN KEY (REFD_BY) REFERENCES lending.servicing.BRW_MST (BRW_ID));
       CREATE TABLE lending.servicing.LN_MST (LN_ID STRING NOT NULL, LN_BRW STRING NOT NULL, CONSTRAINT LN_PK PRIMARY KEY (LN_ID),
@@ -98,6 +98,7 @@ describe('import ddl of hand-written DDL', () => {
       { op: 'updateAttribute', id: 'att_brw_id', set: { name: 'Borrower number' } },
       { op: 'updateAttribute', id: 'att_eml', set: { name: 'Email' } },
       { op: 'updateAttribute', id: 'att_ln_id', set: { name: 'Loan number' } },
+      { op: 'updateRelationship', id: 'rel_brw_mst_brw_mst', set: { name: 'Refers to' } },
     ];
     const renamed = applyModelText(serialize(model, modelKind), renames);
     if (!renamed.ok) throw new Error(JSON.stringify(renamed.errors));
@@ -106,13 +107,13 @@ describe('import ddl of hand-written DDL', () => {
     expect(tables(doc(renamed.text))).toEqual(tables(model)); // pinned: the rename alone changes no table or column
 
     const { ops, kept } = unpinNames(doc(renamed.text));
-    expect(kept.map((k) => k.pin.name)).toEqual(['REFD_BY']); // it would take the name of the key it references, in the same table
+    expect(kept).toEqual([]);
     const out = applyModelText(renamed.text, ops, {}, 'required');
     if (!out.ok) throw new Error(JSON.stringify(out.errors));
     const ddl = ddlDatabricks.compile(doc(out.text), undefined, { catalog: 'lending', schema: 'servicing' })[0]!.content;
     expect(ddl).toContain('FOREIGN KEY (`borrower_number`) REFERENCES `lending`.`servicing`.`borrower` (`borrower_number`)');
-    for (const name of ['loan', 'email', 'loan_number', 'REFD_BY']) expect(ddl).toContain(`\`${name}\``);
-    expect(ddl).not.toMatch(/BRW|LN_|EML/);
+    for (const name of ['loan', 'email', 'loan_number', 'refers_to_borrower_number']) expect(ddl).toContain(`\`${name}\``);
+    expect(ddl).not.toMatch(/BRW|LN_|EML|REFD/);
   });
 
   it('plans only new tables into an existing model and points FKs at its objects', () => {

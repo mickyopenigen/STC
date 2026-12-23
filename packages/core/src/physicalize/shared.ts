@@ -35,7 +35,8 @@ interface Member {
  * Decides FK columns that would get the same name on one table (D75), once every FK exists. They become one column when
  * they hold the same key (origin and type) and reference different parents; otherwise each generated one is named from
  * its link. If any two of a group cannot share, no generated one does. Declared and pinned names stay, and two links
- * pinned to one name share it even when they reference the same parent. Tables without such columns are unchanged.
+ * pinned to one name share it even when they reference the same parent. The FK columns of an object linked to itself
+ * are always named from the link: the plain name is that of the row's own key. Tables without such columns are unchanged.
  */
 export function shareOrRename(model: ModelDoc, tables: PhysicalObject[], foreign: ReadonlyMap<string, readonly PhysicalObject[]>, links: ReadonlyMap<string, Linked>, ctx: PhysCtx): void {
   const before = [...tables];
@@ -111,10 +112,14 @@ export function shareOrRename(model: ModelDoc, tables: PhysicalObject[], foreign
       a.fk !== b.fk && a.origin === b.origin && a.slug === b.slug && a.col.physicalType === b.col.physicalType && ((a.fixed && b.fixed) || a.parent !== b.parent);
     const all = (ms: readonly Member[]): boolean => ms.every((a, i) => ms.slice(i + 1).every((b) => sharable(a, b)));
 
-    const groups = new Map<string, Member[]>();
-    for (const m of members) groups.set(m.col.name.toLowerCase(), [...(groups.get(m.col.name.toLowerCase()) ?? []), m]);
     const into = new Map<Member, Member>(); // a shared column -> the member whose column stays
     const roles: Member[] = [];
+    const groups = new Map<string, Member[]>();
+    for (const m of members) {
+      const c = m.link?.c;
+      if (c && !m.fixed && !c.bridged && c.from.object === c.to.object) roles.push(m);
+      else groups.set(m.col.name.toLowerCase(), [...(groups.get(m.col.name.toLowerCase()) ?? []), m]);
+    }
     for (const group of groups.values()) {
       if (group.length < 2) continue;
       const fixed = group.filter((m) => m.fixed);

@@ -367,17 +367,21 @@ function declareRemedy(model: ModelDoc, tables: readonly PhysicalObject[], t: Ph
   const plain = same.find((c) => c.role === undefined && c.realizes !== undefined);
   const f = col && t.foreignKeys?.find((x) => x.columns.includes(col.id));
   const r = model.relationships.find((x) => x.id === f?.realizes);
-  // Not for a link from the table to itself: the clash is with the row's own key, which is not the row it points at.
-  if (!plain || !col || !f || !r || same.length !== 2 || f.references.table === t.id || plain.physicalType !== col.physicalType) return undefined;
+  if (!plain || !col || !f || !r || same.length !== 2 || plain.physicalType !== col.physicalType) return undefined;
   // Nor for a pinned name (declaring it too would be an error), or an attribute of another object in a rolled-up table.
   const a = model.objects.find((o) => o.id === r.to)?.attributes.find((x) => x.id === plain.realizes);
-  if (!a || r.physicalization?.params?.fkColumns?.some((p) => p.name.toLowerCase() === name.toLowerCase())) return undefined;
+  // Nor, for a link from the table to itself, the row's own key, which is not the row it points at.
+  if (!a || (f.references.table === t.id && a.keyRole === 'primary') || r.physicalization?.params?.fkColumns?.some((p) => p.name.toLowerCase() === name.toLowerCase())) return undefined;
   const attr = tables.find((x) => x.id === f.references.table)?.columns.find((x) => x.id === f.references.columns[f.columns.indexOf(col.id)])?.realizes;
   return [
     `If ${a.id} is the foreign key of ${r.id}, declare it as that; otherwise rename it, or pin a different physical name.`,
     [{ title: `Make ${a.id} the foreign key of ${r.id}`, ops: [{ op: 'updateAttribute', id: a.id, set: { fkOf: { relationship: r.id, ...(attr !== undefined && { attr }) } } }], physicalize: true }],
   ];
 }
+
+/** Whether a relationship or registry link generated a column of this name; a split kind's key column has no name setting. */
+const generatedFk = (t: PhysicalObject, name: string): boolean =>
+  t.columns.some((c) => c.name.toLowerCase() === name.toLowerCase() && !c.realizes && t.foreignKeys?.some((f) => f.columns.includes(c.id) && !f.realizes.startsWith('obj_')));
 
 /** Table names are unique per model and column names per table (case-insensitive, as in Databricks). */
 function duplicates(model: ModelDoc, tables: readonly PhysicalObject[], ctx: PhysCtx): void {
@@ -393,7 +397,7 @@ function duplicates(model: ModelDoc, tables: readonly PhysicalObject[], ctx: Phy
       seen.add(n.toLowerCase());
     }
   };
-  for (const t of tables) check(t.columns.map((c) => c.name), `column (in ${t.id})`, t, (n) => declareRemedy(model, tables, t, n));
+  for (const t of tables) check(t.columns.map((c) => c.name), `column (in ${t.id})`, t, (n) => declareRemedy(model, tables, t, n) ?? (generatedFk(t, n) ? ['Name the foreign key column under Foreign key column names on the relationship, or rename the attribute.', []] : undefined));
   const seen = new Set<string>();
   for (const t of tables) {
     if (seen.has(t.name.toLowerCase())) check([t.name, t.name], 'table', t);

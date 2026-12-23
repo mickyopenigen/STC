@@ -430,6 +430,17 @@ describe('ddl-databricks with shared and link-named FK columns (D75)', () => {
     expect(alter(kept, loanOnly).refused).toEqual(['Column refinances_loan_id of `main`.`payments`.`payment` would be dropped.']);
   });
 
+  it('a link from an object to itself adds its own column, and unpinning that name changes nothing (#267)', () => {
+    const self: Rel = { id: 'rel_refinances', name: 'refinances', from: 'obj_loan', to: 'obj_loan', cardinality: '1:N' };
+    const linked = build((x) => [...x, self]);
+    const added = alter(both, linked);
+    expect(added.refused).toEqual([]);
+    expect(sql(added)).toContain('ADD COLUMN `refinances_loan_id` STRING');
+    expect(sql(added)).not.toMatch(/(DROP|RENAME) COLUMN/);
+    const unpinned = alter(build((x) => [...x, pinned(self, 'refinances_loan_id')]), linked);
+    expect([unpinned.refused, sql(unpinned)]).toEqual([[], expect.not.stringMatching(/COLUMN|CONSTRAINT/)]);
+  });
+
   it.each(['rel_a_refinanced', 'rel_z_refinanced'])('a pinned column stays itself when another link takes over its ID, instead of being renamed into that link (%s)', (id) => {
     const booked = (x: Rel[]): Rel[] => without('rel_instalment_payment')(x).map((y) => (y.id === 'rel_loan_payment' ? pinned(y, 'booked_loan_id') : y));
     const [one, two] = [build(booked), build((x) => [...booked(x), refinanced(id)])];
