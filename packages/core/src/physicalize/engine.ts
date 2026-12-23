@@ -370,8 +370,9 @@ function declareRemedy(model: ModelDoc, tables: readonly PhysicalObject[], t: Ph
   if (!plain || !col || !f || !r || same.length !== 2 || plain.physicalType !== col.physicalType) return undefined;
   // Nor for a pinned name (declaring it too would be an error), or an attribute of another object in a rolled-up table.
   const a = model.objects.find((o) => o.id === r.to)?.attributes.find((x) => x.id === plain.realizes);
-  // Nor, for a link from the table to itself, the row's own key, which is not the row it points at.
-  if (!a || (f.references.table === t.id && a.keyRole === 'primary') || r.physicalization?.params?.fkColumns?.some((p) => p.name.toLowerCase() === name.toLowerCase())) return undefined;
+  // Nor, for a link from an object to itself or within its tree of kinds, the row's own key, which is not the row it points at.
+  const root = (id: string): ModelObject | undefined => model.objects.filter((o) => o.id === id).map((o) => rootOf(o, model.objects))[0];
+  if (!a || (a.keyRole === 'primary' && root(r.from) === root(r.to)) || r.physicalization?.params?.fkColumns?.some((p) => p.name.toLowerCase() === name.toLowerCase())) return undefined;
   const attr = tables.find((x) => x.id === f.references.table)?.columns.find((x) => x.id === f.references.columns[f.columns.indexOf(col.id)])?.realizes;
   return [
     `If ${a.id} is the foreign key of ${r.id}, declare it as that; otherwise rename it, or pin a different physical name.`,

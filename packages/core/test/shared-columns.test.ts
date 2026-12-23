@@ -229,6 +229,53 @@ describe('FK columns that would share a name (D75, #217)', () => {
     });
   });
 
+  describe('a link within one tree of kinds: a column that would take the own key\'s name is named from the link (#284)', () => {
+    const kindOf = (id: string, name: string, supertype: string): Obj => ({ id: `obj_${id}`, name, layers: ['logical'], supertype, attributes: [{ id: `att_${id}_x`, name: `${name} note`, logicalType: 'string' }] });
+    const tree = (physicalization?: Obj['physicalization'], loan = base): ModelDoc => ({
+      ...only(loan),
+      objects: [...loan.objects.filter((o) => o.id === 'obj_loan').map((o) => ({ ...o, ...(physicalization && { physicalization }) })), kindOf('mortgage', 'Mortgage', 'obj_loan'), kindOf('offset', 'Offset mortgage', 'obj_mortgage'), kindOf('car', 'Car loan', 'obj_loan')],
+    });
+    const link = (from: string, to: string) => ({ id: 'rel_replaces', name: 'replaces', from: `obj_${from}`, to: `obj_${to}` });
+    const pairs = [['loan', 'mortgage'], ['mortgage', 'loan'], ['loan', 'offset'], ['offset', 'loan'], ['mortgage', 'offset'], ['offset', 'mortgage'], ['mortgage', 'car']] as const;
+    const columns = (m: ModelDoc): string[] => fkMappings(m).get('rel_replaces')!.ends[0]!.pairs.map((p) => p.column);
+
+    it.each([undefined, { pattern: 'subtype.split' }, { pattern: 'subtype.rollup' }, { pattern: 'subtype.split', params: { surrogateKey: { strategy: 'identity' } } }, { pattern: 'subtype.rollup', params: { surrogateKey: { strategy: 'identity' } } }, { pattern: 'subtype.rollup', history: 'scd2' }] as const)('either direction, any level, two kinds of one parent: %j', (p) => {
+      const alone = problems(tree(p));
+      for (const [from, to] of pairs) {
+        const m = plus(tree(p), link(from, to));
+        expect(problems(m).filter((c) => !alone.includes(c))).toEqual([]);
+        expect(columns(m)).toEqual([p && ('history' in p || 'params' in p) ? 'replaces_loan_sk' : 'replaces_loan_id']);
+      }
+    });
+
+    it('a name that does not clash stays: a kind with history has a key of its own', () => {
+      const m = tree();
+      const versioned = { ...m, objects: m.objects.map((o) => (o.id === 'obj_mortgage' ? { ...o, physicalization: { pattern: '1:1' as const, history: 'scd2' as const } } : o)) };
+      expect(columns(plus(versioned, link('mortgage', 'loan')))).toEqual(['mortgage_sk']);
+    });
+
+    it.each(['subtype.split', 'subtype.rollup'] as const)('a composite key is named whole, and a link beside it keeps its name: %s', (pattern) => {
+      // Loan is keyed by its branch (inherited) and a number; the branch column stays with the branch.
+      const branch: Obj = { id: 'obj_branch', name: 'Branch', layers: ['logical'], attributes: [{ id: 'att_branch_no', name: 'Branch no', logicalType: 'integer', keyRole: 'primary', nullable: false }] };
+      const key: Attr = { id: 'att_loan_branch', name: 'Branch no', logicalType: 'integer', keyRole: 'primary', nullable: false, fkOf: { relationship: 'rel_branch' } };
+      const t = attrs(tree({ pattern }), 'obj_loan', key);
+      const m = plus({ ...t, objects: [...t.objects, branch] }, { id: 'rel_branch', name: 'books', from: branch.id, to: 'obj_loan' }, link('mortgage', 'loan'));
+      expect(problems(m)).toEqual([]);
+      expect(fks(m, 'loan')).toEqual(expect.arrayContaining(['rel_branch(branch_no) -> branch(branch_no)', expect.stringMatching(/^rel_replaces\(replaces_loan_id, replaces_branch_no\)/)]));
+    });
+
+    it.each(['subtype.split', 'subtype.rollup'] as const)('a pin or a declared attribute still names it, and the own key is never offered as the foreign key: %s', (pattern) => {
+      const m = plus(tree({ pattern }), link('mortgage', 'loan'));
+      expect(columns(pin(m, 'rel_replaces', { attr: 'att_loan_id', name: 'earlier_loan_id' }))).toEqual(['earlier_loan_id']);
+      expect(columns(attrs(m, 'obj_loan', { id: 'att_earlier', name: 'Earlier loan', logicalType: 'string', fkOf: { relationship: 'rel_replaces' } }))).toEqual(['earlier_loan']);
+      const { diagnostics } = physicalize(pin(m, 'rel_replaces', { attr: 'att_loan_id', name: 'loan_id' }));
+      expect(diagnostics.map((d) => [d.code, d.fixes ?? []])).toEqual([['NAMING_VIOLATION', []]]);
+      // An attribute that already has the generated name is offered, the key is not.
+      const taken = physicalize(attrs(m, 'obj_loan', { id: 'att_replaces', name: 'Replaces loan id', logicalType: 'string' })).diagnostics;
+      expect(taken.map((d) => d.fixes?.map((f) => f.title))).toEqual([['Make att_replaces the foreign key of rel_replaces']]);
+    });
+  });
+
   it.each(['identity', undefined] as const)('a kind stored in its own table counts as its root: both hold one row’s key (surrogate key: %s)', (strategy) => {
     const kind: Obj = { id: 'obj_mortgage', name: 'Mortgage', layers: ['logical'], supertype: 'obj_loan', attributes: [{ id: 'att_property', name: 'Property', logicalType: 'string' }] };
     const loan = base.objects.map((o) => (o.id === 'obj_loan' ? { ...o, physicalization: { pattern: 'subtype.split' as const, ...(strategy && { params: { surrogateKey: { strategy } } }) } } : o)).filter((o) => o.id !== 'obj_instalment');
