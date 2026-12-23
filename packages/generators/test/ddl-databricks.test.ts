@@ -454,7 +454,7 @@ describe('ddl-databricks with shared and link-named FK columns (D75)', () => {
   });
 });
 
-describe('ddl-databricks alter mode when a key column is re-created (#286)', () => {
+describe('ddl-databricks alter mode when a key column or its table changes (#286, #288)', () => {
   const fixture = (path: string): ModelDoc => {
     const r = load(readFileSync(new URL(`../../core/test/fixtures/physicalize/${path}`, import.meta.url), 'utf8'), modelKind);
     if (!r.ok) throw new Error(JSON.stringify(r.errors));
@@ -474,60 +474,89 @@ describe('ddl-databricks alter mode when a key column is re-created (#286)', () 
     for (const a of found) a.logicalType = 'integer';
   };
   const compile = (from: ModelDoc, to: ModelDoc): Artifact[] => ddlDatabricks.compile(to, view, { mode: 'alter', from, allowDestructive: true, checks: true });
-  /** Statements without the catalog and schema, in the order the two files run. */
+  /** Statements without the catalog and schema, in the order the files run. */
   const run = (artifacts: Artifact[]): string[] =>
-    artifacts.flatMap((a) => a.content.split('\n').filter((l) => l.startsWith('ALTER TABLE'))).map((l) => l.replace(/`main`\.`\w+`\./g, '').replace(/^ALTER TABLE |[`;]/g, ''));
+    artifacts.flatMap((a) => a.content.replace(/^--.*$/gm, '').split(/;\n/)).map((l) => l.trim().replace(/`main`\.`\w+`\./g, '').replace(/`/g, '')).filter(Boolean);
 
-  /** Replays the statements: a key may only be added on columns that exist, and only dropped columns no key names. */
-  const replay = (from: ModelDoc, lines: string[]): { keys: string[]; dropped: string[] } => {
-    type Key = { table: string; name: string; body: string };
-    const keys: Key[] = [];
-    const cols = new Map(from.physical.map((t) => [t.name, new Map(t.columns.map((c) => [c.name, { type: c.physicalType, nullable: c.nullable }]))]));
-    const parse = (k: Key): { own: string[]; parent?: string; theirs: string[] } => {
-      const m = /^(?:PRIMARY|FOREIGN) KEY \(([^)]*)\)(?: REFERENCES (\w+) \(([^)]*)\))?$/.exec(k.body)!;
-      return { own: m[1]!.split(', '), ...(m[2] && { parent: m[2] }), theirs: m[3]?.split(', ') ?? [] };
-    };
-    const add = (k: Key): void => {
-      const { own, parent, theirs } = parse(k);
-      if (!parent) for (const c of own) expect(cols.get(k.table)!.get(c), `${k.name}: ${c} NOT NULL`).toMatchObject({ nullable: false });
-      else {
-        expect(keys.some((x) => x.table === parent && x.body === `PRIMARY KEY (${theirs.join(', ')})`), `${k.name}: the primary key it references exists`).toBe(true);
-        expect(own.map((c) => cols.get(k.table)!.get(c)!.type)).toEqual(theirs.map((c) => cols.get(parent)!.get(c)!.type));
-      }
-      keys.push(k);
-    };
-    const names = (t: ModelDoc['physical'][number], ids: readonly string[]): string => ids.map((id) => t.columns.find((c) => c.id === id)!.name).join(', ');
-    for (const t of from.physical) add({ table: t.name, name: `${t.name}_pk`, body: `PRIMARY KEY (${names(t, t.primaryKey!)})` });
-    const create = ddlDatabricks.compile(from, view, { checks: false })[0]!.content;
-    for (const l of run([{ path: '', mediaType: '', content: create }])) {
-      const m = /^(\w+) ADD CONSTRAINT (\w+) (FOREIGN KEY .*)$/.exec(l)!;
-      add({ table: m[1]!, name: m[2]!, body: m[3]! });
-    }
-    const start = keys.map((k) => `${k.name} ${k.body}`).sort();
+  interface Key { table: string; name: string; own: string[]; parent?: string; theirs: string[] }
+  /**
+   * Runs the statements as the Databricks documentation describes them: RENAME COLUMN and DROP TABLE take the keys that
+   * use the column or table with them, a missing constraint cannot be dropped, nor a primary key that is referenced.
+   * What DROP COLUMN and RENAME TO do to keys is undocumented, so no key may be left on the column or table by then.
+   */
+  const execute = (lines: string[]) => {
+    let keys: Key[] = [];
+    const cols = new Map<string, Map<string, { type: string; nullable: boolean }>>();
     const dropped: string[] = [];
+    const uses = (k: Key, table: string, column?: string): boolean =>
+      (k.table === table && (!column || k.own.includes(column))) || (k.parent === table && (!column || k.theirs.includes(column)));
+    const add = (table: string, name: string, body: string): void => {
+      const m = /^(?:PRIMARY|FOREIGN) KEY \(([^)]*)\)(?: REFERENCES (\w+) \(([^)]*)\))?$/.exec(body)!;
+      const [own, parent, theirs] = [m[1]!.split(', '), m[2], m[3]?.split(', ') ?? []];
+      if (!parent) for (const c of own) expect(cols.get(table)!.get(c), `${name}: ${c} NOT NULL`).toMatchObject({ nullable: false });
+      else {
+        expect(keys.some((x) => x.table === parent && !x.parent && String(x.own) === String(theirs)), `${name}: the primary key it references exists`).toBe(true);
+        expect(own.map((c) => cols.get(table)!.get(c)!.type)).toEqual(theirs.map((c) => cols.get(parent)!.get(c)!.type));
+      }
+      expect(keys.filter((k) => k.name === name), name).toEqual([]);
+      keys.push({ table, name, own, theirs, ...(parent && { parent }) });
+    };
     for (const l of lines) {
-      const [, table, rest] = /^(\w+) (.*)$/.exec(l)! as unknown as [string, string, string];
-      const own = cols.get(table)!;
       let m: RegExpExecArray | null;
+      if (/^COMMENT ON|CONSTRAINT \w+_ck\b|^ALTER TABLE \w+ ALTER COLUMN \w+ COMMENT /.test(l)) continue;
+      if ((m = /^CREATE TABLE (\w+) \(\n([^]*?)\n\)/.exec(l))) {
+        const body = m[2]!.split(',\n').map((x) => x.trim());
+        cols.set(m[1]!, new Map(body.filter((x) => !x.startsWith('CONSTRAINT')).map((x) => [x.split(' ')[0]!, { type: x.split(' ')[1]!, nullable: !x.includes(' NOT NULL') }])));
+        const pk = /^CONSTRAINT (\w+) (.*)$/.exec(body.at(-1)!)!;
+        add(m[1]!, pk[1]!, pk[2]!);
+        continue;
+      }
+      if ((m = /^DROP TABLE (\w+)$/.exec(l))) {
+        expect(cols.delete(m[1]!), l).toBe(true);
+        keys = keys.filter((k) => !uses(k, m![1]!));
+        continue;
+      }
+      const [, table, rest] = /^ALTER TABLE (\w+) (.*)$/.exec(l)! as unknown as [string, string, string];
+      const own = cols.get(table)!;
+      expect(own, `${l}: the table exists`).toBeDefined();
       if ((m = /^DROP CONSTRAINT (\w+)$/.exec(rest))) {
-        const i = keys.findIndex((k) => k.table === table && k.name === m![1]);
-        expect(i, l).toBeGreaterThanOrEqual(0);
-        if (!parse(keys[i]!).parent) expect(keys.filter((k) => parse(k).parent === table), l).toEqual([]);
-        keys.splice(i, 1);
-      } else if ((m = /^ADD CONSTRAINT (\w+) ((?:PRIMARY|FOREIGN) KEY .*)$/.exec(rest))) add({ table, name: m[1]!, body: m[2]! });
+        const key = keys.find((k) => k.table === table && k.name === m![1]);
+        expect(key, `${l}: the constraint exists`).toBeDefined();
+        if (!key!.parent) expect(keys.filter((k) => k.parent === table), l).toEqual([]);
+        keys = keys.filter((k) => k !== key);
+      } else if ((m = /^ADD CONSTRAINT (\w+) (.*)$/.exec(rest))) add(table, m[1]!, m[2]!);
       else if ((m = /^ADD COLUMN (\w+) (\S+)/.exec(rest))) own.set(m[1]!, { type: m[2]!, nullable: true });
       else if ((m = /^ALTER COLUMN (\w+) SET NOT NULL$/.exec(rest))) own.get(m[1]!)!.nullable = false;
-      else if ((m = /^DROP COLUMN (\w+)$/.exec(rest)) || (m = /^RENAME COLUMN (\w+) TO \w+$/.exec(rest))) {
-        const gone = m[1]!;
-        expect(keys.filter((k) => (k.table === table && parse(k).own.includes(gone)) || (parse(k).parent === table && parse(k).theirs.includes(gone))), l).toEqual([]);
-        const to = / TO (\w+)$/.exec(rest)?.[1];
-        if (to) own.set(to, own.get(gone)!);
-        else dropped.push(`${table}.${gone}`);
-        own.delete(gone);
+      else if ((m = /^DROP COLUMN (\w+)$/.exec(rest))) {
+        expect(keys.filter((k) => uses(k, table, m![1])), l).toEqual([]);
+        expect(own.delete(m[1]!), l).toBe(true);
+        dropped.push(`${table}.${m[1]}`);
+      } else if ((m = /^RENAME COLUMN (\w+) TO (\w+)$/.exec(rest))) {
+        expect([own.has(m[1]!), own.has(m[2]!)], l).toEqual([true, false]);
+        own.set(m[2]!, own.get(m[1]!)!);
+        own.delete(m[1]!);
+        keys = keys.filter((k) => !uses(k, table, m![1]));
+      } else if ((m = /^RENAME TO (\w+)$/.exec(rest))) {
+        expect(keys.filter((k) => uses(k, table)), l).toEqual([]);
+        cols.set(m[1]!, own);
+        cols.delete(table);
       } else throw new Error(`unexpected statement: ${l}`);
     }
-    expect(keys.map((k) => `${k.name} ${k.body}`).sort()).toEqual(start);
-    return { keys: start, dropped: dropped.sort() };
+    const tables = Object.fromEntries([...cols].map(([t, c]) => [t, Object.fromEntries(c)]));
+    return {
+      tables,
+      keys: keys.map((k) => `${k.name}: ${k.table} (${k.own.join(', ')})${k.parent ? ` REFERENCES ${k.parent} (${k.theirs.join(', ')})` : ''}`).sort(),
+      dropped: dropped.sort(),
+    };
+  };
+  /** Deploys `from`, alters it to `to`, and expects the tables and keys a fresh deploy of `to` has. */
+  const replay = (from: ModelDoc, to: ModelDoc): { artifacts: Artifact[]; keys: string[]; dropped: string[] } => {
+    const deploy = (m: ModelDoc): string[] => run(ddlDatabricks.compile(m, view, { checks: true }).slice(0, 1));
+    const artifacts = compile(from, to);
+    const after = execute([...deploy(from), ...run(artifacts)]);
+    const fresh = execute(deploy(to));
+    expect([after.tables, after.keys]).toEqual([fresh.tables, fresh.keys]);
+    return { artifacts, keys: after.keys, dropped: after.dropped };
   };
 
   const product = docs.get('product')!;
@@ -536,29 +565,28 @@ describe('ddl-databricks alter mode when a key column is re-created (#286)', () 
 
   it.each(['uuid', 'hash'] as const)('a Number surrogate key changed to %s, with the child foreign key column re-created too', (strategy) => {
     const from = build(product, surrogate('identity'));
-    const artifacts = compile(from, build(product, surrogate(strategy)));
-    expect(replay(from, run(artifacts)).dropped).toEqual(['account.account_sk', 'loan.account_sk', 'loan.loan_sk']);
+    const { artifacts, dropped } = replay(from, build(product, surrogate(strategy)));
+    expect(dropped).toEqual(['account.account_sk', 'loan.account_sk', 'loan.loan_sk']);
     if (strategy === 'uuid') golden('key-retype-surrogate', artifacts);
   });
 
   it('a business key that changes type', () => {
     const from = build(product);
-    expect(replay(from, run(compile(from, build(product, retype('att_account_number'))))).dropped).toEqual(['account.account_number', 'loan.account_number']);
+    expect(replay(from, build(product, retype('att_account_number'))).dropped).toEqual(['account.account_number', 'loan.account_number']);
   });
 
   it('composite keys of which one column changes type', () => {
     const from = build(payments);
-    const { keys, dropped } = replay(from, run(compile(from, build(payments, retype('att_loan_id', 'att_instalment_loan_id')))));
-    expect(keys.some((k) => /PRIMARY KEY \(\w+, \w+\)/.test(k))).toBe(true);
+    const { keys, dropped } = replay(from, build(payments, retype('att_loan_id', 'att_instalment_loan_id')));
+    expect(keys.some((k) => /_pk: \w+ \(\w+, \w+\)$/.test(k))).toBe(true);
     expect(dropped.length).toBeGreaterThan(1);
   });
 
   it('a self link', () => {
     const linked = (m: ModelDoc): void => (self(m), surrogate('identity')(m));
     const from = build(product, linked);
-    const artifacts = compile(from, build(from, surrogate('uuid')));
-    const { keys, dropped } = replay(from, run(artifacts));
-    expect(keys.some((k) => /^loan_.*REFERENCES loan /.test(k))).toBe(true);
+    const { artifacts, keys, dropped } = replay(from, build(from, surrogate('uuid')));
+    expect(keys.some((k) => /: loan .*REFERENCES loan /.test(k))).toBe(true);
     expect(dropped).toContain('loan.loan_sk');
     golden('key-retype-self', artifacts);
   });
@@ -568,11 +596,35 @@ describe('ddl-databricks alter mode when a key column is re-created (#286)', () 
       retype('att_account_number')(m);
       m.objects.find((o) => o.id === 'obj_loan')!.physicalization = { pattern: '1:1', params: { partitionBy: ['att_product_type'] } };
     });
-    const [expand, contract] = compile(build(product), to).map((a) => a.content);
+    const [expand, contract] = replay(build(product), to).artifacts.map((a) => a.content);
     expect(expand).toContain('ALTER TABLE `main`.`product`.`loan` DROP CONSTRAINT `loan_account_number_fk`;');
     const at = ['DROP CONSTRAINT `account_pk`', 'DROP TABLE `main`.`product`.`loan`', 'ADD CONSTRAINT `account_pk`', 'ADD CONSTRAINT `loan_account_number_fk`'].map((s) => contract!.indexOf(s));
     expect(at).not.toContain(-1);
     expect(at).toEqual([...at].sort((a, b) => a - b));
+  });
+
+  const rename = (id: string, name: string) => (m: ModelDoc): void => void (m.objects.flatMap((o) => o.attributes).find((a) => a.id === id)!.name = name);
+  const table = (id: string, params: { tableName?: string; partitionBy?: string[] }) => (m: ModelDoc): void =>
+    void (m.objects.find((o) => o.id === id)!.physicalization = { pattern: '1:1', params });
+  const all = (...edits: ((m: ModelDoc) => void)[]) => (m: ModelDoc): void => edits.forEach((e) => e(m));
+  const pinFk = (m: ModelDoc): void =>
+    void (m.relationships.find((x) => x.from === 'obj_account' && x.to === 'obj_loan')!.physicalization = { params: { fkColumns: [{ end: 'from', attr: 'att_account_number', name: 'funding_account' }] } });
+
+  it.each<[string, ModelDoc, (m: ModelDoc) => void, string?]>([
+    ['a renamed primary key column with a child table', build(product), rename('att_account_number', 'Account ref'), 'key-rename'],
+    ['a renamed foreign key column', build(product), pinFk],
+    ['a renamed primary key column whose child column keeps its name', build(product, pinFk), rename('att_account_number', 'Account ref')],
+    ['a table and its key column renamed together', build(product), all(table('obj_account', { tableName: 'current_account' }), rename('att_account_number', 'Account ref')), 'key-rename-table'],
+    ['a renamed table whose key column changes type', build(product), all(table('obj_account', { tableName: 'current_account' }), retype('att_account_number'))],
+    ['a composite key with one column renamed and another changing type', build(payments), all(rename('att_instalment_no', 'Sequence no'), retype('att_loan_id', 'att_instalment_loan_id'))],
+    ['a self link whose key column is renamed', build(product, self), rename('att_loan_id', 'Loan ref')],
+    ['a re-partitioned parent with an unchanged child', build(product), table('obj_account', { partitionBy: ['att_opened_on'] }), 'key-repartition'],
+    ['a re-partitioned child whose parent key column is renamed', build(product), all(table('obj_loan', { partitionBy: ['att_product_type'] }), rename('att_account_number', 'Account ref'))],
+    ['a re-partitioned parent and a renamed child', build(product), all(table('obj_account', { partitionBy: ['att_opened_on'] }), table('obj_loan', { tableName: 'loan_contract' }))],
+  ])('keeps the keys of %s', (_, from, edit, dir) => {
+    const { artifacts, keys } = replay(from, build(from, edit));
+    expect(keys.some((k) => k.includes('REFERENCES'))).toBe(true);
+    if (dir) golden(dir, artifacts);
   });
 
   it('a re-created column that is in no key leaves the keys alone', () => {
