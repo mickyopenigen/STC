@@ -30,6 +30,7 @@ try {
     if (r.exitCode !== 0) throw new Error(`stc ${argv.join(' ')}: ${r.stdout}${r.stderr}`);
   };
   await stc('add', 'entity', 'customer/customer.model.json', 'Teller');
+  await stc('add', 'attribute', 'customer/customer.model.json', 'Teller no', '--object', 'obj_teller', '--logical-type', 'string');
   await stc('physicalize', 'customer/customer.model.json');
   git('commit', '-q', '-am', 'add Teller');
   git('checkout', '-q', 'main');

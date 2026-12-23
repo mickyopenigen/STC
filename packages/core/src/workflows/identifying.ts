@@ -7,7 +7,7 @@ import { modelOps } from '../model/ops/index.js';
 import { physicalize } from '../physicalize/engine.js';
 import { physicalName } from '../physicalize/naming.js';
 import { pinMatches } from '../physicalize/patterns/bridge.js';
-import { realizedBySupertype, rootOf } from '../physicalize/patterns/subtype.js';
+import { patternOf, realizedBySupertype, rootOf } from '../physicalize/patterns/subtype.js';
 import { physicalType } from '../physicalize/types.js';
 import { fkMappings, type FkPair } from '../query/index.js';
 
@@ -182,7 +182,7 @@ function turnOn(doc: ModelDoc, relId: string): ModelOp[] {
     if (Object.keys(over).length) columns.push({ attr: id, ...over });
   });
   if (columns.length) {
-    const phys = child.physicalization ?? { pattern: '1:1' as const };
+    const phys = child.physicalization ?? { pattern: patternOf(child, doc.objects) };
     ops.push({ op: 'setPhysicalization', target: child.id, physicalization: { ...phys, params: { ...phys.params, columns: [...(phys.params?.columns ?? []), ...columns] } } });
   }
 

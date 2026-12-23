@@ -73,6 +73,9 @@ $ stc init Lending
 Created lending.model.json (model lending).
 $ stc add entity lending.model.json Customer
 Added obj_customer.
+lending.model.json
+  warning TABLE_NO_COLUMNS /objects/0: obj_customer has no attributes, so its table would have no columns.
+    fix: Add an attribute to obj_customer, or if obj_customer is a kind of another object, set its supertype.
 $ stc add attribute lending.model.json "Customer number" --object obj_customer --logical-type string
 Added att_customer_number.
 $ stc set lending.model.json "Customer number" keyRole=primary nullable=false
@@ -81,6 +84,9 @@ $ stc add attribute lending.model.json "Full name" --object obj_customer --logic
 Added att_full_name.
 $ stc add entity lending.model.json Loan
 Added obj_loan.
+lending.model.json
+  warning TABLE_NO_COLUMNS /objects/1: obj_loan has no attributes, so its table would have no columns.
+    fix: Add an attribute to obj_loan, or if obj_loan is a kind of another object, set its supertype.
 $ stc add attribute lending.model.json "Loan number" --object obj_loan --logical-type string
 Added att_loan_number.
 $ stc set lending.model.json "Loan number" keyRole=primary nullable=false
@@ -92,6 +98,8 @@ Added rel_customer_loans.
 $ stc set lending.model.json "Customer loans" toOptional=false
 Updated toOptional on Customer loans.
 ```
+
+The warnings after `stc add entity` go away when the object gets its first attribute: a table needs at least one column. The change is saved either way.
 
 `toOptional=false` says that every loan has a customer. Look at the result, then compile it:
 

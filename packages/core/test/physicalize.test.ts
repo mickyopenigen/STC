@@ -445,7 +445,7 @@ describe('subtype patterns', () => {
     expect(t?.columns.map((c) => c.role).filter((r) => r === 'validFrom' || r === 'validTo' || r === 'isCurrent')).toEqual(['validFrom', 'validTo', 'isCurrent']);
   });
 
-  it('without a subtype pattern on the supertype, every object keeps its own 1:1 table', () => {
+  it('with an explicit 1:1 on the supertype, every object keeps its own table', () => {
     const plain = rollupText.replace('"pattern": "subtype.rollup"', '"pattern": "1:1"');
     // (obj_person then has no key of its own, so rel_person_application cannot be realized: as before subtypes.)
     expect(physicalize(doc(plain)).physical.map((t) => t.id)).toEqual(['tbl_branch', 'tbl_loan_application', 'tbl_organization', 'tbl_party', 'tbl_person']);
@@ -568,10 +568,90 @@ describe('multi-level subtype trees (D70)', () => {
     expect(r.physical).toEqual(physicalize(doc(rollupText)).physical);
   });
 
-  it('without a subtype pattern on the root, every level keeps its own 1:1 table', () => {
+  it('with an explicit 1:1 on the root, every level keeps its own table', () => {
     const plain = rollupText.replace('"pattern": "subtype.rollup"', '"pattern": "1:1"');
     expect(physicalize(doc(plain)).physical.map((t) => t.id)).toContain('tbl_company');
     expect(physicalize(doc(plain)).physical.find((t) => t.id === 'tbl_company')?.foreignKeys).toBeUndefined();
+  });
+});
+
+// D78 (#268): a parent with kinds and no pattern stores a table per kind; an object left without columns is an error.
+describe('the default storage of kinds, and tables without columns (D78)', () => {
+  const unset = (text: string): string => text.replace(/,\s*"physicalization": \{\s*"pattern": "subtype\.rollup"\s*\}/, '');
+  const ops = (text: string, batch: unknown[]) => {
+    const r = applyModelText(text, batch);
+    if (!r.ok) throw new Error(JSON.stringify(r.errors));
+    return r;
+  };
+  const found = (text: string) => physicalize(doc(text)).diagnostics.map((d) => [d.code, d.path, d.objectId]);
+  const empty = doc(customerText);
+  const base = serialize({ ...empty, settings: {}, imports: [], vvls: [], relationships: [], physical: [], diagrams: [], objects: [{ id: 'obj_loan', name: 'Loan', layers: ['logical'], attributes: [{ id: 'att_loan_id', name: 'Loan id', logicalType: 'uuid', keyRole: 'primary' }] }] }, modelKind);
+  const kind = (name: string, supertype: string, attributes: unknown[] = []): unknown => ({ op: 'addObject', name, layers: ['logical'], fields: { supertype }, attributes });
+
+  it.each([['one level', 'party.model.json'], ['several levels', 'party-tree.model.json']])('%s: no pattern on the root generates exactly what subtype.split does', (_, file) => {
+    const text = fx(file);
+    expect(unset(text)).not.toBe(text);
+    const split = physicalize(doc(text.replace('subtype.rollup', 'subtype.split')));
+    expect(physicalize(doc(unset(text)))).toEqual(split);
+    expect(split.diagnostics).toEqual([]);
+  });
+
+  it('an attribute-less kind gets the key of its parent as soon as its supertype is set', () => {
+    const r = ops(base, [kind('Term loan', 'obj_loan'), kind('Bridging loan', 'obj_term_loan')]);
+    expect([r.physicalized, r.warnings]).toEqual([true, []]);
+    const ts = doc(r.text).physical;
+    expect(ts.map((t) => [t.id, t.columns.map((c) => c.name), t.primaryKey, t.foreignKeys?.[0]?.references.table])).toEqual([
+      ['tbl_bridging_loan', ['loan_id'], ['col_bridging_loan__loan_id'], 'tbl_term_loan'],
+      ['tbl_loan', ['loan_id'], ['col_loan__loan_id'], undefined],
+      ['tbl_term_loan', ['loan_id'], ['col_term_loan__loan_id'], 'tbl_loan'],
+    ]);
+    expect(codes(r.text)).toEqual([]);
+  });
+
+  it('an explicit 1:1 wins: each kind keeps its own table, and one without attributes is told how to get columns', () => {
+    const r = ops(base, [{ op: 'setPhysicalization', target: 'obj_loan', physicalization: { pattern: '1:1' } }, kind('Term loan', 'obj_loan')]);
+    expect(r.physicalized).toBe(false);
+    expect(physicalize(doc(r.text)).diagnostics).toMatchObject([{ code: 'TABLE_NO_COLUMNS', objectId: 'obj_term_loan', hint: expect.stringContaining('subtype.split') as string }]);
+    const own = ops(r.text, [{ op: 'addAttribute', objectId: 'obj_term_loan', name: 'Term', logicalType: 'integer' }]);
+    expect(own.physicalized).toBe(true);
+    expect(doc(own.text).physical.map((t) => [t.id, t.generatedBy.pattern, t.foreignKeys])).toEqual([['tbl_loan', '1:1', undefined], ['tbl_term_loan', '1:1', undefined]]);
+  });
+
+  it('a parent without a key is asked for one, once, however many empty kinds it has', () => {
+    const r = ops(base, [{ op: 'removeAttribute', id: 'att_loan_id' }, kind('Term loan', 'obj_loan'), kind('Bridging loan', 'obj_term_loan')]);
+    expect(found(r.text).map(([c, , id]) => [c, id])).toEqual([['PHYS_PARAM_INVALID', 'obj_loan']]);
+    expect(physicalize(doc(r.text)).diagnostics[0]!.message).toContain('the default for an object with kinds');
+  });
+
+  it('an object without attributes is saved with a warning; validate, physicalize and --check refuse it until it has a column', () => {
+    const r = ops(base, [{ op: 'addObject', name: 'Term loan', layers: ['logical'] }]);
+    expect([r.physicalized, r.warnings.map((d) => d.code)]).toEqual([false, ['TABLE_NO_COLUMNS']]);
+    expect(codes(r.text).map((d) => d.code)).toContain('TABLE_NO_COLUMNS');
+    const p = physicalizeText(r.text);
+    expect(!p.ok && p.errors.map((d) => d.code)).toEqual(['TABLE_NO_COLUMNS']);
+    expect(ops(r.text, [{ op: 'updateObject', id: 'obj_term_loan', set: { supertype: 'obj_loan' } }]).physicalized).toBe(true);
+    expect(ops(r.text, [{ op: 'setLayers', id: 'obj_term_loan', layers: ['conceptual'] }]).physicalized).toBe(true);
+  });
+
+  it('columns from elsewhere are enough: a foreign key, a surrogate key, audit columns, or the shared table of a rollup', () => {
+    const blank = { op: 'addObject', name: 'Term loan', layers: ['logical'] };
+    const phys = (target: string, physicalization: unknown) => ({ op: 'setPhysicalization', target, physicalization });
+    for (const batch of [
+      [blank, { op: 'addRelationship', name: 'has', from: 'obj_loan', to: 'obj_term_loan', cardinality: '1:N' }],
+      [blank, phys('obj_term_loan', { pattern: '1:1', params: { surrogateKey: { strategy: 'identity' } } })],
+      [blank, phys('obj_term_loan', { pattern: '1:1', params: { auditColumns: [{ name: 'loaded_at', logicalType: 'timestamp_tz' }] } })],
+      [kind('Term loan', 'obj_loan'), phys('obj_loan', { pattern: 'subtype.rollup' })],
+    ]) expect(ops(base, batch).warnings).toEqual([]);
+  });
+
+  it('a model saved before the default is reported as out of date, and physicalizing it clears that', () => {
+    const old = ops(base, [{ op: 'setPhysicalization', target: 'obj_loan', physicalization: { pattern: '1:1' } }, kind('Term loan', 'obj_loan', [{ name: 'Term', logicalType: 'integer' }])]);
+    const text = serialize({ ...doc(old.text), objects: doc(old.text).objects.map((o) => ({ ...o, physicalization: undefined })) }, modelKind);
+    const stale = validateText('model', text, { gate: 'validate' });
+    expect(new Set(stale.map((d) => d.code))).toEqual(new Set(['PHYSICAL_DRIFT']));
+    expect(stale.every((d) => d.hint?.startsWith('Run stc physicalize') && d.fixes?.length === 1)).toBe(true);
+    const p = physicalizeText(text);
+    expect(p.ok && codes(p.text)).toEqual([]);
   });
 });
 

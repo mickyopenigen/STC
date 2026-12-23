@@ -20,7 +20,9 @@ You choose how the kinds are stored, on the general object: **Advanced**, **Phys
 | **Store kinds as: a table per kind** | The general table, plus one table for each kind with its extra columns. The kind's key is also a foreign key to the general table | Kinds have many columns of their own, or other tables link to one kind |
 | **Store kinds as: one table for all kinds** | One table with every column, and a column that says which kind the row is | Kinds differ by a few columns, and people query them together |
 
-On the canvas, choosing **Is a kind of** sets a table per kind for you. You can switch at any time.
+You get a table per kind unless you choose otherwise, and you can switch at any time. A table per kind needs a [key](keys.md) on the general object.
+
+The pattern **1:1** on an object that has kinds keeps its table and theirs apart: the kinds do not get its key, and nothing links the tables. Each kind then needs attributes of its own.
 
 With one table, the extra columns can always be empty, because they apply to some rows only. The column that names the kind is called after the object, such as `account_type`. Change it with [Kind column name](../reference/object-options.md#kind-column-name).
 

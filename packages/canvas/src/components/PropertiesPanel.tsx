@@ -1,7 +1,7 @@
 // Properties and physicalization side panel for the selected object, attribute or relationship. It reads
 // the model from props and emits one op batch per commit; it never changes the model itself.
 import { useId, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react';
-import { fkMappings, identifyingBlocked, rootOf, setIdentifying, type FkMapping } from '@stc/core/query';
+import { fkMappings, identifyingBlocked, kindEffect, patternOf, rootOf, setIdentifying, type FkMapping } from '@stc/core/query';
 import type { Layer, LogicalType, ModelDoc, ModelObject, ModelOpBatch, ObjectPhysicalization, Relationship, RelationshipPhysicalization } from '@stc/schema';
 import type { Diagnostic } from '@stc/core';
 import * as edit from '../edit/ops.js';
@@ -167,7 +167,7 @@ function supertypeOptions(doc: ModelDoc, id: string): Options {
   return doc.objects.filter((o) => !reaches(o.id)).map((o) => [o.id, o.name] as const);
 }
 
-const KINDS_HELP = "How this object and its kinds become tables: one table for all kinds (subtype.rollup), or a table per kind (subtype.split).";
+const KINDS_HELP = "How this object and its kinds become tables: a table per kind (subtype.split, the default), one table for all kinds (subtype.rollup), or separate tables that are not linked to each other (1:1).";
 const storedAs = (pattern: string) => (pattern === 'subtype.rollup' ? 'one table for all kinds' : 'a table per kind');
 /** History on (D68, #160). */
 const hasHistory = (p: ObjectPhysicalization | undefined): boolean => p?.history === 'scd2';
@@ -178,6 +178,7 @@ function PhysicalizationEditor({
   value,
   patterns,
   patternRequired,
+  defaultPattern,
   fixedPattern,
   example,
   emit,
@@ -188,6 +189,8 @@ function PhysicalizationEditor({
   value: ObjectPhysicalization | RelationshipPhysicalization | undefined;
   patterns: readonly string[];
   patternRequired: boolean;
+  /** What core uses when none is set, on a parent with kinds (D78): named in the picker, and written when params or history need a pattern. */
+  defaultPattern?: string;
   /** Hides the picker and edits params under this pattern when none is set (a kind, #152). */
   fixedPattern?: string;
   example: unknown;
@@ -198,9 +201,10 @@ function PhysicalizationEditor({
   children?: ReactNode;
 }) {
   const pattern = value?.pattern ?? fixedPattern;
-  const set = (p: unknown, params: unknown) => {
+  const set = (chosen: unknown, params: unknown) => {
     // history (D68) rides along with any pattern or params edit.
     const keep = value && 'history' in value && value.history ? { history: value.history } : {};
+    const p = chosen ?? (params !== undefined || 'history' in keep ? defaultPattern : undefined);
     const next = { ...keep, ...(p !== undefined ? { pattern: p } : {}), ...(params !== undefined ? { params } : {}) };
     const empty = patternRequired ? p === undefined : !Object.keys(next).length;
     emit(edit.setPhysicalization(target, empty ? null : (next as ObjectPhysicalization)));
@@ -214,7 +218,7 @@ function PhysicalizationEditor({
             key: 'pattern',
             label: 'Pattern',
             kind: { options: patterns.map((p) => [p, PATTERN_LABELS[p] ?? p] as const) },
-            unsetLabel: patternRequired ? '(none)' : 'default (bridge for M:N, FK otherwise)',
+            unsetLabel: defaultPattern ? `Default: ${storedAs(defaultPattern)}` : patternRequired ? '(none)' : 'default (bridge for M:N, FK otherwise)',
             help: patterns.some((p) => p in PATTERN_LABELS) ? KINDS_HELP : undefined,
             guide: patterns.some((p) => p in PATTERN_LABELS) ? 'object.pattern' : undefined,
           }}
@@ -223,7 +227,7 @@ function PhysicalizationEditor({
         />
       )}
       {children}
-      {(pattern !== undefined || !patternRequired) && (
+      {(pattern !== undefined || defaultPattern !== undefined || !patternRequired) && (
         <>
           {form((params) => set(pattern, params))}
           <details className="stc-field">
@@ -712,7 +716,7 @@ export function PropertiesPanel({ doc, selection, select, emit, diagnostics = []
   const [advanced, setAdvanced] = useState(false);
   /**
    * What the last "Is a kind of" gesture did to the other object, shown while this object stays selected.
-   * With `split`, only once the model shows that object on a subtype.* pattern, so never for a rejected batch (#164).
+   * With `split`, only once the model shows that object storing its kinds together, so never for a rejected batch (#164).
    */
   const [notice, setNotice] = useState<{ id: string; text: string; split?: string } | null>(null);
   // Subtype pattern the "Is a kind of" gesture gave each root, so leaving can take it back (#224).
@@ -757,7 +761,9 @@ export function PropertiesPanel({ doc, selection, select, emit, diagnostics = []
      */
     const root = rootOf(object, doc.objects);
     const isKind = root !== object;
-    const via = isKind && root.physicalization?.pattern.startsWith('subtype.') ? root.physicalization.pattern : undefined;
+    const storesKinds = (o: ModelObject) => patternOf(o, doc.objects).startsWith('subtype.');
+    const byDefault = patternOf({ ...object, physicalization: undefined }, doc.objects);
+    const via = isKind && storesKinds(root) ? patternOf(root, doc.objects) : undefined;
     const offered = !isKind && doc.objects.some((o) => o.supertype === object.id) ? ['1:1', 'subtype.rollup', 'subtype.split'] : ['1:1'];
     // A pattern set anyway (hand-edited, imported, or left over from before it became a kind) stays visible with its error.
     const patterns = phys && !offered.includes(phys.pattern) ? [...offered, phys.pattern] : offered;
@@ -766,34 +772,28 @@ export function PropertiesPanel({ doc, selection, select, emit, diagnostics = []
     // Under split a kind's table links to its direct parent's (D70), which is not the root below the first level.
     const parent = via === 'subtype.split' && object.supertype !== root.id ? doc.objects.find((o) => o.id === object.supertype) : undefined;
     /**
-     * One gesture (#152, D70): naming X as supertype makes X's tree root store its kinds, in the same batch, when the
-     * root has no subtype.* pattern yet: the pattern this object used for its own kinds if it had one, else a table
-     * per kind. The object's own subtype.* pattern moves to the root (only the root may have one), keeping its history
-     * and params on a 1:1 pattern. The root keeps its history (D68: a split supertype versions on its own).
+     * One gesture (#152, D70): naming X as supertype makes X's tree root store its kinds; core's kindEffect gives the
+     * pattern changes that go in the same batch, as in `stc set`.
      * The root of the tree it leaves stops storing kinds, in the same batch, once it has none left (#224): core ignores
      * a subtype.* pattern without kinds, with a warning. A pattern with params that this gesture did not set is the user's own and stays.
      */
     const setField = (k: string, v: unknown) => {
       if (k === 'supertype') setNotice(null);
-      const x = k === 'supertype' ? doc.objects.find((o) => o.id === v) : undefined;
       const after = doc.objects.map((o) => (o === object ? { ...o, supertype: v as string | undefined } : o));
       const was = root.physicalization;
       const orphaned =
         k === 'supertype' && isKind && was?.pattern.startsWith('subtype.') && (!was.params || gave.current.get(root.id) === was.pattern) &&
         !after.some((o) => o.id !== root.id && o.layers.includes('logical') && rootOf(o, after) === root);
       const ops = [...edit.setField('object', object.id, k, v), ...(orphaned ? toOneToOne(root.id, was!) : [])];
-      if (!x?.layers.includes('logical')) return emit(ops);
-      const top = rootOf(x, doc.objects);
-      const own = phys?.pattern.startsWith('subtype.') ? phys.pattern : undefined;
-      const demote = own ? toOneToOne(object.id, phys!) : [];
-      if (top.physicalization?.pattern.startsWith('subtype.')) return emit([...ops, ...demote]);
-      const pattern = own ?? 'subtype.split';
-      setNotice({ id: object.id, split: top.id, text: `${top.name} now stores its kinds as ${storedAs(pattern)}. Change it in ${top.name}'s settings.` });
-      gave.current.set(top.id, pattern);
-      emit([...ops, ...demote, ...edit.setPhysicalization(top.id, { ...top.physicalization, pattern })]);
+      const { ops: stored, root: top, pattern } = k === 'supertype' && v ? kindEffect(doc, object.id, v as string) : { ops: [] };
+      if (top && pattern) {
+        setNotice({ id: object.id, split: top.id, text: `${top.name} now stores its kinds as ${storedAs(pattern)}. Change it in ${top.name}'s settings.` });
+        if (stored.some((op) => 'target' in op && op.target === top.id)) gave.current.set(top.id, pattern);
+      }
+      emit([...ops, ...stored] as ModelOpBatch);
     };
     const setHistory = (history: ObjectPhysicalization['history']) => {
-      const next: ObjectPhysicalization = { ...phys, pattern: phys?.pattern ?? '1:1', history };
+      const next: ObjectPhysicalization = { ...phys, pattern: phys?.pattern ?? byDefault, history };
       if (history === undefined) delete next.history;
       emit(edit.setPhysicalization(object.id, next));
     };
@@ -871,7 +871,7 @@ export function PropertiesPanel({ doc, selection, select, emit, diagnostics = []
         </section>
         <Fields defs={moreFields.filter((d) => !d.advanced)} values={object} onCommit={setField} />
         <TagSuggestions doc={doc} object={object} diagnostics={diagnostics} onAdd={(t) => emit(edit.setField('object', object.id, 'tags', [...(object.tags ?? []), t]))} />
-        {notice?.id === object.id && (!notice.split || doc.objects.find((o) => o.id === notice.split)?.physicalization?.pattern.startsWith('subtype.')) && (
+        {notice?.id === object.id && (!notice.split || doc.objects.some((o) => o.id === notice.split && storesKinds(o))) && (
           <p className="stc-muted" role="status">
             {notice.text}
           </p>
@@ -893,7 +893,7 @@ export function PropertiesPanel({ doc, selection, select, emit, diagnostics = []
               values={{ ...object, history: phys?.history }}
               onCommit={(k, v) => (k === 'history' ? setHistory(v as ObjectPhysicalization['history']) : setField(k, v))}
             />
-            <PhysicalizationEditor target={object.id} value={phys} patterns={patterns} patternRequired fixedPattern={via && '1:1'}
+            <PhysicalizationEditor target={object.id} value={phys} patterns={patterns} patternRequired defaultPattern={byDefault === '1:1' ? undefined : byDefault} fixedPattern={via && '1:1'}
               example={OBJECT_PARAMS_EXAMPLE}
               emit={emit}
               form={(setParams) => <ObjectParamsForm key={object.id} object={object} via={via} onChange={setParams} />}

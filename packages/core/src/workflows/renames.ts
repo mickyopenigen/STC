@@ -1,6 +1,7 @@
 // What a rename does to table and column names (D79). Shared by the CLI and the canvas; it only reads the model.
 import type { ModelDoc, ModelObject, ModelOp, PhysicalObject } from '@stc/schema';
 import { physicalize } from '../physicalize/engine.js';
+import { patternOf } from '../physicalize/patterns/subtype.js';
 import { fkMappings } from '../query/index.js';
 import type { RegistryView } from '../registry/view.js';
 
@@ -107,7 +108,7 @@ function pinObject(doc: ModelDoc, object: ModelObject, id: string, own: readonly
       params.columns = columns.some((c) => c.attr === id) ? columns.map((c) => (c.attr === id ? pin : c)) : [...columns, pin];
     }
   }
-  return { op: 'setPhysicalization', target: object.id, physicalization: { pattern: '1:1', ...object.physicalization, params } };
+  return { op: 'setPhysicalization', target: object.id, physicalization: { pattern: patternOf(object, doc.objects), ...object.physicalization, params } };
 }
 
 function pinRelationships(doc: ModelDoc, id: string, renames: readonly PhysicalRename[]): ModelOp[] {

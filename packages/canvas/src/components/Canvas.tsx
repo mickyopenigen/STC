@@ -6,7 +6,7 @@ import type { DiagramNode, ModelDoc, ModelOp } from '@stc/schema';
 import { addAttribute, addDiagram, addObject, connect, editDiagram, newAttributeName, newObjectId, newObjectName, parseAttributes, parseTags, removeAttribute, removeObject } from '../edit/ops.js';
 import type { HostPort, StateMessage } from '../protocol.js';
 import { buildGraph, connectEnd, GRID, modelTags, neighbourhood, pickDiagram, VIEW_LAYERS, type ViewEdge, type ViewLayer } from '../view/graph.js';
-import { plainText, problemCounts, problemTarget, where, withNames, type ProblemCounts, type ProblemTarget } from '../view/problems.js';
+import { opensProblems, plainText, problemCounts, problemTarget, where, withNames, type ProblemCounts, type ProblemTarget } from '../view/problems.js';
 import { autoLayoutNodes, movedNodes, nodeBoxes, onView, shownNodes, withNewNode } from '../view/layout.js';
 import { routeEdges } from '../view/route.js';
 import { AddAttributeContext, CanvasEnvContext, RevealContext, ShowObjectContext, SelectContext, ShowVvlContext, type CanvasEnv, type Selection } from './context.js';
@@ -513,7 +513,6 @@ export function Canvas({ state, layer, onLayerChange, host, rejected, landscapeR
 
   if (!state) return <div className="stc-canvas stc-empty">Waiting for the model…</div>;
   const drawnRel = drawn ? doc?.relationships.find((r) => r.id === drawn.id) : undefined;
-  const errors = state.diagnostics.filter((d) => d.severity === 'error');
   const post = (ops: ModelOp[], physicalize?: 'required') => host.post({ type: 'ops', baseVersion: state.version, ops, ...(physicalize ? { physicalize } : {}) });
   /**
    * Posts a batch, asking first when it renames something whose table or column has a name to follow or keep (F2 and the panel alike),
@@ -819,7 +818,7 @@ export function Canvas({ state, layer, onLayerChange, host, rejected, landscapeR
             <ProblemsDrawer
               doc={doc}
               diagnostics={state.diagnostics}
-              open={drawerOpen ?? errors.length > 0}
+              open={drawerOpen ?? opensProblems(state.diagnostics)}
               onToggle={setDrawerOpen}
               reveal={reveal}
               applyFix={(f) => host.post({ type: 'ops', baseVersion: state.version, ops: f.ops as ModelOp[], ...(f.physicalize ? { physicalize: f.physicalize } : {}) })}

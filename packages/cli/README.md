@@ -409,6 +409,9 @@ op, so fields that need each other work: `logicalType=decimal precision=18 scale
   the same batch. A parent that keeps history is then referenced by its business key. Where the child cannot take the
   parent's key (a many-to-many link, a parent without a usable key, keys that would come from each other) it is a usage
   error that says why.
+- `supertype=<obj_id>` makes an object a kind of another. An object with kinds is stored as a table per kind unless its
+  pattern says otherwise. When it gets its first kind, a pattern `1:1` it had (for example from an import that pinned its
+  table name) becomes `subtype.split` in the same batch, as on the canvas, and the command says so.
 - Names change with `stc rename`. Fields with several parts (`fkOf`, `rules`, `distribution`), layers, physical options
   and edits to several elements at once need `stc apply`.
 
