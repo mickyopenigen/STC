@@ -136,6 +136,8 @@ ALTER TABLE `main`.`product`.`loan` ADD CONSTRAINT `loan_refinances_loan_id_fk` 
 
 To choose another column name, open the relationship on the canvas, then **Advanced**, then **Physicalization**, and fill in **Foreign key column names**. If the loan already has an attribute for this, [use it as the foreign key](../how-to/use-an-existing-attribute-as-foreign-key.md) instead.
 
+A link between an object and [its own kind](kinds.md) works the same way, for example when a loan is topped up by a mortgage. Where the usual column name is already the table's own key, the column is named after the relationship.
+
 ## Part of the child's key
 
 Some things are only identified together with their parent (identifying relationship). Instalment 3 means nothing until you know which loan it belongs to.

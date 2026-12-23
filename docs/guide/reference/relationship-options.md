@@ -6,7 +6,7 @@ These options shape one relationship's foreign key or link table. On the canvas,
 
 ## Foreign key column names
 
-Renames the generated foreign key columns, one name per referenced key column. Default: each column takes the name of the column it references; when another foreign key of the table would use that name, the two share one column if they hold the same key of different parents, else each is named from its relationship, as are the columns of an object linked to itself. Pin the same name on both to share a column, or different names to split it.
+Renames the generated foreign key columns, one name per referenced key column. Default: each column takes the name of the column it references; when another foreign key of the table would use that name, the two share one column if they hold the same key of different parents, else each is named from its relationship, as are the columns of an object linked to itself, or to its own kind when the name is that of the table's own key. Pin the same name on both to share a column, or different names to split it.
 
 In the model file: `physicalization.params.fkColumns`.
 
