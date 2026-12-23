@@ -41,7 +41,7 @@ function cells(line: string, sep: string): string[] | undefined {
  */
 export function parseNameMap(text: string): { rows: NameRow[]; errors: RowError[] } {
   const lines = text
-    .replace(/^﻿/, '')
+    .replace(/^\uFEFF/, '')
     .split(/\r\n|\r|\n/)
     .map((t, i) => ({ t, line: i + 1 }))
     .filter(({ t }) => /[^\s,;]/.test(t) && !t.trimStart().startsWith('#'));
