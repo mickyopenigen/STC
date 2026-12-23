@@ -170,6 +170,17 @@ export function connect(doc: ModelDoc, child: ConnectEnd, parent: ConnectEnd): M
   return [add, { op: 'updateAttribute', id: child.attr, set: { fkOf: { relationship: id, ...(attr ? { attr } : {}) } } }];
 }
 
+/** The batch with the relationship it adds called `name`: its id, and an fkOf that refers to it, follow. */
+export function nameLink(doc: ModelDoc, ops: readonly ModelOp[], name: string): ModelOp[] {
+  const old = ops.find((o) => o.op === 'addRelationship')?.id;
+  const id = uniqueId('rel', name, new Set(doc.relationships.map((r) => r.id)));
+  return ops.map((o): ModelOp => {
+    if (o.op === 'addRelationship') return { ...o, id, name };
+    if (o.op === 'updateAttribute' && o.set?.fkOf && o.set.fkOf.relationship === old) return { ...o, set: { ...o.set, fkOf: { ...o.set.fkOf, relationship: id } } };
+    return o;
+  });
+}
+
 /** Removes the relationship after unsetting every fkOf that declares an attribute as its FK (which would block it). */
 export function removeRelationship(doc: ModelDoc, id: string): ModelOpBatch {
   const fks = doc.objects.flatMap((o) => o.attributes.filter((a) => a.fkOf?.relationship === id));
