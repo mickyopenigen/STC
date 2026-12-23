@@ -36,15 +36,33 @@ const applied = (doc: ModelDoc, ops: readonly ModelOp[]): ModelDoc =>
   }, doc);
 
 /**
- * The stored tables and columns that the rename `ops` would rename, those of the renamed element itself first. Only what the batch itself changes counts, so
- * without a registry the tables and columns that come from its links are left out, not reported wrongly.
+ * The stored tables and columns that the rename `ops` would rename, those of the renamed element itself first. Only what the batch itself changes counts.
+ * Without a registry, columns that come from its links are read from the stored section: see `linkRenames`.
  */
 export function previewRename(doc: ModelDoc, ops: readonly ModelOp[], registry?: RegistryView): PhysicalRename[] {
   const after = physicalize(applied(doc, ops), registry).physical;
   const changed = new Set(physicalRenames(physicalize(doc, registry).physical, after).map((r) => r.id));
   const renames = physicalRenames(doc.physical, after).filter((r) => changed.has(r.id));
+  if (!registry) renames.push(...linkRenames(doc.physical, after, renames));
   const own = ownNames(doc, (ops[0] as Rename).id, renames);
   return [...own, ...renames.filter((r) => !own.includes(r))];
+}
+
+/**
+ * Foreign key columns of registry links, which only a registry can generate again: one that has the name of the
+ * column it references took it from there, so it follows that column's rename.
+ */
+function linkRenames(stored: readonly PhysicalObject[], after: readonly PhysicalObject[], renames: readonly PhysicalRename[]): PhysicalRename[] {
+  const generated = new Set(after.flatMap((t) => t.columns.map((c) => c.id)));
+  return stored.flatMap((t) =>
+    (t.foreignKeys ?? []).flatMap((f) =>
+      f.columns.flatMap((id, k): PhysicalRename[] => {
+        const target = renames.find((r) => r.id === f.references.columns[k]);
+        const name = t.columns.find((c) => c.id === id)?.name;
+        return target && name === target.from && !generated.has(id) ? [{ kind: 'column', id, table: t.name, from: name, to: target.to }] : [];
+      }),
+    ),
+  );
 }
 
 /** Of `renames`, the element's own table, column or surrogate key column. */

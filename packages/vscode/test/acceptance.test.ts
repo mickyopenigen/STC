@@ -108,11 +108,9 @@ describe('P1 acceptance criteria (canvas + host against examples/retail-lending)
     ]);
     expect(await ops(() => fireEvent.keyDown(node('obj_customer'), { key: 'a' }))).toMatchObject([{ op: 'addAttribute', objectId: 'obj_customer' }]);
     fireEvent.keyDown(node('obj_customer'), { key: 'F2' });
-    await ops(() => {
-      const input = field('Rename Customer');
-      fireEvent.change(input, { target: { value: 'Client' } });
-      fireEvent.submit(input.form!);
-    });
+    fireEvent.change(field('Rename Customer'), { target: { value: 'Client' } });
+    fireEvent.submit(field('Rename Customer').form!);
+    await ops(() => fireEvent.click(button('Rename the table too')));
     fireEvent.doubleClick(header('Client'));
     expect(await ops(() => commit('Grain', 'One row per client'))).toEqual([{ op: 'updateObject', id: 'obj_customer', set: { grain: 'One row per client' } }]);
     expect(await ops(() => fireEvent.change(field('Keep history'), { target: { value: '' } }))).toEqual([

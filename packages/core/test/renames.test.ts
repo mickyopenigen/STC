@@ -57,6 +57,11 @@ describe('renameEffect', () => {
     expect(renameEffect({ ...d, physical: [] }, { op: 'updateObject', id: 'obj_order', set: { name: 'Purchase' } })).toEqual({ renames: [], keep: [] });
   });
 
+  it('without a registry, still lists the foreign key columns of link tables', () => {
+    const d = parse(readFileSync(join(import.meta.dirname, '../../../examples/retail-lending/models/customer/customer.model.json'), 'utf8'));
+    expect(brief(d, { op: 'updateObject', id: 'obj_customer', set: { name: 'Client' } })).toContain('column holds: customer_sk -> client_sk');
+  });
+
   it('keep merges into the settings that are already there', () => {
     const d = parse(shop);
     d.objects[1]!.physicalization = { pattern: '1:1', params: { tableName: 'ORD', columns: [{ attr: 'att_note', physicalType: 'CHAR(2)' }] } };

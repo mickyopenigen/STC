@@ -4,6 +4,7 @@ import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { applyModelText, load, modelKind, serialize } from '@stc/core';
 import type { ModelDoc } from '@stc/schema';
 import { Canvas } from '../src/components/Canvas.js';
+import { renameQuestion } from '../src/components/RenamePrompt.js';
 import type { CanvasToHost } from '../src/protocol.js';
 import { exampleModel, exampleRegistry } from './examples.js';
 
@@ -162,6 +163,14 @@ describe('renaming a name that is not pinned', () => {
     expect(posted).toHaveLength(1);
     expect(physicalAfter(doc, posted[0]!)).toEqual(names(doc));
     expect(prompt()!.textContent).toContain('loan → credit');
+  });
+
+  it('asks for a relationship that names a link table too', () => {
+    const doc = exampleModel('customer');
+    const link = doc.relationships.find((r) => r.cardinality === 'M:N')!;
+    const q = renameQuestion(doc, [{ op: 'updateRelationship', id: link.id, set: { name: 'Lives at' } }]);
+    expect(q).toMatchObject({ what: 'table', physical: 'customer_address', generated: 'lives_at', also: [] });
+    expect(physicalAfter(doc, { ops: q!.keep } as never)).toContainEqual(expect.arrayContaining(['customer_address']));
   });
 
   it('does not ask while a thing gets its first real name, or before it has a table', () => {
