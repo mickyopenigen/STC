@@ -1,19 +1,37 @@
 # Rename an object or attribute
 
-Renaming an object or attribute renames its table or column too, unless that name is pinned. If queries or loads already use the table, [pin its name](#pin-a-name) before you rename.
+Renaming an object or attribute renames its table or column too, unless that name is pinned. STC tells you when that happens, and you can keep the old name.
 
 ## On the canvas
 
-Select the object or attribute and press F2, or change **Name** in its properties. If the table or column name is pinned, STC asks what to do:
+Select the object or attribute and press F2, or change **Name** in its properties. If the table or column would get another name, STC shows the old and the new name and asks what to do:
 
-- **Rename the table too** (or **Rename the column too**): the pin is removed and the table gets the new name.
-- **Keep** and the old name: only the name in the model changes.
+- **Rename the table too** (or **Rename the column too**): the table gets the new name. If the old name was pinned, the pin is removed.
+- **Keep the name** and the old name: only the name in the model changes. The old name is pinned if it was not yet.
+- **Cancel**: nothing changes.
 
-If nothing is pinned, STC does not ask, and the table is renamed.
+The question also lists other columns that would change, such as foreign key columns in other tables. **Keep the name** keeps those too. STC does not ask while something still has its first name, such as "New object".
+
+## In a terminal
+
+`--dry-run` shows what would happen without changing the file:
+
+<!-- run: sample -->
+```console
+$ stc rename product/product.model.json Account "Deposit account" --dry-run
+Dry run: Renamed Account to Deposit account.
+The table is renamed too: account → deposit_account.
+Add --keep-physical to keep the old name.
+$ stc rename product/product.model.json Account "Deposit account" --keep-physical
+Renamed Account to Deposit account.
+These names stay as they are: account.
+```
+
+Without `--keep-physical`, the table is renamed.
 
 ## Pin a name
 
-A pinned name stays the same whatever you call the object.
+A pinned name stays the same whatever you call the object. Keeping a name during a rename pins it for you. You can also do it yourself.
 
 On the canvas, open the object, then **Advanced**, then **Physicalization**. Set **Pattern** to **1:1** if it is empty. Then:
 

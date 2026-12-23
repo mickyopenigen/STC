@@ -375,7 +375,7 @@
     },
     "rename": {
       "title": "RenameInput",
-      "description": "stc rename <file> <target> <name> [--physical] [--dry-run]",
+      "description": "stc rename <file> <target> <name> [--physical | --keep-physical] [--dry-run]",
       "type": "object",
       "properties": {
         "file": {
@@ -392,6 +392,10 @@
         },
         "physical": {
           "description": "Also drop a pinned table or column name, so it follows the new name; refused when that name is taken or not allowed.",
+          "type": "boolean"
+        },
+        "keepPhysical": {
+          "description": "Keep every table and column name as it is: names that would follow the new name are pinned. Not together with physical.",
           "type": "boolean"
         },
         "dryRun": {

@@ -15,6 +15,7 @@ export { physicalName, tableName } from '../physicalize/naming.js';
 export { namePins, unpinOps, type NamePin } from '../physicalize/pins.js';
 
 /** The identifying gesture (D75): the FK of a relationship as part of the child's key. */
+export { previewRename, renameEffect, type PhysicalRename } from '../workflows/renames.js';
 export { identifyingBlocked, setIdentifying } from '../workflows/identifying.js';
 
 /** The id core assigns from a name: lets one op batch add an element and refer to it (e.g. addRelationship + fkOf). */

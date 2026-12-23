@@ -20,6 +20,7 @@ export { physicalName, tableName } from './physicalize/naming.js';
 export { namePins, unpinOps, type NamePin } from './physicalize/pins.js';
 export { unpinNames, type UnpinResult } from './workflows/unpin.js';
 export { identifyingBlocked, setIdentifying } from './workflows/identifying.js';
+export { previewRename, renameEffect, type PhysicalRename } from './workflows/renames.js';
 export { findTargets, renameOps, setFieldsOp, type EditTarget } from './workflows/edit.js';
 export { physicalType } from './physicalize/types.js';
 export { rootOf } from './physicalize/patterns/subtype.js';

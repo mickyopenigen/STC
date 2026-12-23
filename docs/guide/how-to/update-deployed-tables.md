@@ -17,6 +17,8 @@ Keep a copy of the deployed model, then change the model:
 $ cp product/product.model.json deployed.model.json
 $ stc rename product/product.model.json Loan.Principal "Amount borrowed"
 Renamed Loan.Principal to Amount borrowed.
+The column is renamed too: principal → amount_borrowed in loan.
+To keep the old name, rename it back and run this again with --keep-physical.
 $ stc add attribute product/product.model.json Purpose --object obj_loan --logical-type string
 Added att_purpose.
 $ stc set product/product.model.json Loan.Purpose nullable=false

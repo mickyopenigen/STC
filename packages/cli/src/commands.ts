@@ -15,7 +15,9 @@ import {
   ontologyBaseKind,
   parseJson,
   physicalizeText,
+  previewRename,
   registryKind,
+  renameEffect,
   renameOps,
   schemaDiagnostics,
   setFieldsOp,
@@ -27,6 +29,7 @@ import {
   type DocumentKind,
   type EditTarget,
   type ErrorCode,
+  type PhysicalRename,
   type RegistryView,
 } from '@stc/core';
 import { fkMappings, type FkMapping } from '@stc/core/query';
@@ -385,28 +388,48 @@ async function findTarget({ host }: CommandContext, input: { file: string; targe
   return { bad: usage(`${input.target} is ambiguous in ${f}. Use one of these IDs: ${found.map((t) => `${t.id} (${t.kind} ${t.label})`).join(', ')}.`) };
 }
 
-export const rename: CommandSpec<RenameInput, EditData & { pinned: { kind: string; name: string }[] }> = {
+type RenameData = EditData & {
+  /** Names that stay because they are pinned, or are pinned now by keepPhysical. */
+  pinned: { kind: string; name: string }[];
+  /** Tables and columns whose name changes with this rename, the element's own first. */
+  renamed: PhysicalRename[];
+};
+
+const arrow = (r: PhysicalRename): string => `${r.from} → ${r.to}${r.kind === 'column' ? ` in ${r.table}` : ''}`;
+
+export const rename: CommandSpec<RenameInput, RenameData> = {
   name: 'rename',
   inputSchema: def('rename'),
   validateInput: validateRenameInput,
   async run(input, ctx) {
+    const { name, physical = false, keepPhysical = false, dryRun = false } = input;
+    if (physical && keepPhysical) return usage('Use --physical or --keep-physical, not both.');
     const hit = await findTarget(ctx, input);
     if ('bad' in hit) return hit.bad;
     const { doc, target } = hit;
-    const { name, physical = false, dryRun = false } = input;
+    const file = abs(ctx.host, input.file);
+    const view = await discoveredView(ctx, file);
     const { ops, pinned } = renameOps(doc, target, name, physical);
-    const r = await applyOpsToFile(ctx, abs(ctx.host, input.file), ops, dryRun, undefined, physical ? 'required' : true);
+    const effect = renameEffect(doc, ops[0] as Parameters<typeof renameEffect>[1], view);
+    if (keepPhysical) ops.push(...effect.keep);
+    const renamed = previewRename(doc, ops, view);
+    const r = await applyOpsToFile(ctx, file, ops, dryRun, view, physical ? 'required' : true);
     if (!r.data) return { ...r, data: undefined };
+    const kept = effect.renames.filter((k) => !renamed.some((x) => x.id === k.id));
     const again = dryRun ? 'Add --physical' : `Run stc rename ${JSON.stringify(input.file)} ${target.id} ${JSON.stringify(name)} --physical`;
+    const [first, ...others] = renamed;
+    const report = [`${dryRun ? 'Dry run: ' : ''}Renamed ${target.label} to ${name}.`];
+    if (!physical) report.push(...pinned.map((p) => `The ${p.kind} keeps its pinned name ${p.name}.${keepPhysical ? '' : ` ${again} to rename the ${p.kind} too.`}`));
+    if (kept.length && keepPhysical) report.push(`These names stay as they are: ${kept.map((k) => (k.kind === 'table' ? k.from : `${k.from} in ${k.table}`)).join(', ')}.`);
+    if (first) {
+      report.push(`The ${first.kind} ${r.data.physicalized ? 'is renamed too' : 'will be renamed too when the tables are generated again'}: ${arrow(first)}.`);
+      if (others.length) report.push(`Also renamed: ${others.map((o) => `${o.kind} ${arrow(o)}`).join(', ')}.`);
+      if (!physical && !keepPhysical) report.push(dryRun ? `Add --keep-physical to keep the old name${others.length ? 's' : ''}.` : `To keep the old name${others.length ? 's' : ''}, rename it back and run this again with --keep-physical.`);
+    }
     return {
       ...r,
-      data: { ...r.data, id: target.id, pinned: physical ? [] : pinned.map((p) => ({ kind: p.kind, name: p.name })) },
-      report: [
-        `${dryRun ? 'Dry run: ' : ''}Renamed ${target.label} to ${name}.`,
-        ...pinned.map((p) =>
-          physical ? `The ${p.kind} drops its pinned name ${p.name} and follows the new name.` : `The ${p.kind} keeps its pinned name ${p.name}. ${again} to rename the ${p.kind} too.`,
-        ),
-      ],
+      data: { ...r.data, id: target.id, pinned: physical ? [] : [...pinned.map((p) => ({ kind: p.kind, name: p.name })), ...(keepPhysical ? kept.map((k) => ({ kind: k.kind, name: k.from })) : [])], renamed },
+      report,
     };
   },
   renderHuman: (r) => (r.report ?? []).join('\n'),
