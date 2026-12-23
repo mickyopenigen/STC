@@ -290,7 +290,7 @@ describe('stc rename and stc set', () => {
     expectGolden(import.meta.url, 'rename-pinned.json', kept.stdout);
     expect(table('tbl_account').name).toBe('acct_mst');
     const again = await stc('rename', PRODUCT, 'obj_account', 'Deposit account', '--physical');
-    expect(again.stdout).toContain('The table drops its pinned name acct_mst and follows the new name.');
+    expect(again.stdout).toContain('The table is renamed too: acct_mst → deposit_account.');
     expect(table('tbl_account').name).toBe('deposit_account');
     expect(table('tbl_account').columns.map((c: { name: string }) => c.name)).toContain('stat_cd'); // only the element's own pin
 
@@ -299,6 +299,35 @@ describe('stc rename and stc set', () => {
     // An FK column's name does not come from the relationship's name, so that pin stays and is not mentioned.
     expect((await stc('rename', PRODUCT, 'Funds', 'Finances', '--physical')).stdout).toBe('Renamed Funds to Finances.\n');
     expect(table('tbl_loan').columns.map((c: { name: string }) => c.name)).toContain('acct_no');
+  });
+
+  it('rename: an unpinned table, its key and the columns that point to it are reported; --keep-physical keeps them all', async () => {
+    writeFileSync(join(dir, 'ops.json'), JSON.stringify([
+      { op: 'addObject', name: 'Branch', layers: ['logical'], attributes: [{ name: 'Branch code', logicalType: 'string', fields: { keyRole: 'primary' } }] },
+      { op: 'setPhysicalization', target: 'obj_branch', physicalization: { pattern: '1:1', history: 'scd2' } },
+      { op: 'addRelationship', name: 'Opens', from: 'obj_branch', to: 'obj_account', cardinality: '1:N' },
+    ]));
+    expect((await stc('apply', PRODUCT, 'ops.json')).stderr).toBe('');
+    const before = read(PRODUCT);
+    const physical = JSON.stringify(doc().physical);
+    const dry = await stc('rename', PRODUCT, 'Branch', 'Office', '--dry-run');
+    expect(dry.stdout).toBe(
+      'Dry run: Renamed Branch to Office.\nThe table is renamed too: branch → office.\nAlso renamed: column branch_sk → office_sk in branch, column branch_sk → office_sk in account.\nAdd --keep-physical to keep the old names.\n',
+    );
+    expect((await stc('rename', PRODUCT, 'Branch', 'Office', '--physical', '--keep-physical')).exitCode).toBe(2);
+    expect(read(PRODUCT)).toBe(before);
+
+    const kept = await stc('rename', PRODUCT, 'Branch', 'Office', '--keep-physical');
+    expect(kept.stdout).toBe('Renamed Branch to Office.\nThese names stay as they are: branch, branch_sk in branch, branch_sk in account.\n');
+    expect(JSON.stringify(doc().physical)).toBe(physical);
+    writeFileSync(join(dir, PRODUCT), before);
+
+    const r = await stc('rename', PRODUCT, 'Branch', 'Office', '--json');
+    expectGolden(import.meta.url, 'rename-table.json', r.stdout);
+    // What the output says to do afterwards gives the same names as keeping them at once.
+    await stc('rename', PRODUCT, 'Office', 'Branch');
+    await stc('rename', PRODUCT, 'Branch', 'Office', '--keep-physical');
+    expect(JSON.stringify(doc().physical)).toBe(physical);
   });
 
   it('rename: a taken table name, an ambiguous or unknown target and a non-model file are refused, file untouched', async () => {

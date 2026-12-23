@@ -315,14 +315,19 @@ $ stc add attribute product/product.model.json "Opened on" --object obj_account 
 }
 ```
 
-### `stc rename <file> <target> <name> [--physical] [--dry-run]`
+### `stc rename <file> <target> <name> [--physical | --keep-physical] [--dry-run]`
 
 Renames an object, attribute, relationship or code list, without writing an op batch. The ID never changes.
 `<target>` is an ID, an exact name, or `<object name>.<attribute name>`. A name that fits several elements is a usage
 error (exit 2) that lists their IDs. Like `stc apply`, the edit re-physicalizes in the same write.
 
-The table or column follows the new name, unless its name is pinned (`stc import` pins the names of existing tables).
-Then the rename still succeeds, the output says which pinned name stays, and `data.pinned` lists it. `--physical`
+The table or column follows the new name, unless its name is pinned (`stc import` pins the names it would not generate
+itself). The output lists every table and column that is renamed with it, foreign key columns in other tables too, and
+`data.renamed` has the same list. `--keep-physical` keeps all those names by pinning them, in the same write; `--dry-run`
+shows the list first. When `data.physicalized` is false, the tables were not generated again and the listed names change
+the next time they are.
+
+If the name is pinned, the rename still succeeds, the output says which pinned name stays, and `data.pinned` lists it. `--physical`
 drops that pin so the table or column is renamed too; if the new name is taken or not allowed, nothing is written
 (exit 1). It drops only that element's own pin: foreign key columns in other tables keep theirs. If the table is
 already deployed, only `stc compile ddl-databricks --mode alter` renames it and keeps the data; a create script makes
@@ -332,6 +337,12 @@ a new, empty table.
 $ stc rename product/product.model.json Account "Deposit account"      # its table is pinned as acct_mst
 Renamed Account to Deposit account.
 The table keeps its pinned name acct_mst. Run stc rename "product/product.model.json" obj_account "Deposit account" --physical to rename the table too.
+
+$ stc rename product/product.model.json Branch Office --dry-run        # nothing pinned
+Dry run: Renamed Branch to Office.
+The table is renamed too: branch → office.
+Also renamed: column branch_sk → office_sk in branch, column branch_sk → office_sk in account.
+Add --keep-physical to keep the old names.
 ```
 
 ```json
@@ -368,13 +379,20 @@ $ stc rename product/product.model.json Account "Deposit account" --json
         "kind": "table",
         "name": "acct_mst"
       }
-    ]
+    ],
+    "renamed": []
   },
   "diagnostics": [],
   "writes": [
     "product/product.model.json"
   ]
 }
+```
+
+Each entry of `renamed` names the table it is in, by its old name:
+
+```json
+{ "from": "branch_sk", "id": "col_account__branch_sk", "kind": "column", "table": "account", "to": "office_sk" }
 ```
 
 ### `stc set <file> <target> <field=value...> [--dry-run]`

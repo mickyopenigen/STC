@@ -1,0 +1,99 @@
+{
+  "ok": true,
+  "exitCode": 0,
+  "data": {
+    "applied": [
+      {
+        "id": "obj_branch",
+        "op": "updateObject",
+        "set": {
+          "name": "Office"
+        }
+      }
+    ],
+    "changed": true,
+    "dryRun": false,
+    "id": "obj_branch",
+    "inverse": [
+      {
+        "id": "obj_branch",
+        "op": "updateObject",
+        "set": {
+          "name": "Branch"
+        }
+      }
+    ],
+    "physicalChanges": [
+      {
+        "entity": "physicalObject",
+        "fields": [
+          {
+            "after": "office",
+            "before": "branch",
+            "path": "/name"
+          }
+        ],
+        "id": "tbl_branch",
+        "kind": "changed",
+        "section": "physical"
+      },
+      {
+        "entity": "physicalColumn",
+        "fields": [
+          {
+            "after": "office_sk",
+            "before": "branch_sk",
+            "path": "/name"
+          }
+        ],
+        "id": "col_account__branch_sk",
+        "kind": "changed",
+        "parentId": "tbl_account",
+        "section": "physical"
+      },
+      {
+        "entity": "physicalColumn",
+        "fields": [
+          {
+            "after": "office_sk",
+            "before": "branch_sk",
+            "path": "/name"
+          }
+        ],
+        "id": "col_branch__surrogate_key",
+        "kind": "changed",
+        "parentId": "tbl_branch",
+        "section": "physical"
+      }
+    ],
+    "physicalized": true,
+    "pinned": [],
+    "renamed": [
+      {
+        "from": "branch",
+        "id": "tbl_branch",
+        "kind": "table",
+        "table": "branch",
+        "to": "office"
+      },
+      {
+        "from": "branch_sk",
+        "id": "col_branch__surrogate_key",
+        "kind": "column",
+        "table": "branch",
+        "to": "office_sk"
+      },
+      {
+        "from": "branch_sk",
+        "id": "col_account__branch_sk",
+        "kind": "column",
+        "table": "account",
+        "to": "office_sk"
+      }
+    ]
+  },
+  "diagnostics": [],
+  "writes": [
+    "product/product.model.json"
+  ]
+}

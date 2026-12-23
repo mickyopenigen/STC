@@ -55,7 +55,7 @@ In VS Code, the report is in the **STC** output channel.
 
 ## After the import
 
-1. **Rename objects and attributes** to words people use. Table and column names that STC would not have made itself, such as `CustMaster`, are pinned, so they stay. Others change with the object: see [Rename an object or attribute](rename.md).
+1. **Rename objects and attributes** to words people use. Table and column names that STC would not have made itself, such as `CustMaster`, are pinned, so they stay. Others, such as `loan`, change with the object. STC tells you when a rename changes one and lets you keep it: see [Rename an object or attribute](rename.md).
 2. **Add missing keys.** A table without a `PRIMARY KEY` gives an object without a key. Set [**Key**](../concepts/keys.md#business-key) on the attributes.
 3. **Add missing relationships.** STC makes one for each `FOREIGN KEY` in the file. If the column is already there, [use it as the foreign key](use-an-existing-attribute-as-foreign-key.md).
 4. **Compile and compare.** [Compile the model](compile-ddl.md) and check the SQL against the original.

@@ -30,7 +30,8 @@
         "kind": "table",
         "name": "acct_mst"
       }
-    ]
+    ],
+    "renamed": []
   },
   "diagnostics": [],
   "writes": [

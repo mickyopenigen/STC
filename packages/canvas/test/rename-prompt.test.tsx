@@ -1,4 +1,4 @@
-// #212: renaming something whose table or column name is pinned asks whether that name follows; one batch either way.
+// #212, #270: renaming something whose table or column name would change, or is pinned, asks whether that name follows; one batch either way.
 import { afterEach, describe, expect, it } from 'vitest';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { applyModelText, load, modelKind, serialize } from '@stc/core';
@@ -51,7 +51,7 @@ describe('renaming a pinned name', () => {
     expect(posted).toEqual([]);
     expect(prompt()!.textContent).toContain('Its table name is pinned as LN_MST. Rename the table to credit_agreement too?');
     expect(prompt()!.textContent).toContain('a create script makes a new, empty table; only an alter script renames it');
-    expect(document.activeElement?.textContent).toBe('Keep LN_MST');
+    expect(document.activeElement?.textContent).toBe('Keep the name LN_MST');
     answer('Rename the table too');
     expect(prompt()).toBeNull();
     expect(posted).toEqual([
@@ -77,7 +77,7 @@ describe('renaming a pinned name', () => {
     fireEvent.change(panelName(), { target: { value: 'Amount lent' } });
     fireEvent.blur(panelName());
     expect(prompt()!.textContent).toContain('Its column name is pinned as PRN_AMT. Rename the column to amount_lent too?');
-    answer('Keep PRN_AMT');
+    answer('Keep the name PRN_AMT');
     expect(posted).toEqual([{ type: 'ops', baseVersion: 7, ops: [rename('att_principal', 'Amount lent')] }]);
   });
 
@@ -88,7 +88,7 @@ describe('renaming a pinned name', () => {
     fireEvent.change(panelName(), { target: { value: 'Credit' } });
     // Not prevented, a browser would press the newly focused Keep button with this same Enter.
     expect(fireEvent.keyDown(panelName(), { key: 'Enter' })).toBe(false);
-    expect(document.activeElement?.textContent).toBe('Keep LN_MST');
+    expect(document.activeElement?.textContent).toBe('Keep the name LN_MST');
     fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
     expect(prompt()).toBeNull();
     expect(posted).toEqual([]);
@@ -106,13 +106,73 @@ describe('renaming a pinned name', () => {
     expect(prompt()!.textContent).toContain('PRN_AMT');
   });
 
-  it('does not ask when nothing is pinned, when only a type is, or when the pinned name is the generated one', () => {
-    const doc = legacy();
-    const loan = doc.objects.find((o) => o.id === 'obj_loan')!;
-    loan.physicalization = { pattern: '1:1', params: { tableName: 'credit', columns: [{ attr: 'att_principal', physicalType: 'DECIMAL(20,2)' }] } };
-    const { posted, f2, node, panelName } = setup(doc);
+  it('does not ask when the table or column keeps its name', () => {
+    const doc = structuredClone(exampleModel('product'));
+    doc.objects.find((o) => o.id === 'obj_loan')!.physicalization = { pattern: '1:1', params: { tableName: 'credit' } };
+    const { posted, f2 } = setup(doc);
+    f2('obj_loan', 'Loan', 'Credit');
+    f2('obj_account', 'Account', 'ACCOUNT');
+    expect(prompt()).toBeNull();
+    expect(posted).toHaveLength(2);
+  });
+});
+
+/** Physical names after a posted batch, as the host applies it. */
+const physicalAfter = (doc: ModelDoc, posted: CanvasToHost) => {
+  const r = applyModelText(serialize(doc, modelKind), (posted as { ops: unknown }).ops);
+  if (!r.ok) throw new Error(JSON.stringify(r.errors));
+  return names((load(r.text, modelKind) as { doc: ModelDoc }).doc);
+};
+const names = (d: ModelDoc) => d.physical.map((t) => [t.id, t.name, t.columns.map((c) => c.name)]);
+
+describe('renaming a name that is not pinned', () => {
+  const product = () => structuredClone(exampleModel('product'));
+
+  it('says old and new name, focuses Keep, and Rename posts the rename alone', () => {
+    const { posted, f2 } = setup(product());
+    f2('obj_account', 'Account', 'Ledger account');
+    expect(posted).toEqual([]);
+    expect(prompt()!.textContent).toContain('Renaming Account to Ledger account. The table is renamed too: account → ledger_account.');
+    expect(document.activeElement?.textContent).toBe('Keep the name account');
+    answer('Rename the table too');
+    expect(posted).toEqual([{ type: 'ops', baseVersion: 7, ops: [rename('obj_account', 'Ledger account')] }]);
+  });
+
+  it('lists foreign key columns in other tables, and Keep leaves every name as it was in one batch', () => {
+    const doc = product();
+    const key = doc.objects.find((o) => o.id === 'obj_account')!.attributes.find((a) => a.keyRole === 'primary')!;
+    const { posted, node, panelName } = setup(doc);
+    fireEvent.click(node('obj_account').querySelector(`[data-attr="${key.id}"]`)!);
+    fireEvent.change(panelName(), { target: { value: 'Ledger number' } });
+    fireEvent.blur(panelName());
+    const old = names(doc).find((t) => t[0] === 'tbl_loan')![2]!;
+    const list = [...prompt()!.querySelectorAll('li')].map((li) => li.textContent);
+    expect(list).toContainEqual(expect.stringMatching(/^column \w+ → ledger_number in loan$/));
+    expect(old).toContain(list[0]!.split(' ')[1]);
+    answer(document.activeElement!.textContent!);
+    expect(posted).toHaveLength(1);
+    expect(physicalAfter(doc, posted[0]!)).toEqual(names(doc));
+  });
+
+  it('another rename while one is waiting keeps the names of the first', () => {
+    const doc = product();
+    const { posted, f2 } = setup(doc);
     f2('obj_account', 'Account', 'Ledger account');
     f2('obj_loan', 'Loan', 'Credit');
+    expect(posted).toHaveLength(1);
+    expect(physicalAfter(doc, posted[0]!)).toEqual(names(doc));
+    expect(prompt()!.textContent).toContain('loan → credit');
+  });
+
+  it('does not ask while a thing gets its first real name, or before it has a table', () => {
+    const doc = product();
+    const loan = doc.objects.find((o) => o.id === 'obj_loan')!;
+    loan.name = 'New object 2';
+    loan.attributes.find((a) => a.id === 'att_principal')!.name = 'New attribute';
+    doc.physical = doc.physical.filter((t) => t.id !== 'tbl_account');
+    const { posted, f2, node, panelName } = setup(doc);
+    f2('obj_loan', 'New object 2', 'Credit');
+    f2('obj_account', 'Account', 'Ledger account');
     fireEvent.click(node('obj_loan').querySelector('[data-attr="att_principal"]')!);
     fireEvent.change(panelName(), { target: { value: 'Amount lent' } });
     fireEvent.blur(panelName());

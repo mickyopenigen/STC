@@ -173,7 +173,8 @@ body { background: var(--stc-bg); color: var(--stc-fg); font-family: var(--stc-f
 .stc-inline-form { display: flex; gap: 6px; align-items: center; margin: 6px 0; }
 .stc-rename { padding: 0 10px; }
 .stc-rename-prompt { flex-wrap: wrap; }
-.stc-rename-prompt p { flex-basis: 100%; margin: 0; }
+.stc-rename-prompt p, .stc-rename-prompt div { flex-basis: 100%; margin: 0; }
+.stc-rename-prompt ul { max-height: 120px; overflow: auto; margin: 0; padding-left: 20px; }
 
 .stc-add-relationship { flex-wrap: wrap; position: relative; }
 .stc-add-relationship > label { flex-basis: 100%; }

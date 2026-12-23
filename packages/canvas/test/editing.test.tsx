@@ -45,6 +45,7 @@ describe('shortcuts', () => {
     const input = screen.getByLabelText('Rename Customer') as HTMLInputElement;
     fireEvent.change(input, { target: { value: 'Client' } });
     fireEvent.submit(input.form!);
+    fireEvent.click(screen.getByRole('button', { name: 'Rename the table too' }));
     expect(ops()).toEqual([
       { type: 'ops', baseVersion: 7, ops: [{ op: 'addAttribute', objectId: 'obj_customer', name: 'New attribute', logicalType: 'string' }] },
       {

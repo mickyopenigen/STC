@@ -35,6 +35,9 @@ export const newObjectName = (doc: ModelDoc): string => unusedName('New object',
 /** "New attribute", or "New attribute 2", 3, … when the object already has one. */
 export const newAttributeName = (o: Pick<ModelObject, 'attributes'>): string => unusedName('New attribute', o.attributes.map((a) => a.name));
 
+/** Still the name it was added with, so not a name anyone uses yet. */
+export const isPlaceholder = (name: string): boolean => /^New (object|attribute)( \d+)?$/.test(name);
+
 /** Removes the object together with its local relationships (and their fkOf declarations) and diagram placements, which would otherwise block it. */
 export function removeObject(doc: ModelDoc, id: string): ModelOpBatch {
   return [

@@ -168,6 +168,7 @@ export async function runCli(
   const TARGET = 'by ID, by name, or as Object.Attribute';
   leaf(program, 'rename <file> <target> <name>', `rename an object, attribute, relationship or code list, found ${TARGET}`, c.rename, (file: string, target: string, name: string, o: object) => ({ file, target, name, ...o }))
     .option('--physical', 'rename the table or column too when its name is pinned')
+    .option('--keep-physical', 'keep the table and column names as they are, by pinning them')
     .option('--dry-run', 'report the change; write nothing');
   leaf(program, 'set <file> <target> <field=value...>', `set fields of one element, found ${TARGET}; field= clears one; identifying=true|false puts a relationship's foreign key in the child's key`, c.set, (file: string, target: string, fields: string[], o: object) => ({
     file,
