@@ -9,6 +9,7 @@ import {
   diff as diffDocs,
   findTargets,
   identifyingBlocked,
+  kindEffect,
   load,
   mergeText,
   modelKind,
@@ -29,6 +30,7 @@ import {
   type DocumentKind,
   type EditTarget,
   type ErrorCode,
+  type KindEffect,
   type PhysicalRename,
   type RegistryView,
 } from '@stc/core';
@@ -446,10 +448,13 @@ export const set: CommandSpec<SetInput, EditData> = {
     const gesture = hit.target.kind === 'relationship' && identifying !== undefined;
     if (gesture && !/^(true|false)$/.test(identifying.trim())) return usage(`identifying=${identifying}: Use true or false.`);
     let ops: ModelOp[] = [];
+    let kinds: KindEffect | undefined;
     if (!gesture || Object.keys(others).length) {
       const built = setFieldsOp(hit.target, gesture ? others : input.fields);
       if (!built.ok) return { ...usage(''), diagnostics: built.errors.flatMap((message) => usage(message).diagnostics) };
-      ops = [built.op];
+      const supertype = built.op.op === 'updateObject' ? built.op.set?.supertype : undefined;
+      kinds = supertype ? kindEffect(hit.doc, hit.target.id, supertype) : undefined;
+      ops = [built.op, ...(kinds?.ops ?? [])];
     }
     if (gesture) {
       const all = withIdentifying(hit.doc, ops, hit.target.id, identifying.trim() === 'true');
@@ -460,7 +465,9 @@ export const set: CommandSpec<SetInput, EditData> = {
     const r = await applyOpsToFile(ctx, abs(ctx.host, input.file), ops, dryRun);
     if (!r.data) return { ...r, data: undefined };
     const done = `Updated ${Object.keys(input.fields).join(', ')} on ${hit.target.label}${r.data.changed ? '' : ' (no change)'}.`;
-    return { ...r, data: { ...r.data, id: hit.target.id }, report: [`${dryRun ? 'Dry run: ' : ''}${done}`] };
+    const report = [`${dryRun ? 'Dry run: ' : ''}${done}`];
+    if (kinds?.root) report.push(`${kinds.root.name} ${dryRun ? 'would store' : 'now stores'} its kinds as ${kinds.pattern === 'subtype.rollup' ? 'one table for all kinds' : 'a table per kind'}.`);
+    return { ...r, data: { ...r.data, id: hit.target.id }, report };
   },
   renderHuman: (r) => (r.report ?? []).join('\n'),
 };

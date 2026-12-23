@@ -14,29 +14,29 @@ You make this choice on the general object. A kind only shows where it is stored
 
 ## In a terminal
 
-Setting the kind does not choose how kinds are stored, so set that too:
+Set `supertype` on each kind to the id of the general object. STC then stores a table per kind:
 
 <!-- run: sample -->
-<!-- file: ops.json -->
-```json
-[{ "op": "setPhysicalization", "target": "obj_account", "physicalization": { "pattern": "subtype.split" } }]
-```
-
 ```console
 $ stc add entity product/product.model.json "Savings account"
 Added obj_savings_account.
+product/product.model.json
+  warning TABLE_NO_COLUMNS /objects/2: obj_savings_account has no attributes, so its table would have no columns.
+    fix: Add an attribute to obj_savings_account, or if obj_savings_account is a kind of another object, set its supertype.
 $ stc add attribute product/product.model.json "Notice days" --object obj_savings_account --logical-type integer
 Added att_notice_days.
 $ stc set product/product.model.json "Savings account" supertype=obj_account
 Updated supertype on Savings account.
+Account now stores its kinds as a table per kind.
 $ stc add entity product/product.model.json "Current account"
 Added obj_current_account.
+product/product.model.json
+  warning TABLE_NO_COLUMNS /objects/1: obj_current_account has no attributes, so its table would have no columns.
+    fix: Add an attribute to obj_current_account, or if obj_current_account is a kind of another object, set its supertype.
 $ stc add attribute product/product.model.json "Overdraft limit" --object obj_current_account --logical-type decimal --precision 18 --scale 2
 Added att_overdraft_limit.
 $ stc set product/product.model.json "Current account" supertype=obj_account
 Updated supertype on Current account.
-$ stc apply product/product.model.json ops.json
-1 op(s) applied.
 $ stc physicalize --registry
 customer/customer.model.json: up to date
 product/product.model.json: up to date
@@ -66,7 +66,7 @@ JOIN main.product.account AS a ON a.account_number = s.account_number;
 
 ## One table for all kinds
 
-Use the pattern `subtype.rollup` instead:
+Set the pattern `subtype.rollup` on the general object:
 
 <!-- file: ops.json -->
 ```json

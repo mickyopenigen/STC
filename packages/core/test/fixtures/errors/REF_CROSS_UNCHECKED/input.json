@@ -10,7 +10,13 @@
   "vvls": [],
   "objects": [
     {
-      "attributes": [],
+      "attributes": [
+        {
+          "id": "att_customer_no",
+          "logicalType": "string",
+          "name": "Customer no"
+        }
+      ],
       "id": "obj_customer",
       "layers": [
         "logical"
@@ -21,7 +27,15 @@
   "relationships": [],
   "physical": [
     {
-      "columns": [],
+      "columns": [
+        {
+          "id": "col_customer__customer_no",
+          "name": "customer_no",
+          "nullable": true,
+          "physicalType": "STRING",
+          "realizes": "att_customer_no"
+        }
+      ],
       "generatedBy": {
         "engineVersion": "0.0.0",
         "pattern": "1:1"

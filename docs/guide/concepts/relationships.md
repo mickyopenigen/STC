@@ -146,6 +146,9 @@ Open the relationship and, under **Keys**, tick **Part of Repayment's key** (the
 ```console
 $ stc add entity product/product.model.json Repayment
 Added obj_repayment.
+product/product.model.json
+  warning TABLE_NO_COLUMNS /objects/2: obj_repayment has no attributes, so its table would have no columns.
+    fix: Add an attribute to obj_repayment, or if obj_repayment is a kind of another object, set its supertype.
 $ stc add attribute product/product.model.json "Instalment number" --object obj_repayment --logical-type integer
 Added att_instalment_number.
 $ stc set product/product.model.json "Instalment number" keyRole=primary nullable=false

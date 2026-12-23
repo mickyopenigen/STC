@@ -1,7 +1,7 @@
 // P0 acceptance criteria (briefs/P0-core-cli.md), end to end: the `stc` CLI against a copy of examples/retail-lending.
 // One `it` per criterion, named `AC<n>`. Criteria that are pure-core properties (AC4, AC11) are unit-tested in
 // packages/core and packages/schema; AC4 is repeated here through `stc validate` for the codes it can reach.
-import { cpSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -582,6 +582,55 @@ describe('P3a acceptance criteria (CLI against examples/retail-lending)', () => 
     // The golden DDL is parsed in CI by tools/check-ddl.py like the generator goldens.
     expect((await stc('compile', 'ddl-databricks', PRODUCT, '--out', 'build')).exitCode).toBe(0);
     expectGolden(import.meta.url, `examples.ddl.${pattern}.product.sql`, read('build/deploy.sql'));
+  });
+});
+
+describe('kinds without a storage pattern, and tables without columns (D78, #268)', () => {
+  it('validate and compile refuse an empty object, which editing keeps; naming its supertype gives it a linked table', async () => {
+    const FILE = 'lending.model.json';
+    await stc('init', 'Lending');
+    await stc('add', 'entity', FILE, 'Loan');
+    await stc('add', 'attribute', FILE, 'Loan no', '--object', 'obj_loan', '--logical-type', 'string');
+    await stc('set', FILE, 'Loan no', 'keyRole=primary');
+    const added = await stc('add', 'entity', FILE, 'Term loan');
+    expect(added.exitCode).toBe(0);
+    expect(read(FILE)).toContain('obj_term_loan');
+    for (const argv of [['validate', FILE], ['compile', 'ddl-databricks', FILE, '--out', 'build'], ['physicalize', FILE]]) {
+      const r = await stc(...argv);
+      expect([r.exitCode, r.stdout + r.stderr]).toEqual([1, expect.stringContaining('TABLE_NO_COLUMNS')]);
+    }
+    expect(existsSync(join(dir, 'build'))).toBe(false);
+
+    expect((await stc('set', FILE, 'Term loan', 'supertype=obj_loan')).exitCode).toBe(0);
+    expect((await json('validate', FILE, '--strict')).result.diagnostics).toEqual([]);
+    expect((await stc('compile', 'ddl-databricks', FILE, '--out', 'build')).exitCode).toBe(0);
+    expect(read('build/tables/term_loan.sql')).toContain('FOREIGN KEY (`loan_no`) REFERENCES `main`.`lending`.`loan` (`loan_no`)');
+  });
+});
+
+describe('an object that is only 1:1 to hold a pinned name gains a kind (D78, #268)', () => {
+  it('stc set supertype stores a table per kind, as on the canvas, and keeps the pin; an explicit 1:1 on a parent with kinds stays', async () => {
+    write('lending.sql', 'CREATE TABLE main.lending.LoanTbl (loan_no STRING NOT NULL, CONSTRAINT loan_pk PRIMARY KEY (loan_no)) USING DELTA;');
+    const FILE = 'lending.model.json';
+    expect((await stc('import', 'ddl', 'lending.sql', '--out', FILE)).exitCode).toBe(0);
+    type Doc = { objects: { id: string; name: string; physicalization?: object }[]; physical: { name: string; columns: { name: string }[]; foreignKeys?: unknown[] }[] };
+    const doc = (): Doc => JSON.parse(read(FILE)) as Doc;
+    const loan = doc().objects[0]!;
+    expect(loan.physicalization).toMatchObject({ pattern: '1:1', params: { tableName: 'LoanTbl' } });
+
+    await stc('add', 'entity', FILE, 'Term loan');
+    const set = await stc('set', FILE, 'Term loan', `supertype=${loan.id}`);
+    expect(set.stdout).toContain(`${loan.name} now stores its kinds as a table per kind.`);
+    expect(doc().objects.find((o) => o.id === loan.id)!.physicalization).toEqual({ ...loan.physicalization, pattern: 'subtype.split' });
+    const term = doc().physical.find((t) => t.name === 'term_loan')!;
+    expect([term.columns.map((c) => c.name), term.foreignKeys?.length]).toEqual([['loan_no'], 1]);
+
+    // Once the parent has a kind, 1:1 can only have been chosen.
+    write('ops.json', JSON.stringify([{ op: 'setPhysicalization', target: loan.id, physicalization: loan.physicalization }]));
+    await stc('apply', FILE, 'ops.json');
+    await stc('add', 'entity', FILE, 'Bridging loan');
+    await stc('set', FILE, 'Bridging loan', `supertype=${loan.id}`);
+    expect(doc().objects.find((o) => o.id === loan.id)!.physicalization).toEqual(loan.physicalization);
   });
 });
 

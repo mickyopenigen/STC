@@ -487,12 +487,12 @@ describe('subtypes (#147, plain words #152)', () => {
 
   const split = edit.setPhysicalization('obj_account', { pattern: 'subtype.split' });
 
-  it('"Is a kind of" sets supertype and, in the same batch, stores the parent\'s kinds as a table per kind', () => {
+  it('"Is a kind of" sets only the supertype: a table per kind is the default (D78)', () => {
     const { batch } = setup(product());
     selectObject('Loan');
     expect(options('Is a kind of')).toEqual(['Nothing (standalone)', 'Account', 'Branch']); // never itself
     fireEvent.change(field('Is a kind of'), { target: { value: 'obj_account' } });
-    expect(batch()).toEqual([...subtype('obj_account'), ...split]); // batch() also checks core accepts it
+    expect(batch()).toEqual(subtype('obj_account')); // batch() also checks core accepts it
     cleanup();
     const again = setup(product(...subtype('obj_account')));
     selectObject('Loan');
@@ -513,6 +513,45 @@ describe('subtypes (#147, plain words #152)', () => {
     fireEvent.change(field('Is a kind of'), { target: { value: 'obj_account' } });
     expect(rolled.batch()).toEqual(subtype('obj_account'));
     expect(screen.queryByRole('status')).toBeNull();
+    cleanup();
+    // 1:1 on a parent that has kinds is the user's own choice (D78).
+    const apart = setup(product(...edit.setPhysicalization('obj_account', { pattern: '1:1' }), { op: 'updateObject', id: 'obj_branch', set: { supertype: 'obj_account' } }));
+    selectObject('Loan');
+    fireEvent.change(field('Is a kind of'), { target: { value: 'obj_account' } });
+    expect(apart.batch()).toEqual(subtype('obj_account'));
+  });
+
+  it('a parent with kinds and no pattern shows its default, and history or params write that pattern, not 1:1 (D78)', () => {
+    const { batch } = setup(product(...subtype('obj_account')));
+    selectObject('Account');
+    const picker = () => screen.getByRole('region', { name: 'Physicalization' }).querySelector('select')!;
+    expect(picker().selectedOptions[0]!.text).toBe('Default: a table per kind');
+    type('Table name', 'accounts');
+    expect(batch()).toEqual(edit.setPhysicalization('obj_account', { pattern: 'subtype.split', params: { tableName: 'accounts' } }));
+    cleanup();
+    const kept = setup(product(...subtype('obj_account')));
+    selectObject('Account');
+    fireEvent.change(field('Keep history'), { target: { value: 'scd2' } });
+    expect(kept.batch()).toEqual(edit.setPhysicalization('obj_account', { pattern: 'subtype.split', history: 'scd2' }));
+    cleanup();
+    // Back to the default: unset, or the same pattern spelled out while history needs one.
+    const apart = setup(product(...subtype('obj_account'), ...edit.setPhysicalization('obj_account', { pattern: '1:1', history: 'scd2' })));
+    selectObject('Account');
+    fireEvent.change(picker(), { target: { value: '' } });
+    expect(apart.batch()).toEqual(edit.setPhysicalization('obj_account', { pattern: 'subtype.split', history: 'scd2' }));
+    cleanup();
+    const plain = setup(product(...subtype('obj_account'), ...split));
+    selectObject('Account');
+    fireEvent.change(picker(), { target: { value: '' } });
+    expect(plain.batch()).toEqual(edit.setPhysicalization('obj_account', null));
+  });
+
+  it('an object without columns says what to add in plain words (D78)', () => {
+    const text = (doc: ModelDoc) => plainText(doc, physicalize(doc).diagnostics.find((d) => d.code === 'TABLE_NO_COLUMNS')!);
+    expect(text(product())).toBe('Branch has no attributes, so its table would have no columns. Add an attribute, or if it is a kind of another object, choose that in "Is a kind of".');
+    expect(text(product(...edit.setPhysicalization('obj_account', { pattern: '1:1' }), { op: 'updateObject', id: 'obj_branch', set: { supertype: 'obj_account' } }))).toBe(
+      'Branch has no attributes, so its table would have no columns. Add an attribute, or set Pattern on Account to "Store kinds as: a table per kind", so Branch gets its key.',
+    );
   });
 
   describe('the root a kind leaves stops storing kinds once it has none (#224)', () => {
@@ -540,10 +579,11 @@ describe('subtypes (#147, plain words #152)', () => {
     it('kind of Account, then Branch, then nothing: neither keeps a subtype pattern and Physicalize succeeds', () => {
       const key: ModelOpBatch = [{ op: 'addAttribute', objectId: 'obj_branch', name: 'Branch Code', logicalType: 'string', fields: { keyRole: 'primary' } }];
       const pick = live(product(...key));
-      expect(phys(pick('obj_account'), 'obj_account')).toEqual({ pattern: 'subtype.split' });
+      expect(phys(pick('obj_account'), 'obj_account')).toBeUndefined();
       const moved = pick('obj_branch');
       expect(phys(moved, 'obj_account')).toBeUndefined();
-      expect(phys(moved, 'obj_branch')).toEqual({ pattern: 'subtype.split' });
+      expect(phys(moved, 'obj_branch')).toBeUndefined();
+      expect(physicalize(moved).physical.find((t) => t.realizes[0] === 'obj_loan')!.generatedBy.pattern).toBe('subtype.split');
       const alone = pick('');
       expect(phys(alone, 'obj_account')).toBeUndefined();
       expect(phys(alone, 'obj_branch')).toBeUndefined();
@@ -731,12 +771,14 @@ describe('subtypes (#147, plain words #152)', () => {
     cleanup();
     setup(product(...subtype('obj_account')));
     selectObject('Account');
-    expect(patterns()).toEqual(['(none)', '1:1', 'Store kinds as: one table for all kinds', 'Store kinds as: a table per kind']);
-    expect(screen.getAllByText(/\(subtype\.rollup\), or a table per kind \(subtype\.split\)/).length).toBeGreaterThan(0); // help keeps the technical names
-    selectObject('Loan'); // Account is still 1:1, so Loan keeps its own table
+    expect(patterns()).toEqual(['Default: a table per kind', '1:1', 'Store kinds as: one table for all kinds', 'Store kinds as: a table per kind']);
+    expect(screen.getAllByText(/a table per kind \(subtype\.split, the default\), one table for all kinds \(subtype\.rollup\)/).length).toBeGreaterThan(0); // help keeps the technical names
+    cleanup();
+    setup(product(...subtype('obj_account'), ...edit.setPhysicalization('obj_account', { pattern: '1:1' })));
+    selectObject('Loan'); // Account is 1:1, so Loan keeps its own table
     expect(patterns()).toEqual(['(none)', '1:1']);
     cleanup();
-    setup(product(...subtype('obj_account'), ...split));
+    setup(product(...subtype('obj_account')));
     selectObject('Loan');
     const phys = screen.getByRole('region', { name: 'Physicalization' });
     expect([...phys.querySelectorAll('label')].some((l) => l.textContent === 'Pattern')).toBe(false);
@@ -810,11 +852,11 @@ describe('subtypes (#147, plain words #152)', () => {
       expect(historyControl()).not.toBeNull();
     });
 
-    it('"Is a kind of" a middle kind sets the root\'s pattern when the tree has none, and leaves a root that has one alone', () => {
+    it('"Is a kind of" a middle kind leaves the root\'s pattern alone, set or not', () => {
       const { batch } = setup(product(...subtype('obj_account')));
       selectObject('Branch');
       fireEvent.change(field('Is a kind of'), { target: { value: 'obj_loan' } });
-      expect(batch()).toEqual([...grand, ...split]);
+      expect(batch()).toEqual(grand);
       cleanup();
       const stored = setup(product(...subtype('obj_account'), ...split));
       selectObject('Branch');
@@ -851,7 +893,7 @@ describe('subtypes (#147, plain words #152)', () => {
       const d = physicalize(deep).diagnostics.find((x) => x.objectId === 'obj_branch' && x.code === 'PHYS_PARAM_INVALID')!;
       expect(plainText(deep, d)).toBe('Branch is a kind of Loan, so Account decides how every kind below it is stored; it cannot have its own pattern. Reset it to stored with Account.');
       // Under a root without a subtype pattern, the reset gives the kind back its own table.
-      const loose = structuredClone(tree());
+      const loose = structuredClone(tree(...edit.setPhysicalization('obj_account', { pattern: '1:1' })));
       loose.objects.find((o) => o.id === 'obj_loan')!.physicalization = { pattern: 'subtype.rollup' };
       const l = physicalize(loose).diagnostics.find((x) => x.objectId === 'obj_loan' && x.code === 'PHYS_PARAM_INVALID')!;
       expect(plainText(loose, l)).toBe("Loan is a kind of Account, so Account's settings decide how it is stored; it cannot have its own pattern. Reset it, and choose how kinds are stored on Account.");

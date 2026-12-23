@@ -55,6 +55,12 @@ const LI = 'rel_loan_instalment';
 const IP = 'rel_instalment_payment';
 
 describe('setIdentifying (D75, #217)', () => {
+  it('on: a child that has kinds keeps storing a table per kind when a column setting has to be written on it (D78)', () => {
+    const doc = on(run(chain, [object('Late instalment', [], { fields: { supertype: 'obj_instalment' } }), { op: 'setPhysicalization', target: LI, physicalization: { params: { fkColumns: [{ end: 'from', attr: 'att_loan_no', name: 'loan_ref' }] } } }]), LI);
+    expect(doc.objects.find((o) => o.id === 'obj_instalment')!.physicalization).toMatchObject({ pattern: 'subtype.split', params: { columns: [{ physicalName: 'loan_ref' }] } });
+    expect(pk(doc, 'late_instalment')).toEqual(['loan_ref', 'instalment_no']);
+  });
+
   it('on: adds a primary attribute that copies the parent key and keeps the FK column as it was', () => {
     const doc = on(chain, LI);
     expect(attrs(doc, 'obj_instalment').map((a) => a.name)).toEqual(['Loan no', 'Instalment no', 'Due on']);
