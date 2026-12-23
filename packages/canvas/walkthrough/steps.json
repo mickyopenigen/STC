@@ -775,7 +775,7 @@
     "items": [
       {
         "id": "fk-form",
-        "t": "In the product example, give Account a surrogate key (Key kind: Generated number (identity)): Loan's FK now references account_sk. Then open Account loans and set Foreign key points to: Business key (join with date filters on versioned tables).",
+        "t": "In the product example, give Account a surrogate key (Key kind: Number): Loan's FK now references account_sk. Then open Account loans and set Foreign key points to: Business key (join with date filters on versioned tables).",
         "e": "The Result line under the field switches from loan.account_sk → account.account_sk to loan.account_number → account.account_number, and after physicalizing the loan table has account_number again."
       }
     ]

@@ -142,6 +142,13 @@ describe('object params', () => {
     expect(p.op()).toEqual(loanParams(params));
   });
 
+  it('names the surrogate key kinds by what the column holds, and says the load fills it (#269)', () => {
+    panel(scd2Loan, 'object', 'obj_loan');
+    const options = [...(screen.getByLabelText('Key kind') as HTMLSelectElement).options].map((o) => o.text);
+    expect(options.slice(1)).toEqual(['Number', 'UUID', 'None']);
+    expect(screen.getByRole('group', { name: 'Surrogate key' }).textContent).toContain('STC creates the column; your load fills it.');
+  });
+
   it('surrogate key column name, then Default unsets the whole surrogate key', () => {
     const p = panel(apply(scd2Loan, loanParams({ surrogateKey: { strategy: 'uuid' } })), 'object', 'obj_loan');
     type('Column name', 'loan_key');

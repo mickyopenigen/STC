@@ -3,7 +3,7 @@ import type { Diagnostic, Fix } from '@stc/core';
 import { rootOf } from '@stc/core/query';
 import type { ModelDoc, ModelObject, Relationship } from '@stc/schema';
 import type { Selection } from '../components/context.js';
-import { FIELD_LABELS, objectParams, relationshipParams } from './fields.js';
+import { FIELD_LABELS, KEY_KINDS, objectParams, relationshipParams } from './fields.js';
 
 export interface ProblemCounts {
   errors: number;
@@ -210,8 +210,8 @@ export function plainText(doc: ModelDoc, d: Diagnostic): string | undefined {
       ? `${o.name} keeps history, so each of its kinds links to it by its key, and it has none. Set Key to Primary on an attribute, or set Keep history to No.`
       : `Each kind of ${o.name} links to it by its key, and it has none. Set Key to Primary on an attribute, or set ${KEY_KIND} under Physicalization.`;
   if (d.path.endsWith('surrogateKey/strategy')) {
-    if (d.code === 'PHYS_PARAM_INVALID') return `${o.name} keeps history but has no key, so its versions cannot be told apart. Set Key to Primary on an attribute, or set ${KEY_KIND} to a generated number or UUID.`;
-    if (d.code === 'SCD2_NO_SURROGATE') return `${o.name} keeps history without a surrogate key, so its key repeats on every version. To give each version its own key, set ${KEY_KIND} to a generated number or UUID.`;
+    if (d.code === 'PHYS_PARAM_INVALID') return `${o.name} keeps history but has no key, so its versions cannot be told apart. Set Key to Primary on an attribute, or set ${KEY_KIND} to ${KEY_KINDS.identity} or ${KEY_KINDS.uuid}.`;
+    if (d.code === 'SCD2_NO_SURROGATE') return `${o.name} keeps history without a surrogate key, so its key repeats on every version. To give each version its own key, set ${KEY_KIND} to ${KEY_KINDS.identity} or ${KEY_KINDS.uuid}.`;
   }
   if (d.code !== 'PHYS_PARAM_IGNORED') return undefined;
   if (d.path.endsWith('/physicalization/pattern')) return `${o.name} has no kinds, so its "Store kinds as" setting is ignored and it is stored in its own table. Reset it, or make another object a kind of ${o.name}.`;

@@ -6,7 +6,7 @@ import type { Layer, LogicalType, ModelDoc, ModelObject, ModelOpBatch, ObjectPhy
 import type { Diagnostic } from '@stc/core';
 import * as edit from '../edit/ops.js';
 import { holderText, objectName, pairLine, pairText } from '../view/keys.js';
-import { attributeFields, identifyingHelp, objectFields, objectParams, opts, PATTERN_LABELS, relationshipFields, relationshipParams, type FieldDef, type FieldKind, type Options, type ParamMeta } from '../view/fields.js';
+import { attributeFields, identifyingHelp, KEY_KINDS, objectFields, objectParams, opts, PATTERN_LABELS, relationshipFields, relationshipParams, type FieldDef, type FieldKind, type Options, type ParamMeta } from '../view/fields.js';
 import { modelTags, type ViewLayer } from '../view/graph.js';
 import { problemText } from '../view/problems.js';
 import { AddRelationship } from './AddRelationship.js';
@@ -375,7 +375,7 @@ function ObjectParamsForm({ object, via, onChange }: { object: ModelObject; via:
       {show('surrogateKey') && (
         <Group m={m.surrogateKey} ignored={!uses('surrogateKey')}>
           <Field
-            def={sub(m.surrogateKey, 'strategy', { options: [['identity', 'Generated number (identity)'], ['uuid', 'UUID'], ['none', 'None']] }, { unsetLabel: DEFAULT })}
+            def={sub(m.surrogateKey, 'strategy', { options: Object.entries(KEY_KINDS) }, { unsetLabel: DEFAULT })}
             value={sk?.strategy}
             onCommit={(v) => set('surrogateKey')(v === undefined ? undefined : { ...sk, strategy: v })}
           />

@@ -30,7 +30,7 @@ COMMENT 'A person who holds accounts with the fictional lender.';
 
 | Column | Meaning |
 | --- | --- |
-| `customer_sk` | Identifies one version. It is the primary key, because `customer_number` now repeats |
+| `customer_sk` | Identifies one version. It is the primary key, because `customer_number` now repeats. Your load chooses the value |
 | `valid_from` | When this version became true |
 | `valid_to` | When it stopped being true. Empty for the current version |
 | `is_current` | True on the current version only |

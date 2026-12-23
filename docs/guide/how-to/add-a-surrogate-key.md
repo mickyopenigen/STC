@@ -1,6 +1,6 @@
 # Add a surrogate key
 
-Open the object, then **Advanced**, then **Physicalization**. Set **Pattern** to **1:1**, then set **Key kind** to **Generated number (identity)** or **UUID**. The table gets an `_sk` column as its primary key, and foreign keys to it switch to that column.
+Open the object, then **Advanced**, then **Physicalization**. Set **Pattern** to **1:1**, then set **Key kind** to **Number** or **UUID**. The table gets an `_sk` column as its primary key, and foreign keys to it switch to that column. Your load [fills the column](#fill-the-column).
 
 You do not need this for an object that [keeps history](../concepts/history.md). It gets a surrogate key by itself.
 
@@ -67,13 +67,15 @@ ALTER TABLE `main`.`product`.`loan` ADD CONSTRAINT `loan_product_type_ck` CHECK 
 ALTER TABLE `main`.`product`.`loan` ADD CONSTRAINT `loan_account_sk_fk` FOREIGN KEY (`account_sk`) REFERENCES `main`.`product`.`account` (`account_sk`);
 ```
 
-`strategy` is `identity`, `uuid` or `none`. `stc physicalize --registry` updates the tables in other models that link to this one.
+`strategy` is `identity` (**Number** on the canvas), `uuid` or `none`. `stc physicalize --registry` updates the tables in other models that link to this one.
 
 This op replaces the object's whole physicalization, so include any options it already has. `stc show --object obj_account --json` prints them.
 
 ## Fill the column
 
-STC writes the column as a plain `BIGINT NOT NULL`, or `STRING NOT NULL` for a UUID. It does not add `GENERATED ALWAYS AS IDENTITY` or a default, so your load must write the value.
+Your load must write the value: neither STC nor the database generates it. STC writes the column as a plain `BIGINT NOT NULL`, or `STRING NOT NULL` for a UUID. Even with `identity`, it does not add `GENERATED ALWAYS AS IDENTITY` or a default.
+
+Every row needs its own value. In a table that keeps history, that means a new value for each version. Foreign key columns that point to the key must hold the same value.
 
 ## For every table
 
