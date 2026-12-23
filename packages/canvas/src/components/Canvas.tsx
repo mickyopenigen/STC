@@ -3,7 +3,7 @@ import { Background, Controls, Panel, ReactFlow, useConnection, useOptionsStore,
 import type { Diagnostic } from '@stc/core';
 import { diagramView } from '@stc/core/query';
 import type { DiagramNode, ModelDoc, ModelOp } from '@stc/schema';
-import { addAttribute, addDiagram, addObject, connect, editDiagram, newAttributeName, newObjectId, newObjectName, parseAttributes, parseTags, removeAttribute, removeObject } from '../edit/ops.js';
+import { addAttribute, addDiagram, addObject, connect, editDiagram, nameLink, newAttributeName, newObjectId, newObjectName, parseAttributes, parseTags, removeAttribute, removeObject } from '../edit/ops.js';
 import type { HostPort, StateMessage } from '../protocol.js';
 import { buildGraph, connectEnd, GRID, modelTags, neighbourhood, pickDiagram, VIEW_LAYERS, type ViewEdge, type ViewLayer } from '../view/graph.js';
 import { opensProblems, plainText, problemCounts, problemTarget, where, withNames, type ProblemCounts, type ProblemTarget } from '../view/problems.js';
@@ -773,9 +773,12 @@ export function Canvas({ state, layer, onLayerChange, host, rejected, landscapeR
       {linking && linkAsk && (
         <LinkPrompt
           ask={linkAsk}
-          onYes={() => {
+          onYes={(name) => {
+            const ops = name ? nameLink(doc!, linking, name) : linking;
             setLinking(null);
-            post(linking);
+            // A name changes the id the sentence waits for.
+            setDrawn((d) => d && { ...d, id: (ops[0] as { id: string }).id });
+            post(ops);
           }}
           onCancel={() => {
             setLinking(null);

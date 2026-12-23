@@ -723,12 +723,13 @@ export function PropertiesPanel({ doc, selection, select, emit, diagnostics = []
   // shortcut: lost when the panel closes, and then a pattern with params counts as the user's own; lift it to Canvas if that bites.
   const gave = useRef(new Map<string, string>());
   // The relationship last added from this object's panel: its sentence shows once the model has it, so never for a refused or cancelled one.
-  const [added, setAdded] = useState<{ on: string; id: string } | null>(null);
+  // `known`: the relationships before it, since the prompt for a self link can still give it another name and so another id (#285).
+  const [added, setAdded] = useState<{ on: string; to: string; known: ReadonlySet<string> } | null>(null);
   const object = selection?.kind === 'object' ? doc.objects.find((o) => o.id === selection.id) : undefined;
   const owner = selection?.kind === 'attribute' ? doc.objects.find((o) => o.attributes.some((a) => a.id === selection.id)) : undefined;
   const attribute = owner?.attributes.find((a) => a.id === selection!.id);
   const rel = selection?.kind === 'relationship' ? doc.relationships.find((r) => r.id === selection.id) : undefined;
-  const addedRel = added && added.on === object?.id ? doc.relationships.find((r) => r.id === added.id) : undefined;
+  const addedRel = added && added.on === object?.id ? doc.relationships.find((r) => !added.known.has(r.id) && ((r.to === added.on && r.from === added.to) || (r.from === added.on && r.to === added.to))) : undefined;
   const cameFrom = rel && doc.objects.find((o) => o.id === selection!.via);
   // A physicalize run: only per model or relationship change, not per render (drags re-render the panel).
   const fk = useMemo(() => (rel ? fkMappings(doc).get(rel.id) : undefined), [doc, rel]);
@@ -854,9 +855,8 @@ export function PropertiesPanel({ doc, selection, select, emit, diagnostics = []
             doc={doc}
             object={object}
             onAdd={(parent) => {
-              const ops = edit.connect(doc, { object: object.id }, { object: parent });
-              setAdded({ on: object.id, id: (ops[0] as { id: string }).id });
-              emit(ops);
+              setAdded({ on: object.id, to: parent, known: new Set(doc.relationships.map((r) => r.id)) });
+              emit(edit.connect(doc, { object: object.id }, { object: parent }));
             }}
           />
           {addedRel && (

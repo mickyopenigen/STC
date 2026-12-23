@@ -259,7 +259,7 @@ describe('drop resolution (#116)', () => {
       };
       addSelf();
       expect(question()!.textContent).toContain('Link Loan to itself?');
-      expect(question()!.textContent).toContain('its foreign key column is named after it');
+      expect(question()!.textContent).toContain('Left empty, the relationship is called “Loan Loan”.');
       press('Cancel');
       expect(posted).toEqual([]);
       expect(document.activeElement).toBe(input);
@@ -267,6 +267,82 @@ describe('drop resolution (#116)', () => {
       press('Link Loan to itself');
       expect(ops(posted)).toMatchObject([{ op: 'addRelationship', from: 'obj_loan', to: 'obj_loan', fromOptional: true, toOptional: true }]); // the top of a tree has no parent (#261)
       expect(document.activeElement).toBe(input);
+    });
+
+    describe('a self link asks for its name (#285)', () => {
+      const field = () => screen.getByLabelText<HTMLInputElement>('What does the link mean?');
+      const enter = (name: string) => fireEvent.change(field(), { target: { value: name } });
+      const KEY = '[data-attr="att_loan_id"] ~ .react-flow__handle-left';
+      const openForm = (doc = product) => {
+        const posted: CanvasToHost[] = [];
+        const { container } = render(<Live layer="logical" posted={posted} doc={doc} />);
+        fireEvent.doubleClick(container.querySelector('.react-flow__node[data-id="obj_loan"]')!);
+        fireEvent.change(screen.getByRole('combobox', { name: 'Loan references' }), { target: { value: 'loan' } });
+        press('Add relationship');
+        return posted;
+      };
+
+      it('the name, id and column are right from the start, in one batch; the panel shows its sentence', () => {
+        const posted = openForm();
+        expect(document.activeElement).toBe(field());
+        enter('  Refinances ');
+        press('Link Loan to itself');
+        expect(posted).toHaveLength(1);
+        expect(ops(posted)).toMatchObject([{ op: 'addRelationship', id: 'rel_refinances', name: 'Refinances', from: 'obj_loan', to: 'obj_loan' }]);
+        expect(loanTable(apply(product, ops(posted) as ModelOpBatch)).columns.map((c) => c.name)).toContain('refinances_loan_id');
+        expect(screen.getByRole('group', { name: 'New relationship' }).textContent).toContain('Added Refinances.');
+      });
+
+      it('left empty, the button keeps the usual name; Enter in the empty field and Escape post nothing', () => {
+        const posted = openForm();
+        enter('  ');
+        expect(fireEvent.keyDown(field(), { key: 'Enter' })).toBe(false); // prevented, so the form is not submitted
+        press('Link Loan to itself');
+        expect(ops(posted)).toMatchObject([{ id: 'rel_loan_loan', name: 'Loan Loan' }]);
+        cleanup();
+        const none = openForm();
+        enter('Refinances');
+        expect(fireEvent.keyDown(field(), { key: 'Enter' })).toBe(true);
+        fireEvent.keyDown(field(), { key: 'Escape' });
+        expect([question(), none]).toEqual([null, []]);
+        expect(screen.queryByRole('group', { name: 'New relationship' })).toBeNull();
+      });
+
+      it('a name already taken, or without a letter or digit, says so and posts nothing until it is changed', () => {
+        const once = apply(product, [{ op: 'addRelationship', name: 'Refinances', from: 'obj_loan', to: 'obj_loan', cardinality: '1:N' }]);
+        const posted = openForm(once);
+        expect(question()!.textContent).toContain('Loan is already linked to itself by “Refinances”.');
+        for (const [name, problem] of [['refinances!', 'too close to “Refinances”'], ['?', 'at least one letter or digit']] as const) {
+          enter(name);
+          press('Add another relationship');
+          expect(screen.getByRole('alert').textContent).toContain(problem);
+          expect(field().getAttribute('aria-invalid')).toBe('true');
+        }
+        expect(posted).toEqual([]);
+        enter('Replaces');
+        expect(screen.queryByRole('alert')).toBeNull();
+        press('Add another relationship');
+        expect(ops(posted)).toMatchObject([{ id: 'rel_replaces', name: 'Replaces' }]);
+      });
+
+      it('a drag asks too, and its sentence opens for the named link; from a row, the fkOf follows the new id', () => {
+        for (const [from, fkOf] of [[DOT, []], [loanRow, [{ op: 'updateAttribute', id: 'att_product_type', set: { fkOf: { relationship: 'rel_refinances', attr: 'att_loan_id' } } }]]] as const) {
+          const posted = dragTo('logical', 'obj_loan', inNode('obj_loan', KEY), from);
+          expect(question()!.textContent!.includes('The foreign key column is named after what you enter.')).toBe(!fkOf.length);
+          enter('Refinances');
+          press('Link Loan to itself');
+          expect(ops(posted)).toEqual([expect.objectContaining({ op: 'addRelationship', id: 'rel_refinances' }), ...fkOf]);
+          expect(screen.getByRole('dialog', { name: 'New relationship' })).toBeTruthy();
+          cleanup();
+        }
+      });
+
+      it('on the physical layer it asks the same', () => {
+        const posted = dragTo('physical', 'tbl_loan', inNode('tbl_loan', '.stc-row-handle.react-flow__handle-left'));
+        enter('Refinances');
+        press('Link Loan to itself');
+        expect(ops(posted)).toMatchObject([{ id: 'rel_refinances' }]);
+      });
     });
 
     it('after adding from the form, the sentence shows there and edits the link', () => {

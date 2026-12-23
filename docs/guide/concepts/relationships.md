@@ -94,9 +94,9 @@ This renames the first foreign key column too, from `account_number` to `account
 
 ## An object linked to itself
 
-Use this when one row refers to another of the same kind, such as a loan that refinances an earlier loan. In the object's properties, choose the object itself under **Relationships**, press **Add relationship** and confirm with **Link Loan to itself**. The link is optional, because the first loan refinances nothing.
+Use this when one row refers to another of the same kind, such as a loan that refinances an earlier loan. In the object's properties, choose the object itself under **Relationships**, and press **Add relationship**. The canvas asks **What does the link mean?** Enter a name, such as **Refinances**, and confirm with **Link Loan to itself**. The link is optional, because the first loan refinances nothing.
 
-The foreign key column is named after the relationship, because its usual name, `loan_id`, is already the loan's own key. The canvas first calls the relationship **Loan Loan**, so rename it to what it means. Called **Refinances**, it makes the column `refinances_loan_id`:
+The foreign key column is named after the relationship, because its usual name, `loan_id`, is already the loan's own key. Called **Refinances**, it makes the column `refinances_loan_id`. If you leave the name empty, the relationship is called **Loan Loan** and the column `loan_loan_loan_id`:
 
 <!-- run: sample -->
 <!-- file: ops.json -->
