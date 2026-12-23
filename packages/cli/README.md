@@ -875,18 +875,25 @@ empty folder, rather than running everything in `tables/`.
 statements that change, split into two files that it always writes both of (D69; the contract file may hold only
 its header). Run them in order, with your own fill in between:
 
-1. `alter.expand.sql` runs on a populated table and never tightens or drops a column: dropped CHECKs, table and column renames,
-   dropped FKs, new columns (always nullable, because Delta rejects `NOT NULL` in `ADD COLUMN`), type widening
-   (`ALTER COLUMN ... TYPE`, which needs `delta.enableTypeWidening`), `DROP NOT NULL`, comments, clustering, table
-   properties and new tables.
+1. `alter.expand.sql` runs on a populated table and never tightens or drops a column: dropped CHECKs, the
+   dropped PKs and FKs of renamed tables and columns, table and column renames, other dropped FKs, new columns (always
+   nullable, because Delta rejects `NOT NULL` in `ADD COLUMN`), type widening (`ALTER COLUMN ... TYPE`, which needs
+   `delta.enableTypeWidening`), `DROP NOT NULL`, comments, clustering, table properties and new tables.
 2. **The fill is yours.** Existing rows have no value in the new columns. STC never generates the `UPDATE` or
    `MERGE`, because the fill can carry business rules only your team knows.
 3. `alter.contract.sql`: `SET NOT NULL` on the new columns, then on existing columns that become `NOT NULL`,
    dropped and re-added primary keys, destructive drops, the rename and `SET NOT NULL` of re-typed columns, then new
    CHECKs and new FKs. A primary key on a re-typed column is dropped before the old column and added once the new one
-   is `NOT NULL`; the FKs on that column, or referencing it, are dropped in the expand file and added last. FKs in other
-   models are not in these files: if one references that key, drop it before the contract file (Databricks refuses to
-   drop a referenced primary key) and add it again after.
+   is `NOT NULL`; the FKs on that column, or referencing it, are dropped in the expand file and added last.
+
+Keys that Databricks would drop on its own are dropped and added again: `RENAME COLUMN` takes the PK and FKs that use the
+column with it, and `DROP TABLE` the FKs that reference the table. Databricks does not document what a table rename does
+to keys, so STC treats it the same way. A renamed key column or table loses its keys in the expand file and gets them back
+in the contract file, and so do FKs to a table that is dropped and recreated.
+
+FKs in other models are not in these files. If one references a key that is dropped here, drop it before the expand file
+(Databricks refuses to drop a referenced primary key), and add it again after the contract file. Do the same for an FK to
+a table that is dropped and recreated.
 
 CHECKs in alter mode (D74):
 
