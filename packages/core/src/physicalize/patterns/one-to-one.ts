@@ -4,6 +4,7 @@ import { diag } from '../../validate/codes.js';
 import type { PatternDef, PhysCtx } from '../engine.js';
 import { physicalizationFix } from '../fix.js';
 import { physicalName, tableName } from '../naming.js';
+import { SURROGATE_TYPE } from '../types.js';
 
 export const oneToOne: PatternDef = {
   id: '1:1',
@@ -84,7 +85,7 @@ export function objectTable(o: ModelObject, path: string, ctx: PhysCtx, pattern:
           {
             id: columnId(id, 'surrogate_key', taken),
             name: ctx.name(skName ?? physicalName(`${o.name} sk`, ns), skName !== undefined ? `${skSetting.path}/name` : `${path}/name`, o.id),
-            physicalType: ctx.type({ logicalType: strategy === 'uuid' ? 'uuid' : 'bigint' }, `${skSetting.path}/strategy`, o.id),
+            physicalType: ctx.type({ logicalType: SURROGATE_TYPE[strategy] }, `${skSetting.path}/strategy`, o.id),
             nullable: false,
             role: 'surrogateKey',
           },
@@ -114,7 +115,7 @@ export function objectTable(o: ModelObject, path: string, ctx: PhysCtx, pattern:
   // scd2 without a surrogate: the key attributes repeat per version, so valid-from joins them in the primary key.
   if (scd2 && !sk.length) {
     if (keys.length || inherited) {
-      ctx.diags.push(diag('SCD2_NO_SURROGATE', `${skSetting.path}/strategy`, o.id, `${o.id} keeps history (scd2) without a surrogate key, so it is keyed by ${inherited ? "its supertype's key" : 'its primary-key attributes'} plus valid-from.`, 'Set the surrogate-key strategy to identity or uuid to add one.'));
+      ctx.diags.push(diag('SCD2_NO_SURROGATE', `${skSetting.path}/strategy`, o.id, `${o.id} keeps history (scd2) without a surrogate key, so it is keyed by ${inherited ? "its supertype's key" : 'its primary-key attributes'} plus valid-from.`, 'Set the surrogate-key strategy to identity, uuid or hash to add one.'));
     } else {
       ctx.invalid(`${skSetting.path}/strategy`, o.id, `${o.id} keeps history (scd2) with surrogate-key strategy none and has no primary key, so nothing keys its versions.`, `Give ${o.id} a primary key (Key: primary), or set the surrogate-key strategy to identity or uuid.`);
     }

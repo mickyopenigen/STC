@@ -229,9 +229,29 @@ describe('FK references and bridge table names', () => {
     const synced = physicalizeText(customerText, { registry: view({ product: sk('identity') }) });
     if (!synced.ok) throw new Error(JSON.stringify(synced.errors));
     expect(codes(synced.text, view({ product: sk('identity') }))).toEqual([]);
-    expect(codes(synced.text, view({ product: sk('uuid') }))).toEqual([
-      { code: 'PHYSICAL_DRIFT', path: '/physical/3/columns/1/physicalType', objectId: 'col_holds__account_sk' },
-    ]);
+    for (const strategy of ['uuid', 'hash']) {
+      expect(codes(synced.text, view({ product: sk(strategy) }))).toEqual([
+        { code: 'PHYSICAL_DRIFT', path: '/physical/3/columns/1/physicalType', objectId: 'col_holds__account_sk' },
+      ]);
+    }
+  });
+
+  it('a hash surrogate key is a STRING NOT NULL column, and foreign keys and kinds take its type (D81)', () => {
+    const typed = (d: ModelDoc, settings: ModelDoc['settings'] = {}) => {
+      const r = physicalize({ ...d, settings: { ...d.settings, surrogateKey: { strategy: 'hash' }, ...settings } }, view({ product: productText }));
+      return r.physical.flatMap((t) => t.columns.filter((c) => /_sk$/.test(c.name)).map((c) => `${t.name}.${c.name} ${c.physicalType}${c.nullable ? '' : ' NOT NULL'}${c.role === 'surrogateKey' ? ' SK' : ''}`));
+    };
+    expect(typed(doc(productText))).toEqual(['account.account_sk STRING NOT NULL SK', 'loan.loan_sk STRING NOT NULL SK', 'loan.account_sk STRING']);
+    // The type is the one for text, not the one for a UUID.
+    expect(typed(doc(productText), { typeMapping: { databricks: { uuid: 'CHAR(36)' } } })[0]).toBe('account.account_sk STRING NOT NULL SK');
+    // Kinds share the supertype's hash.
+    const split = typed(doc(fx('party.model.json').replace('"pattern": "subtype.rollup"', '"pattern": "subtype.split"')));
+    expect(split.length).toBeGreaterThan(1);
+    expect(split.every((c) => c.includes(' STRING'))).toBe(true);
+    // A table with history gets one too, and no warning.
+    const versioned = physicalize({ ...doc(customerText), settings: { surrogateKey: { strategy: 'hash' } } }, view({ product: productText }));
+    expect(versioned.physical.find((t) => t.id === 'tbl_customer')).toMatchObject({ columns: expect.arrayContaining([expect.objectContaining({ name: 'customer_sk', physicalType: 'STRING', nullable: false })]) });
+    expect(versioned.diagnostics.map((d) => d.code)).not.toContain('SCD2_NO_SURROGATE');
   });
 });
 

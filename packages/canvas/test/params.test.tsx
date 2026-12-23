@@ -108,6 +108,7 @@ describe('relationship params', () => {
 describe('object params', () => {
   it.each<[string, (p: ReturnType<typeof panel>) => void, ObjectPhysicalization['params']]>([
     ['surrogate key kind', () => choose('Key kind', 'uuid'), { surrogateKey: { strategy: 'uuid' } }],
+    ['surrogate key kind hash', () => choose('Key kind', 'hash'), { surrogateKey: { strategy: 'hash' } }],
     ['history column', () => type('Valid from column', 'start_at'), { scd2: { validFrom: 'start_at' } }],
     ['partition picker', () => fireEvent.click(within(screen.getByRole('group', { name: 'Partition by' })).getByLabelText('Maturity date')), { partitionBy: ['att_maturity_date'] }],
     ['cluster picker', () => fireEvent.click(within(screen.getByRole('group', { name: 'Cluster by' })).getByLabelText('Loan id')), { clusterBy: ['att_loan_id'] }],
@@ -145,8 +146,9 @@ describe('object params', () => {
   it('names the surrogate key kinds by what the column holds, and says the load fills it (#269)', () => {
     panel(scd2Loan, 'object', 'obj_loan');
     const options = [...(screen.getByLabelText('Key kind') as HTMLSelectElement).options].map((o) => o.text);
-    expect(options.slice(1)).toEqual(['Number', 'UUID', 'None']);
+    expect(options.slice(1)).toEqual(['Number', 'UUID', 'Hash', 'None']);
     expect(screen.getByRole('group', { name: 'Surrogate key' }).textContent).toContain('STC creates the column; your load fills it.');
+    expect(screen.getByRole('group', { name: 'Surrogate key' }).textContent).toContain('a hash must cover the business key plus the version start');
   });
 
   it('surrogate key column name, then Default unsets the whole surrogate key', () => {

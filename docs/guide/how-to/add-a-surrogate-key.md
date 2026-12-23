@@ -1,6 +1,6 @@
 # Add a surrogate key
 
-Open the object, then **Advanced**, then **Physicalization**. Set **Pattern** to **1:1**, then set **Key kind** to **Number** or **UUID**. The table gets an `_sk` column as its primary key, and foreign keys to it switch to that column. Your load [fills the column](#fill-the-column).
+Open the object, then **Advanced**, then **Physicalization**. Set **Pattern** to **1:1**, then set **Key kind** to **Number**, **UUID** or **Hash**. The table gets an `_sk` column as its primary key, and foreign keys to it switch to that column. Your load [fills the column](#fill-the-column).
 
 You do not need this for an object that [keeps history](../concepts/history.md). It gets a surrogate key by itself.
 
@@ -67,15 +67,25 @@ ALTER TABLE `main`.`product`.`loan` ADD CONSTRAINT `loan_product_type_ck` CHECK 
 ALTER TABLE `main`.`product`.`loan` ADD CONSTRAINT `loan_account_sk_fk` FOREIGN KEY (`account_sk`) REFERENCES `main`.`product`.`account` (`account_sk`);
 ```
 
-`strategy` is `identity` (**Number** on the canvas), `uuid` or `none`. `stc physicalize --registry` updates the tables in other models that link to this one.
+`strategy` is `identity` (**Number** on the canvas), `uuid` (**UUID**), `hash` (**Hash**) or `none`. `stc physicalize --registry` updates the tables in other models that link to this one.
 
 This op replaces the object's whole physicalization, so include any options it already has. `stc show --object obj_account --json` prints them.
 
 ## Fill the column
 
-Your load must write the value: neither STC nor the database generates it. STC writes the column as a plain `BIGINT NOT NULL`, or `STRING NOT NULL` for a UUID. Even with `identity`, it does not add `GENERATED ALWAYS AS IDENTITY` or a default.
+Your load must write the value: neither STC nor the database generates it. STC writes the column as a plain `BIGINT NOT NULL`, or `STRING NOT NULL` for a UUID or a hash. Even with `identity`, it does not add `GENERATED ALWAYS AS IDENTITY` or a default.
 
 Every row needs its own value. In a table that keeps history, that means a new value for each version. Foreign key columns that point to the key must hold the same value.
+
+### Use a hash
+
+With `hash`, your load works out the value from the row's own columns, usually the business key. The same input always gives the same key, so a load can work out a foreign key without looking up the parent. STC does not write the hashing code. You choose the algorithm and the input columns, and every load that uses the key must make the same choice.
+
+If the table keeps history, the hash must cover the business key **plus the version start** (`valid_from`). A hash of the business key alone is the same for every version, so versions share a key. A foreign key to that table then needs the `valid_from` of the version it points to, so the load has to look that version up.
+
+### Change the kind later
+
+Changing a deployed key from **Number** to **UUID** or **Hash** changes the column's type, in this table and in every foreign key to it. See [When STC refuses](update-deployed-tables.md#when-stc-refuses). Changing between **UUID** and **Hash** changes no table, because both are `STRING`, but your load must rewrite the stored values.
 
 ## For every table
 

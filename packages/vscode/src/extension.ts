@@ -341,7 +341,7 @@ async function newModel(target?: unknown, name?: unknown): Promise<void> {
   if (exists) return void vscode.window.showErrorMessage(`${id}.model.json already exists.`);
   const doc: ModelDoc = {
     $schema: 'https://schemas.stc.invalid/model.schema.v1.json',
-    formatVersion: '1.12',
+    formatVersion: '1.13',
     model: { id, name },
     settings: {},
     imports: [],

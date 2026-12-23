@@ -131,10 +131,10 @@ describe('setIdentifying (D75, #217)', () => {
     expect(pairs(next, LI)).toEqual(['loan_ref->loan_no']);
   });
 
-  it('a parent with a surrogate key and no history keeps being referenced by it', () => {
-    const doc = on(run(chain, [{ op: 'setPhysicalization', target: 'obj_loan', physicalization: { pattern: '1:1', params: { surrogateKey: { strategy: 'identity' } } } }]), LI);
+  it.each([['identity', 'bigint'], ['uuid', 'uuid'], ['hash', 'string']] as const)('a parent with a surrogate key (%s) and no history keeps being referenced by it', (strategy, logicalType) => {
+    const doc = on(run(chain, [{ op: 'setPhysicalization', target: 'obj_loan', physicalization: { pattern: '1:1', params: { surrogateKey: { strategy } } } }]), LI);
     expect(pairs(doc, LI)).toEqual(['loan_sk->loan_sk']);
-    expect(attrs(doc, 'obj_instalment')[0]).toMatchObject({ logicalType: 'bigint', keyRole: 'primary', fkOf: { relationship: LI } });
+    expect(attrs(doc, 'obj_instalment')[0]).toMatchObject({ logicalType, keyRole: 'primary', fkOf: { relationship: LI } });
     expect(doc.relationships.find((r) => r.id === LI)!.physicalization).toBeUndefined();
   });
 

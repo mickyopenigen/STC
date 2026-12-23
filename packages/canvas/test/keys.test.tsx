@@ -214,6 +214,8 @@ describe('physical key tags', () => {
     expect(cols(customer, 'tbl_customer').find((c) => c.name === 'customer_sk')!.pkTitle).toBe(
       'Surrogate key (Number), one per version (scd2). Referenced by: customer_address.customer_sk, holds.customer_sk',
     );
+    const hashed = { ...customer, settings: { ...customer.settings, surrogateKey: { strategy: 'hash' as const } } };
+    expect(cols(hashed, 'tbl_customer').find((c) => c.name === 'customer_sk')!.pkTitle).toMatch(/^Surrogate key \(Hash\), one per version/);
     expect(cols(product, 'tbl_loan').find((c) => c.name === 'loan_id')!.pkTitle).toBe('Business key. Not referenced by any table yet');
     expect(cols(product, 'tbl_loan').find((c) => c.name === 'principal')!.pkTitle).toBeUndefined();
   });

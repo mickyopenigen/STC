@@ -27,7 +27,7 @@ export interface FieldDef {
 }
 
 /** The surrogate key kinds, by stored strategy. Named for what the column holds: the load fills it, not STC or the database (D80). */
-export const KEY_KINDS = { identity: 'Number', uuid: 'UUID', none: 'None' } as const;
+export const KEY_KINDS = { identity: 'Number', uuid: 'UUID', hash: 'Hash', none: 'None' } as const;
 
 export const opts = (values: readonly string[]): { options: Options } => ({ options: values.map((v) => [v, v] as const) });
 
@@ -154,7 +154,7 @@ export const objectParams = withHelp('object', schemaObjectParams, {
   ],
   surrogateKey: [
     'Adds a key column that other tables can point to. STC creates the column; your load fills it. Default: the model setting. If that is not set, only tables that keep history get one.',
-    { strategy: 'What your load puts in the key column. None means no such column.', name: 'Default: the object name followed by _sk.' },
+    { strategy: 'What your load puts in the key column. None means no such column. If the object keeps history, a hash must cover the business key plus the version start, or its versions share a key.', name: 'Default: the object name followed by _sk.' },
   ],
   auditColumns: ['Extra columns for bookkeeping, such as a load time. Default: the model setting, or none.', AUDIT_FIELDS],
   scd2: [

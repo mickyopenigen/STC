@@ -461,6 +461,20 @@ describe('ddl-databricks FKs that do not reference the primary key (#101)', () =
     expect(artifacts.map((a) => a.content).join('')).not.toContain('FOREIGN KEY');
   });
 
+  it('a deployed Number key changed to Hash is altered exactly like one changed to UUID (D81)', () => {
+    const run = (strategy: 'uuid' | 'hash') => {
+      const to = physical({ ...base, settings: { ...base.settings, surrogateKey: { strategy } } });
+      const options = { mode: 'alter' as const, from: product, allowDestructive: true };
+      return { to, refused: ddlDatabricks.check!(to, view, { ...options, allowDestructive: false }), sql: ddlDatabricks.compile(to, view, options).map((a) => a.content) };
+    };
+    const [uuid, hash] = [run('uuid'), run('hash')];
+    expect(hash.refused.map((d) => d.code)).toContain('DDL_DESTRUCTIVE_CHANGE');
+    expect(hash.refused).toEqual(uuid.refused);
+    expect(hash.sql).toEqual(uuid.sql);
+    // UUID to Hash: both are STRING, so the tables stay as they are.
+    expect(ddlDatabricks.compile(hash.to, view, { mode: 'alter', from: uuid.to, checks: true }).map((a) => a.content).join('')).not.toMatch(/^ALTER/m);
+  });
+
   it('alter drops the deployed constraint and never adds the omitted one', () => {
     // The FK column itself changes (account_sk -> account_number), which is destructive.
     const options = { mode: 'alter' as const, from: product, allowDestructive: true };
