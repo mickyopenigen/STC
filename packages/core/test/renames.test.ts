@@ -62,6 +62,18 @@ describe('renameEffect', () => {
     expect(brief(d, { op: 'updateObject', id: 'obj_customer', set: { name: 'Client' } })).toContain('column holds: customer_sk -> client_sk');
   });
 
+  it('keep on an object with kinds and no pattern leaves how they are stored alone (D78)', () => {
+    const r = applyModelText(shop, [{ op: 'addObject', name: 'Web order', layers: ['logical'], fields: { supertype: 'obj_order' } }]);
+    if (!r.ok) throw new Error(JSON.stringify(r.errors));
+    const d = parse(r.text);
+    for (const op of [{ op: 'updateObject', id: 'obj_order', set: { name: 'Purchase' } }, { op: 'updateAttribute', id: 'att_order_id', set: { name: 'Purchase id' } }] as const) {
+      const { keep } = renameEffect(d, op);
+      expect(keep).toMatchObject([{ target: 'obj_order', physicalization: { pattern: 'subtype.split' } }]);
+      const after = applyModelText(r.text, [op, ...keep]);
+      expect(after.ok && parse(after.text).physical).toEqual(d.physical);
+    }
+  });
+
   it('keep merges into the settings that are already there', () => {
     const d = parse(shop);
     d.objects[1]!.physicalization = { pattern: '1:1', params: { tableName: 'ORD', columns: [{ attr: 'att_note', physicalType: 'CHAR(2)' }] } };

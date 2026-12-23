@@ -88,6 +88,19 @@ describe('canvas problems', () => {
     expect(setup([]).drawer()).toBeNull();
   });
 
+  it('stays collapsed for objects without attributes yet, with the count and badge shown; any other error opens it (D78)', () => {
+    const empty = d('error', '/objects/1', { code: 'TABLE_NO_COLUMNS' });
+    const drift = d('error', '/physical', { code: 'PHYSICAL_DRIFT' });
+    const { drawer, badges } = setup([empty, drift]);
+    expect(drawer()?.open).toBe(false);
+    expect(within(drawer()!).getByLabelText('2 errors')).toBeTruthy();
+    expect(badges('obj_customer')).toEqual(['1 error']);
+    for (const other of [[drift], [empty, attrError]]) {
+      cleanup();
+      expect(setup(other).drawer()?.open).toBe(true);
+    }
+  });
+
   it('clicking a problem selects its element and opens the properties panel at the attribute', () => {
     setup([attrError]);
     fireEvent.click(screen.getByRole('button', { name: /VVL_UNKNOWN/ }));

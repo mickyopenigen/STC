@@ -44,6 +44,9 @@ $ stc apply payments/payments.model.json ops.json
 1 op(s) applied.
 $ stc add entity payments/payments.model.json Payment
 Added obj_payment.
+payments/payments.model.json
+  warning TABLE_NO_COLUMNS /objects/0: obj_payment has no attributes, so its table would have no columns.
+    fix: Add an attribute to obj_payment, or if obj_payment is a kind of another object, set its supertype.
 $ stc add attribute payments/payments.model.json "Payment id" --object obj_payment --logical-type uuid
 Added att_payment_id.
 $ stc set payments/payments.model.json "Payment id" keyRole=primary

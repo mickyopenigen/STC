@@ -305,6 +305,17 @@ export const CODES = {
       'The exception is an FK that is part of the child\'s own key: a surrogate key names one version and would change with it, so the business key is the right reference. ' +
       'If the child keeps no history, match on the key and pick the current version of the parent, or the one valid on a date; if it does, also filter both tables to the same point in time.',
   },
+  TABLE_NO_COLUMNS: {
+    severity: 'error',
+    gates: ['validate', 'check'],
+    description: 'An object has no attributes and gets no columns another way, so its table would have no columns.',
+    fix: 'Add an attribute to the object. If it is a kind of another object, set its supertype.',
+    explain:
+      'A database table needs at least one column, so STC cannot generate a table for an object that has none. You can still save the model and add the attributes later; only validate, physicalize and compile stop. ' +
+      'Add an attribute; its name and type can change later. If the object is a kind of another object, set its supertype: with a table per kind, its table then gets the key of that object, even when the kind adds nothing of its own. ' +
+      'If the parent is explicitly stored with pattern 1:1, its kinds do not get its key: remove that pattern or set it to subtype.split. ' +
+      'An object that is only in the conceptual layer gets no table, so it needs no attributes.',
+  },
   PHYSICAL_DRIFT: {
     severity: 'error',
     gates: ['validate', 'check'],

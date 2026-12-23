@@ -698,7 +698,7 @@
       {
         "id": "sub-set",
         "t": "Loan Account panel → Is a kind of: Account. Then open Account's panel.",
-        "e": "Loan Account's Is a kind of list has Nothing (standalone) and the other objects, never Loan Account itself. A notice says Account now stores its kinds as a table per kind. A line with a hollow triangle at Account runs to Loan Account; hovering it reads Loan Account is a kind of Account. Account's Is a kind of list no longer offers Loan Account (that would be a loop)."
+        "e": "Loan Account's Is a kind of list has Nothing (standalone) and the other objects, never Loan Account itself. A line with a hollow triangle at Account runs to Loan Account; hovering it reads Loan Account is a kind of Account. Account's Is a kind of list no longer offers Loan Account (that would be a loop)."
       },
       {
         "id": "sub-edge",
@@ -708,7 +708,7 @@
       {
         "id": "sub-split",
         "t": "Account panel → Physicalization. Open Loan Account's panel, then switch to Physical.",
-        "e": "Account's Pattern already reads Store kinds as: a table per kind, and also offers Store kinds as: one table for all kinds. Loan Account has no Pattern picker and says Stored with Account (a table per kind), with Account as a link. Physical shows tables account and loan_account, both marked subtype.split, loan_account keyed by Account's key."
+        "e": "Account's Pattern reads Default: a table per kind, and also offers Store kinds as: one table for all kinds. Loan Account has no Pattern picker and says Stored with Account (a table per kind), with Account as a link. Physical shows tables account and loan_account, both marked subtype.split, loan_account keyed by Account's key."
       },
       {
         "id": "sub-history",

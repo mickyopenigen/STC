@@ -11,7 +11,7 @@ import { namePins, unpinOps } from './pins.js';
 import { namingProblem, physicalName } from './naming.js';
 import { bridge, pinMatches, withForeignKey, type BridgeInput, type Connection, type End } from './patterns/bridge.js';
 import { keyAttributes, oneToOne } from './patterns/one-to-one.js';
-import { realizedBySupertype, subtypeRollup, subtypeSplit } from './patterns/subtype.js';
+import { patternOf, realizedBySupertype, rootOf, subtypeRollup, subtypeSplit } from './patterns/subtype.js';
 import { shareOrRename, type Linked } from './shared.js';
 import { physicalType, type TypedValue } from './types.js';
 
@@ -281,6 +281,7 @@ export function physicalize(model: ModelDoc, registry?: RegistryView, patterns: 
   shareOrRename(model, tables, foreign, links, ctx);
   keyLoops(inherits, ctx);
   duplicates(model, tables, ctx);
+  emptyTables(model, tables, ctx);
   return { physical: tables.sort(byId), diagnostics: withDiagnosticLevels(model.settings.diagnostics, ctx.diags) };
 }
 
@@ -340,7 +341,7 @@ function objectTables(model: ModelDoc, ctx: PhysCtx, pattern: (id: string) => Pa
     .map((object, i) => ({ object, path: `/objects/${i}` }))
     .filter(({ object }) => object.layers.includes('logical') && !realizedBySupertype(object, model.objects))
     .sort((a, b) => byId(a.object, b.object))
-    .flatMap(({ object, path }) => pattern(object.physicalization?.pattern ?? '1:1').expand({ kind: 'object', object, path }, ctx));
+    .flatMap(({ object, path }) => pattern(patternOf(object, model.objects)).expand({ kind: 'object', object, path }, ctx));
 }
 
 /** Key attributes that inherit from each other in a loop (D75). One naming itself is a self-reference that shares part of the key: fine. */
@@ -397,6 +398,21 @@ function duplicates(model: ModelDoc, tables: readonly PhysicalObject[], ctx: Phy
   for (const t of tables) {
     if (seen.has(t.name.toLowerCase())) check([t.name, t.name], 'table', t);
     seen.add(t.name.toLowerCase());
+  }
+}
+
+/**
+ * A table without columns is not valid DDL (D78). A table per kind is left out: it is only empty when the parent has no
+ * key to share, which is already reported on the parent.
+ */
+function emptyTables(model: ModelDoc, tables: readonly PhysicalObject[], ctx: PhysCtx): void {
+  for (const t of tables) {
+    const i = model.objects.findIndex((o) => o.id === t.realizes[0]);
+    const o = model.objects[i];
+    if (t.columns.length || !o || t.generatedBy.pattern === 'subtype.split') continue;
+    const root = rootOf(o, model.objects);
+    const other = root === o ? `if ${o.id} is a kind of another object, set its supertype` : `store the kinds of ${root.id} as a table per kind (pattern subtype.split), so ${o.id} gets its key`;
+    ctx.diags.push(diag('TABLE_NO_COLUMNS', `/objects/${i}`, o.id, `${o.id} has no attributes, so its table would have no columns.`, `Add an attribute to ${o.id}, or ${other}.`));
   }
 }
 

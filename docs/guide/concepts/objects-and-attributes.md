@@ -12,7 +12,12 @@ Click the object's name bar to open its properties. In a terminal:
 ```console
 $ stc add entity product/product.model.json Repayment
 Added obj_repayment.
+product/product.model.json
+  warning TABLE_NO_COLUMNS /objects/2: obj_repayment has no attributes, so its table would have no columns.
+    fix: Add an attribute to obj_repayment, or if obj_repayment is a kind of another object, set its supertype.
 ```
+
+The warning means what it says: a table needs at least one column. The object is saved, and the warning goes away when you add its first attribute. You cannot compile the model until then.
 
 ## Add attributes
 

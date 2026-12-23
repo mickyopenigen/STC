@@ -8,7 +8,7 @@ import type { RegistryView } from '../registry/view.js';
 import { toPointer } from '../validate/codes.js';
 
 /** The root of an object's kind tree (D70), for UIs that name who decides how kinds are stored. */
-export { rootOf } from '../physicalize/patterns/subtype.js';
+export { patternOf, rootOf } from '../physicalize/patterns/subtype.js';
 
 /** Pinned physical names and the generated ones they replace, for the canvas rename prompt (#212). */
 export { physicalName, tableName } from '../physicalize/naming.js';
@@ -17,6 +17,9 @@ export { namePins, unpinOps, type NamePin } from '../physicalize/pins.js';
 /** The identifying gesture (D75): the FK of a relationship as part of the child's key. */
 export { previewRename, renameEffect, type PhysicalRename } from '../workflows/renames.js';
 export { identifyingBlocked, setIdentifying } from '../workflows/identifying.js';
+
+/** What making an object a kind of another does to how the tree is stored (D78). */
+export { kindEffect, type KindEffect } from '../workflows/kinds.js';
 
 /** The id core assigns from a name: lets one op batch add an element and refer to it (e.g. addRelationship + fkOf). */
 export { uniqueId } from '../ids/slug.js';
