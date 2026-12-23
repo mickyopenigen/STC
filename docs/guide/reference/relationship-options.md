@@ -18,7 +18,7 @@ In the model file: `physicalization.params.fkColumns`.
 
 ## Foreign key points to
 
-Which key of the parent the foreign key columns reference: its surrogate key (one generated column) or its business key (its primary-key attributes; on a table that keeps history, join with date filters). Default: the model setting, else the surrogate key when the parent has one.
+Which key of the parent the foreign key columns reference: its surrogate key (one column) or its business key (its primary-key attributes; on a table that keeps history, join with date filters). Default: the model setting, else the surrogate key when the parent has one.
 
 In the model file: `physicalization.params.fkReferences`.
 

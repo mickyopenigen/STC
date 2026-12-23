@@ -53,13 +53,13 @@ In the model file: `physicalization.params.columns`.
 
 ## Surrogate key
 
-Adds a generated key column that foreign keys in other tables can point to: a generated number (identity), a UUID, or none. Default: the model setting; without one, tables that keep history get a generated number and other tables none.
+Adds a key column that foreign keys in other tables can point to: a number (identity), a UUID, or none. STC creates the column; your load fills it. Default: the model setting; without one, tables that keep history get a number and other tables none.
 
 In the model file: `physicalization.params.surrogateKey`.
 
 | Field | In the file | Meaning |
 | --- | --- | --- |
-| Key kind | `strategy` | identity: a generated number; uuid: a random unique id; none: no surrogate key column. |
+| Key kind | `strategy` | The kind of value the surrogate key column holds. identity: a number, in a plain number column (not a database identity column); uuid: a UUID, stored as text; none: no surrogate key column. Your load fills the column: neither STC nor the database generates the value. |
 | Column name | `name` | Name of the surrogate key column. Default: the object name followed by _sk. |
 
 ## Audit columns

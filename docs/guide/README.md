@@ -13,7 +13,7 @@ You can work on a drawing (the canvas, in VS Code) or in a terminal (the `stc` c
 | Link two objects | [Link two objects](how-to/link-two-objects.md) |
 | Use a column I already have as the foreign key | [Use an existing attribute as the foreign key](how-to/use-an-existing-attribute-as-foreign-key.md) |
 | Join on the business key instead of the `_sk` column | [Join on the business key](how-to/join-on-the-business-key.md) |
-| Give a table a generated key | [Add a surrogate key](how-to/add-a-surrogate-key.md) |
+| Give a table a surrogate key | [Add a surrogate key](how-to/add-a-surrogate-key.md) |
 | Model kinds of account, customer or product | [Model kinds of a thing](how-to/model-kinds.md) |
 | See which values a column allows | [See a code list's values](how-to/see-code-list-values.md) |
 | Get the SQL for my tables | [Compile Databricks DDL](how-to/compile-ddl.md) |

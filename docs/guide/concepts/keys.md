@@ -1,6 +1,6 @@
 # Keys
 
-A key says which attributes identify one row. You choose the business key. STC can add a generated key, the `_sk` column, when a table needs one.
+A key says which attributes identify one row. You choose the business key. STC can add a surrogate key, the `_sk` column, when a table needs one.
 
 ## Business key
 
@@ -32,7 +32,7 @@ Use **Alternate** for another attribute that also identifies the row, such as a 
 
 ## Surrogate key
 
-A surrogate key is a generated column named after the object, such as `customer_sk`. It has no meaning outside the platform.
+A surrogate key is an extra column that holds a number or a UUID instead of a real-life identifier. It is named after the object, such as `customer_sk`, and has no meaning outside the platform.
 
 STC adds one in two cases:
 
@@ -41,7 +41,7 @@ STC adds one in two cases:
 
 When a table has a surrogate key, it is the `PRIMARY KEY`. The business key stays as ordinary columns, and foreign keys point to the surrogate key.
 
-STC creates the column. It does not fill it: your load has to write the value.
+STC creates the column. Neither STC nor the database fills it: [your load writes the value](../how-to/add-a-surrogate-key.md#fill-the-column).
 
 ## Why does this table have an _sk column nothing uses?
 

@@ -26,6 +26,9 @@ export interface FieldDef {
   example?: unknown;
 }
 
+/** The surrogate key kinds, by stored strategy. Named for what the column holds: the load fills it, not STC or the database (D80). */
+export const KEY_KINDS = { identity: 'Number', uuid: 'UUID', none: 'None' } as const;
+
 export const opts = (values: readonly string[]): { options: Options } => ({ options: values.map((v) => [v, v] as const) });
 
 // SPEC §6 field lists. Expressions (D51), rules and distribution hints are edited as JSON.
@@ -41,7 +44,7 @@ export const objectFields = (supertypes: Options): FieldDef[] => [
     kind: { options: [['scd2', 'Keep every version (SCD2)']] },
     unsetLabel: 'No',
     advanced: true,
-    help: '"Keep every version" stores a new row each time a record changes, instead of overwriting the old one. It adds columns for when each version started, when it ended and which one is current, and by default a generated key for each version.',
+    help: '"Keep every version" stores a new row each time a record changes, instead of overwriting the old one. It adds columns for when each version started, when it ended and which one is current, and by default a surrogate key that tells the versions apart. Your load fills these columns.',
     guide: 'object.history',
   },
   { key: 'realizes', label: 'Implements (object IDs)', kind: 'list', advanced: true },
@@ -150,8 +153,8 @@ export const objectParams = withHelp('object', schemaObjectParams, {
     { attr: 'The attribute whose column you want to change.', physicalName: 'Default: made from the attribute name.', physicalType: "The database's own type, for example DECIMAL(18,2). Default: chosen from the attribute's type." },
   ],
   surrogateKey: [
-    'Adds a generated key column that other tables can point to. Default: the model setting. If that is not set, only tables that keep history get one.',
-    { strategy: 'What the key column holds. None means no such column.', name: 'Default: the object name followed by _sk.' },
+    'Adds a key column that other tables can point to. STC creates the column; your load fills it. Default: the model setting. If that is not set, only tables that keep history get one.',
+    { strategy: 'What your load puts in the key column. None means no such column.', name: 'Default: the object name followed by _sk.' },
   ],
   auditColumns: ['Extra columns for bookkeeping, such as a load time. Default: the model setting, or none.', AUDIT_FIELDS],
   scd2: [

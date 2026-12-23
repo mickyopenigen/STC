@@ -163,7 +163,7 @@ function turnOn(doc: ModelDoc, relId: string): ModelOp[] {
       return;
     }
     const key = all.find((x) => x.id === attr);
-    // A surrogate key is no attribute: its column gives the name, and is a generated number or a UUID.
+    // A surrogate key is no attribute: its column gives the name, and holds a number or a UUID.
     const { logicalType, length, precision, scale } = key ?? { logicalType: physicalType({ logicalType: 'uuid' }, doc.settings) === pair.references.type ? ('uuid' as const) : ('bigint' as const) };
     const sizes = { ...(length !== undefined && { length }), ...(precision !== undefined && { precision }), ...(scale !== undefined && { scale }) };
     const base = key?.name ?? pair.references.column.replace(/_/g, ' ');
