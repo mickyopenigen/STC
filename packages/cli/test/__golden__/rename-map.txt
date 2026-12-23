@@ -1,0 +1,8 @@
+Dry run: Renamed 13 names from names.csv.
+Also renamed, with the key they point to: BRW_MST.BRNCH_CD → Branch code, LN_MST.BRNCH_CD → Branch code.
+4 tables and 13 columns renamed too:
+  BRNCH_MST → branch (BRNCH_CD → branch_code, BRNCH_NM → branch_name)
+  BRW_MST → borrower (BRNCH_CD → branch_code, BRW_NO → borrower_number, FULL_NM → full_name)
+  LN_MST → loan (LN_NO → loan_number, BRW_NO → borrower_number, BRNCH_CD → branch_code, ORIG_AMT → original_amount, STRT_DT → start_date)
+  PMT → payment (PMT_ID → payment_id, LN_REF → loan_number, PMT_DT → payment_date)
+If these tables are deployed, an alter script renames them there: stc compile ddl-databricks --mode alter.

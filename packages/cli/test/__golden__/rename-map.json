@@ -1,0 +1,73 @@
+{
+  "ok": true,
+  "exitCode": 0,
+  "data": {
+    "applied": [
+      {
+        "id": "obj_pmt",
+        "op": "updateObject",
+        "set": {
+          "name": "Payment"
+        }
+      },
+      {
+        "id": "att_pmt_dt",
+        "op": "updateAttribute",
+        "set": {
+          "name": "Paid on"
+        }
+      }
+    ],
+    "changed": true,
+    "dryRun": false,
+    "inverse": [
+      {
+        "id": "att_pmt_dt",
+        "op": "updateAttribute",
+        "set": {
+          "name": "PMT_DT"
+        }
+      },
+      {
+        "id": "obj_pmt",
+        "op": "updateObject",
+        "set": {
+          "name": "PMT"
+        }
+      }
+    ],
+    "names": [
+      {
+        "from": "PMT",
+        "id": "obj_pmt",
+        "kind": "object",
+        "line": 1,
+        "to": "Payment"
+      },
+      {
+        "from": "PMT.PMT_DT",
+        "id": "att_pmt_dt",
+        "kind": "attribute",
+        "line": 2,
+        "to": "Paid on"
+      }
+    ],
+    "physicalChanges": [],
+    "physicalized": true,
+    "pinned": [
+      {
+        "kind": "table",
+        "name": "PMT"
+      },
+      {
+        "kind": "column",
+        "name": "PMT_DT"
+      }
+    ],
+    "renamed": []
+  },
+  "diagnostics": [],
+  "writes": [
+    "m.model.json"
+  ]
+}

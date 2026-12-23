@@ -58,6 +58,28 @@ const types = (s: Json): string[] => [s.type ?? []].flat();
 /** Writable as plain text: a scalar, or a list of them. */
 const isPlain = (s: Json): boolean => (types(s).includes('array') ? isPlain(deref(s.items ?? {})) : !!s.enum || (types(s).length > 0 && !types(s).includes('object')));
 
+export interface OpSummary {
+  op: string;
+  required: string[];
+  optional: string[];
+  /** The names that go in `set` or `fields`. */
+  inside?: { key: 'set' | 'fields'; names: string[] };
+}
+
+/** Every op `stc apply` takes on a model or registry file, with its fields, from the op schema. */
+export function describeOps(kind: 'model' | 'registry'): OpSummary[] {
+  return (defs('ops')[`${kind}Op`] as { oneOf: Json[] }).oneOf.map((ref) => {
+    const { properties = {}, required = [] } = defs('ops')[ref.$ref!.split('/').pop()!] as Json & { required?: string[] };
+    const key = (['set', 'fields'] as const).find((k) => properties[k]);
+    return {
+      op: (properties.op as { const?: string }).const!,
+      required: required.filter((k) => k !== 'op'),
+      optional: Object.keys(properties).filter((k) => !required.includes(k)),
+      ...(key && { inside: { key, names: Object.keys(fieldsOf(deref(properties[key]!))) } }),
+    };
+  });
+}
+
 const isNumber = (v: string): boolean => /^[+-]?\d+(\.\d+)?$/.test(v);
 
 /** `text` as the type the schema wants; text that does not fit stays a string, for the op schema to reject. */

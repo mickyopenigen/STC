@@ -23,6 +23,9 @@
       "$ref": "#/$defs/rename"
     },
     {
+      "$ref": "#/$defs/unpin"
+    },
+    {
       "$ref": "#/$defs/set"
     },
     {
@@ -375,7 +378,7 @@
     },
     "rename": {
       "title": "RenameInput",
-      "description": "stc rename <file> <target> <name> [--physical | --keep-physical] [--dry-run]",
+      "description": "stc rename <file> <target> <name> [--physical | --keep-physical] [--dry-run], or stc rename <file> --map <names> [--physical] [--dry-run]",
       "type": "object",
       "properties": {
         "file": {
@@ -390,6 +393,11 @@
         "name": {
           "$ref": "model.schema.v1.json#/$defs/name"
         },
+        "map": {
+          "description": "Instead of target and name: a file that renames many elements at once, with \"old name,new name\" per line.",
+          "type": "string",
+          "minLength": 1
+        },
         "physical": {
           "description": "Also drop a pinned table or column name, so it follows the new name; refused when that name is taken or not allowed.",
           "type": "boolean"
@@ -403,9 +411,33 @@
         }
       },
       "required": [
-        "file",
-        "target",
-        "name"
+        "file"
+      ],
+      "additionalProperties": false
+    },
+    "unpin": {
+      "title": "UnpinInput",
+      "description": "stc unpin <file> [names...] [--dry-run]",
+      "type": "object",
+      "properties": {
+        "file": {
+          "type": "string",
+          "minLength": 1
+        },
+        "names": {
+          "description": "Objects (with all their columns), attributes and relationships: IDs, names, or <object name>.<attribute name>. Without them, the whole model.",
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "dryRun": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "file"
       ],
       "additionalProperties": false
     },
@@ -667,6 +699,10 @@
         "id": {
           "description": "ID of the new model; default the first table's schema. Not with into.",
           "$ref": "model.schema.v1.json#/$defs/modelId"
+        },
+        "unpin": {
+          "description": "Let the table and column names follow the names in the model, instead of keeping the ones of the source.",
+          "type": "boolean"
         }
       },
       "required": [
@@ -708,6 +744,10 @@
         "id": {
           "description": "ID of the new model; default the schema. Not with into.",
           "$ref": "model.schema.v1.json#/$defs/modelId"
+        },
+        "unpin": {
+          "description": "Let the table and column names follow the names in the model, instead of keeping the ones of the source.",
+          "type": "boolean"
         }
       },
       "required": [

@@ -1,0 +1,160 @@
+{
+  "ok": true,
+  "exitCode": 0,
+  "data": {
+    "applied": [
+      {
+        "op": "setPhysicalization",
+        "physicalization": {
+          "params": {
+            "clusterBy": [
+              "att_pmt_dt"
+            ]
+          },
+          "pattern": "1:1"
+        },
+        "target": "obj_pmt"
+      },
+      {
+        "op": "setPhysicalization",
+        "physicalization": null,
+        "target": "rel_ln_mst_pmt"
+      }
+    ],
+    "changed": true,
+    "dryRun": false,
+    "inverse": [
+      {
+        "op": "setPhysicalization",
+        "physicalization": {
+          "params": {
+            "fkColumns": [
+              {
+                "attr": "att_ln_no",
+                "end": "from",
+                "name": "LN_REF"
+              }
+            ]
+          }
+        },
+        "target": "rel_ln_mst_pmt"
+      },
+      {
+        "op": "setPhysicalization",
+        "physicalization": {
+          "params": {
+            "clusterBy": [
+              "att_pmt_dt"
+            ],
+            "columns": [
+              {
+                "attr": "att_pmt_id",
+                "physicalName": "PMT_ID"
+              },
+              {
+                "attr": "att_pmt_dt",
+                "physicalName": "PMT_DT"
+              }
+            ],
+            "tableName": "PMT"
+          },
+          "pattern": "1:1"
+        },
+        "target": "obj_pmt"
+      }
+    ],
+    "kept": [],
+    "physicalChanges": [
+      {
+        "entity": "physicalObject",
+        "fields": [
+          {
+            "after": "pmt",
+            "before": "PMT",
+            "path": "/name"
+          }
+        ],
+        "id": "tbl_pmt",
+        "kind": "changed",
+        "section": "physical"
+      },
+      {
+        "entity": "physicalColumn",
+        "fields": [
+          {
+            "after": "LN_NO",
+            "before": "LN_REF",
+            "path": "/name"
+          }
+        ],
+        "id": "col_pmt__ln_no",
+        "kind": "changed",
+        "parentId": "tbl_pmt",
+        "section": "physical"
+      },
+      {
+        "entity": "physicalColumn",
+        "fields": [
+          {
+            "after": "pmt_dt",
+            "before": "PMT_DT",
+            "path": "/name"
+          }
+        ],
+        "id": "col_pmt__pmt_dt",
+        "kind": "changed",
+        "parentId": "tbl_pmt",
+        "section": "physical"
+      },
+      {
+        "entity": "physicalColumn",
+        "fields": [
+          {
+            "after": "pmt_id",
+            "before": "PMT_ID",
+            "path": "/name"
+          }
+        ],
+        "id": "col_pmt__pmt_id",
+        "kind": "changed",
+        "parentId": "tbl_pmt",
+        "section": "physical"
+      }
+    ],
+    "physicalized": true,
+    "renamed": [
+      {
+        "from": "PMT",
+        "id": "tbl_pmt",
+        "kind": "table",
+        "table": "PMT",
+        "to": "pmt"
+      },
+      {
+        "from": "PMT_ID",
+        "id": "col_pmt__pmt_id",
+        "kind": "column",
+        "table": "PMT",
+        "to": "pmt_id"
+      },
+      {
+        "from": "LN_REF",
+        "id": "col_pmt__ln_no",
+        "kind": "column",
+        "table": "PMT",
+        "to": "LN_NO"
+      },
+      {
+        "from": "PMT_DT",
+        "id": "col_pmt__pmt_dt",
+        "kind": "column",
+        "table": "PMT",
+        "to": "pmt_dt"
+      }
+    ]
+  },
+  "diagnostics": [],
+  "writes": [
+    "m.model.json"
+  ]
+}

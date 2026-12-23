@@ -20,11 +20,32 @@ const lines = (d: CliDiagnostic, indent: string): string[] => {
   return fix ? [head, `${indent}  fix: ${fix}`] : [head];
 };
 
+/** More warnings of one code than this in one file print as one: they mostly have one cause and one fix. */
+const LISTED = 3;
+
+/** The lines of one file's diagnostics: every error, and warnings that repeat as one item with the first few as examples. */
+function fileLines(ds: readonly CliDiagnostic[], indent: string): string[] {
+  const done = new Set<string>();
+  return ds.flatMap((d) => {
+    const same = d.severity === 'error' ? [] : ds.filter((x) => x.code === d.code && x.severity === d.severity);
+    if (same.length <= LISTED) return lines(d, indent);
+    if (done.has(d.code)) return [];
+    done.add(d.code);
+    const fix = (CODES as Record<string, CodeInfo | undefined>)[d.code]?.fix;
+    return [
+      `${indent}${d.severity} ${d.code}: ${same.length} of these`,
+      ...same.slice(0, LISTED).map((x) => `${indent}  ${x.path ? `${x.path}: ` : ''}${x.message}`),
+      `${indent}  and ${same.length - LISTED} more (--json lists them all)`,
+      ...(fix ? [`${indent}  fix: ${fix}`] : []),
+    ];
+  });
+}
+
 /** Diagnostics grouped by file, in first-seen order; ones without a file come first-seen too, unindented and with no header. */
 function diagnosticLines(diagnostics: readonly CliDiagnostic[]): string[] {
   const groups = new Map<string, CliDiagnostic[]>();
   for (const d of diagnostics) groups.set(d.file ?? '', [...(groups.get(d.file ?? '') ?? []), d]);
-  return [...groups].flatMap(([file, ds]) => (file ? [file, ...ds.flatMap((d) => lines(d, '  '))] : ds.flatMap((d) => lines(d, ''))));
+  return [...groups].flatMap(([file, ds]) => (file ? [file, ...fileLines(ds, '  ')] : fileLines(ds, '')));
 }
 
 export function renderHuman<I, O>(spec: CommandSpec<I, O>, result: CommandResult<O>): string {

@@ -329,7 +329,7 @@ function namingRemedy(model: ModelDoc, name: string, path: string, objectId: str
   // Table, column and FK column pins can go. The generated name may clash with another, so the batch must physicalize.
   const pins = namePins(model).filter((p) => p.path === path);
   const follow: Fix[] = pins.length ? [{ title: `Follow the logical name instead of "${name}"`, ops: unpinOps(model, pins), physicalize: 'required' }] : [];
-  const pin = pins.length ? 'Follow the logical name, or pin' : 'Pin';
+  const pin = pins.length ? 'Follow the logical name (in a terminal: stc unpin), or pin' : 'Pin';
   const conforming = physicalName(name, model.settings.namingStandard);
   if (conforming === name || namingProblem(conforming, model.settings.namingStandard)) return [`${pin} a name that follows settings.namingStandard.`, follow];
   return [`${pin} "${conforming}" instead.`, [...follow, ...physicalizationFix(model, path, `Pin "${conforming}" instead of "${name}"`, conforming)]];

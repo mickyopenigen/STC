@@ -5,6 +5,7 @@ import {
   applyModelText,
   applyOps,
   applyText,
+  batchRenames,
   checkCanonical,
   diff as diffDocs,
   findTargets,
@@ -14,26 +15,35 @@ import {
   load,
   mergeText,
   modelKind,
+  namePins,
   ontologyBaseKind,
   parseJson,
+  parseNameMap,
   physicalizeText,
+  pinsOf,
   previewRename,
   registryKind,
   renameEffect,
+  renameMany,
   renameOps,
   schemaDiagnostics,
   setFieldsOp,
   setIdentifying,
   slugify,
+  unpinNames,
   validateText,
   type Change,
+  type Diagnostic,
   type CodeInfo,
   type DocumentKind,
   type EditTarget,
   type ErrorCode,
   type KindEffect,
+  type NamePin,
   type PhysicalRename,
   type RegistryView,
+  type RowError,
+  type UnpinResult,
 } from '@stc/core';
 import { fkMappings, type FkMapping } from '@stc/core/query';
 import {
@@ -55,6 +65,7 @@ import {
   validateSchemaInput,
   validateSetInput,
   validateShowInput,
+  validateUnpinInput,
   validateValidateInput,
   type AddInput,
   type ApplyInput,
@@ -77,6 +88,7 @@ import {
   type SchemaInput,
   type SetInput,
   type ShowInput,
+  type UnpinInput,
   type ValidateInput,
 } from '@stc/schema';
 import {
@@ -374,40 +386,126 @@ export const add: CommandSpec<AddInput, ApplyData & { id: string }> = {
   renderHuman: (r) => (r.data ? `Added ${r.data.id}.` : ''),
 };
 
-// ── rename / set ─────────────────────────────────────────────────────────────
+// ── rename ───────────────────────────────────────────────────────────────────
 
 type EditData = ApplyData & { id: string };
 
-/** The model and the one element `target` names; no match or several is a usage error. */
-async function findTarget({ host }: CommandContext, input: { file: string; target: string }): Promise<{ doc: ModelDoc; target: EditTarget } | { bad: CommandResult<never> }> {
-  const file = abs(host, input.file);
+async function loadModel({ host }: CommandContext, file: string): Promise<{ doc: ModelDoc } | { bad: CommandResult<never> }> {
   const f = rel(host, file);
   if (kindOf(file) !== 'model') return { bad: usage(`${f} is not a model file.`) };
   const r = load(await host.readText(file), modelKind);
-  if (!r.ok) return { bad: fail(r.errors.map(inFile(f))) };
-  const found = findTargets(r.doc, input.target);
-  if (found.length === 1) return { doc: r.doc, target: found[0]! };
-  if (!found.length) return { bad: usage(`${f} has no object, attribute, relationship or code list named ${input.target}; stc show lists them.`) };
-  return { bad: usage(`${input.target} is ambiguous in ${f}. Use one of these IDs: ${found.map((t) => `${t.id} (${t.kind} ${t.label})`).join(', ')}.`) };
+  return r.ok ? { doc: r.doc } : { bad: fail(r.errors.map(inFile(f))) };
 }
 
-type RenameData = EditData & {
+/** The one element `name` names; no match or several is a usage error. */
+function oneTarget(doc: ModelDoc, name: string, f: string): { target: EditTarget } | { bad: CommandResult<never> } {
+  const found = findTargets(doc, name);
+  if (found.length === 1) return { target: found[0]! };
+  if (!found.length) return { bad: usage(`${f} has no object, attribute, relationship or code list named ${name}; stc show lists them.`) };
+  return { bad: usage(`${name} is ambiguous in ${f}. Use one of these IDs: ${found.map((t) => `${t.id} (${t.kind} ${t.label})`).join(', ')}.`) };
+}
+
+/** The model and the one element `target` names. */
+async function findTarget(ctx: CommandContext, input: { file: string; target: string }): Promise<{ doc: ModelDoc; target: EditTarget } | { bad: CommandResult<never> }> {
+  const file = abs(ctx.host, input.file);
+  const m = await loadModel(ctx, file);
+  if ('bad' in m) return m;
+  const hit = oneTarget(m.doc, input.target, rel(ctx.host, file));
+  return 'bad' in hit ? hit : { doc: m.doc, target: hit.target };
+}
+
+interface PhysicalNames {
   /** Names that stay because they are pinned, or are pinned now by keepPhysical. */
   pinned: { kind: string; name: string }[];
   /** Tables and columns whose name changes with this rename, the element's own first. */
   renamed: PhysicalRename[];
+}
+type RenameManyData = ApplyData & PhysicalNames & {
+  /** What the rows of the mapping file renamed; an attribute that no row names has the line of the key it follows. */
+  names: { id: string; kind: string; from: string; to: string; line: number }[];
 };
+type RenameData = (EditData & PhysicalNames) | RenameManyData;
 
 const arrow = (r: PhysicalRename): string => `${r.from} → ${r.to}${r.kind === 'column' ? ` in ${r.table}` : ''}`;
+
+/** Tables and columns that get another name, a line per table. */
+function renamedLines(renamed: readonly PhysicalRename[]): string[] {
+  const tables = new Map<string, { to?: string; columns: string[] }>();
+  for (const r of renamed) {
+    const t = tables.get(r.table) ?? { columns: [] };
+    tables.set(r.table, t);
+    if (r.kind === 'table') t.to = r.to;
+    else t.columns.push(`${r.from} → ${r.to}`);
+  }
+  return [...tables].map(([from, { to, columns }]) => `  ${from}${to === undefined ? '' : ` → ${to}`}${columns.length ? ` (${columns.join(', ')})` : ''}`);
+}
+
+const plural = (n: number, one: string): string => `${n} ${one}${n === 1 ? '' : 's'}`;
+/** "2 tables and 5 columns", for a report. */
+const countOf = (renamed: readonly PhysicalRename[]): string => {
+  const tables = renamed.filter((r) => r.kind === 'table').length;
+  return [tables && plural(tables, 'table'), renamed.length - tables && plural(renamed.length - tables, 'column')].filter(Boolean).join(' and ');
+};
+const DEPLOYED = 'If these tables are deployed, an alter script renames them there: stc compile ddl-databricks --mode alter.';
+
+/** `stc rename --map`: every row of the file as one batch. */
+async function renameFromMap(input: RenameInput & { map: string }, ctx: CommandContext): Promise<CommandResult<RenameManyData>> {
+  const { host } = ctx;
+  const { physical = false, dryRun = false } = input;
+  const file = abs(host, input.file);
+  const m = await loadModel(ctx, file);
+  if ('bad' in m) return m.bad;
+  const mapFile = rel(host, abs(host, input.map));
+  const wrong = (errors: readonly RowError[]): CommandResult<never> => ({
+    ...usage(''),
+    diagnostics: errors.map((e) => ({ code: 'CLI_USAGE', severity: 'error', path: '', objectId: null, message: `line ${e.line}: ${e.message}`, file: mapFile })),
+  });
+  const { rows, errors } = parseNameMap(await host.readText(abs(host, input.map)));
+  if (errors.length) return wrong(errors);
+  const view = await discoveredView(ctx, file);
+  const plan = renameMany(m.doc, rows, physical, { registry: view });
+  if (!plan.ok) return wrong(plan.errors);
+  const { ops, names, pinned } = plan;
+  const renamed = batchRenames(m.doc, ops, { registry: view });
+  const r = await applyOpsToFile(ctx, file, ops, dryRun, view, 'required');
+  if (!r.data) {
+    const from = (d: CliDiagnostic): string => {
+      const at = plan.linesOf(d as Diagnostic);
+      return at.length ? ` (line${at.length > 1 ? 's' : ''} ${at.join(' and ')} of ${mapFile})` : '';
+    };
+    return { ...r, data: undefined, diagnostics: r.diagnostics.map((d) => ({ ...d, message: d.message + from(d) })) };
+  }
+  const follows = names.filter((n) => n.follows);
+  const report = [`${dryRun ? 'Dry run: ' : ''}Renamed ${plural(names.length - follows.length, 'name')} from ${mapFile}.`];
+  if (follows.length) report.push(`Also renamed, with the key they point to: ${follows.map((n) => `${n.target.label} → ${n.name}`).join(', ')}.`);
+  if (renamed.length) report.push(`${countOf(renamed)} renamed too:`, ...renamedLines(renamed), DEPLOYED);
+  if (pinned.length) report.push(`${plural(pinned.length, 'table or column name')} ${pinned.length === 1 ? 'is' : 'are'} pinned and ${pinned.length === 1 ? 'stays' : 'stay'} as before. ${dryRun ? 'Add --physical to rename them too.' : `To let them follow, run stc unpin ${JSON.stringify(input.file)}.`}`);
+  return {
+    ...r,
+    data: {
+      ...r.data,
+      names: names.map((n) => ({ id: n.target.id, kind: n.target.kind, from: n.target.label, to: n.name, line: n.line })),
+      pinned: pinned.map((p) => ({ kind: p.kind, name: p.name })),
+      renamed,
+    },
+    report,
+  };
+}
 
 export const rename: CommandSpec<RenameInput, RenameData> = {
   name: 'rename',
   inputSchema: def('rename'),
   validateInput: validateRenameInput,
   async run(input, ctx) {
-    const { name, physical = false, keepPhysical = false, dryRun = false } = input;
+    const { target: ref, name, map, physical = false, keepPhysical = false, dryRun = false } = input;
     if (physical && keepPhysical) return usage('Use --physical or --keep-physical, not both.');
-    const hit = await findTarget(ctx, input);
+    if (map !== undefined) {
+      if (ref !== undefined) return usage('Give one element and its new name, or --map with a file of names, not both.');
+      if (keepPhysical) return usage('--map does not take --keep-physical. Rename those elements one at a time with --keep-physical first.');
+      return renameFromMap({ ...input, map }, ctx);
+    }
+    if (ref === undefined || name === undefined) return usage('Give the element to rename and its new name, or --map with a file of old and new names.');
+    const hit = await findTarget(ctx, { file: input.file, target: ref });
     if ('bad' in hit) return hit.bad;
     const { doc, target } = hit;
     const file = abs(ctx.host, input.file);
@@ -423,6 +521,7 @@ export const rename: CommandSpec<RenameInput, RenameData> = {
     const [first, ...others] = renamed;
     const report = [`${dryRun ? 'Dry run: ' : ''}Renamed ${target.label} to ${name}.`];
     if (!physical) report.push(...pinned.map((p) => `The ${p.kind} keeps its pinned name ${p.name}.${keepPhysical ? '' : ` ${again} to rename the ${p.kind} too.`}`));
+    if (!physical && !keepPhysical && pinned.length) report.push(`To let every pinned name follow, run stc unpin ${JSON.stringify(input.file)}.`);
     if (kept.length && keepPhysical) report.push(`These names stay as they are: ${kept.map((k) => (k.kind === 'table' ? k.from : `${k.from} in ${k.table}`)).join(', ')}.`);
     if (first) {
       report.push(`The ${first.kind} ${r.data.physicalized ? 'is renamed too' : 'will be renamed too when the tables are generated again'}: ${arrow(first)}.`);
@@ -437,6 +536,54 @@ export const rename: CommandSpec<RenameInput, RenameData> = {
   },
   renderHuman: (r) => (r.report ?? []).join('\n'),
 };
+
+// ── unpin ────────────────────────────────────────────────────────────────────
+
+interface Unpinned {
+  /** Tables and columns that get the name generated from the model. */
+  renamed: PhysicalRename[];
+  /** Pinned names that stay, because the model is not valid without them. */
+  kept: { kind: NamePin['kind']; name: string; reason: string }[];
+}
+
+const keptNames = ({ kept }: UnpinResult): Unpinned['kept'] => kept.map(({ pin, errors }) => ({ kind: pin.kind, name: pin.name, reason: errors[0]!.message }));
+const unpinnedLines = ({ renamed, kept }: Unpinned): string[] => [
+  ...(renamed.length ? [`${countOf(renamed)} now follow the names in the model:`, ...renamedLines(renamed)] : []),
+  ...(kept.length ? [`${plural(kept.length, 'old name')} kept:`, ...kept.map((k) => `  ${k.name}: ${k.reason}`)] : []),
+];
+
+export const unpin: CommandSpec<UnpinInput, ApplyData & Unpinned> = {
+  name: 'unpin',
+  inputSchema: def('unpin'),
+  validateInput: validateUnpinInput,
+  async run(input, ctx) {
+    const { names = [], dryRun = false } = input;
+    const file = abs(ctx.host, input.file);
+    const m = await loadModel(ctx, file);
+    if ('bad' in m) return m.bad;
+    const ids: string[] = [];
+    for (const name of names) {
+      const hit = oneTarget(m.doc, name, rel(ctx.host, file));
+      if ('bad' in hit) return hit.bad;
+      ids.push(hit.target.id);
+    }
+    const view = await discoveredView(ctx, file);
+    const result = unpinNames(m.doc, names.length ? pinsOf(m.doc, ids) : undefined, { registry: view });
+    const kept = keptNames(result);
+    if (!result.ops.length) {
+      const none = { applied: [], inverse: [], changed: false, dryRun, physicalized: false, renamed: [], kept };
+      return { ...finish(none, []), report: kept.length ? unpinnedLines(none) : ['No table or column name is pinned here; they all follow the names in the model.'] };
+    }
+    const renamed = batchRenames(m.doc, result.ops, { registry: view });
+    const r = await applyOpsToFile(ctx, file, result.ops, dryRun, view, 'required');
+    if (!r.data) return { ...r, data: undefined };
+    const [first, ...rest] = unpinnedLines({ renamed, kept });
+    return { ...r, data: { ...r.data, renamed, kept }, report: [`${dryRun ? 'Dry run: ' : ''}${first ?? `${plural(result.unpinned.length, 'pinned name')} removed; no table or column changes its name.`}`, ...rest, ...(renamed.length ? [DEPLOYED] : [])] };
+  },
+  renderHuman: (r) => (r.report ?? []).join('\n'),
+};
+
+// ── set ──────────────────────────────────────────────────────────────────────
 
 export const set: CommandSpec<SetInput, EditData> = {
   name: 'set',
@@ -740,7 +887,7 @@ export const compile: CommandSpec<CompileInput, CompileData> = {
 
 // ── import ddl ───────────────────────────────────────────────────────────────
 
-interface ImportDdlData {
+interface ImportDdlData extends Partial<Unpinned> {
   file: string;
   modelId: string;
   ops: number;
@@ -757,16 +904,13 @@ export const importDdl: CommandSpec<ImportDdlInput, ImportDdlData> = {
   run: (input, ctx) => importInto(input, ctx, async () => parseDatabricksDdl(await ctx.host.readText(abs(ctx.host, input.file)))),
   renderHuman: (r) =>
     r.data
-      ? [
-          `Imported into ${r.data.file} (model ${r.data.modelId}, ${r.data.ops} op(s)).`,
-          ...(r.report?.length ? r.report : ['Everything was carried over exactly.']),
-        ].join('\n')
+      ? [`Imported into ${r.data.file} (model ${r.data.modelId}, ${r.data.ops} op(s)).`, ...(r.report ?? [])].join('\n')
       : '',
 };
 
 /** Shared by the import commands: plan, apply, physicalize, validate, verify, then one atomic write. */
 async function importInto(
-  input: { into?: string; out?: string; id?: string },
+  input: { into?: string; out?: string; id?: string; unpin?: boolean },
   ctx: CommandContext,
   source: () => Promise<ImportIR | CommandResult<never>>,
 ): Promise<CommandResult<ImportDdlData>> {
@@ -812,9 +956,26 @@ async function importInto(
   if (!phys.ok) return fail(phys.errors.map(inFile(f)));
   const invalid = validateText('model', phys.text, { gate: 'validate', registry }).filter((d) => d.severity === 'error');
   if (invalid.length) return fail(invalid.map(inFile(f)));
-  const { residuals, lines } = reportImport(ir, plan.unmapped, (load(phys.text, modelKind) as { doc: ModelDoc }).doc, registry);
-  await host.writeTextAtomic(file!, phys.text);
-  return { ...finish({ file: f, modelId: plan.modelId, ops: plan.ops.length, unmapped: plan.unmapped, residuals }, [], [f]), report: lines };
+  const doc = (load(phys.text, modelKind) as { doc: ModelDoc }).doc;
+  const { residuals, lines } = reportImport(ir, plan.unmapped, doc, registry);
+  const report = lines.length ? lines : ['Everything was carried over exactly.'];
+  // Only the names this import pinned: the ones already in the model stay as they are.
+  const old = new Set([...(existing?.objects ?? []), ...(existing?.relationships ?? [])].map((x) => x.id));
+  const pins = namePins(doc).filter((p) => !old.has(p.target));
+  let text = phys.text;
+  let unpinned: Unpinned | undefined;
+  if (input.unpin) {
+    const result = unpinNames(doc, pins, { registry });
+    unpinned = { renamed: batchRenames(doc, result.ops, { registry }), kept: keptNames(result) };
+    if (result.ops.length) {
+      const next = applyModelText(text, result.ops, { registry }, 'required');
+      if (!next.ok) return fail(next.errors.map(inFile(f)));
+      text = next.text;
+    }
+    report.push(...unpinnedLines(unpinned));
+  } else if (pins.length) report.push(`${plural(pins.length, 'table and column name')} kept as in the source. To let them follow the names in the model, run stc unpin ${JSON.stringify(f)}, or import with --unpin.`);
+  await host.writeTextAtomic(file!, text);
+  return { ...finish({ file: f, modelId: plan.modelId, ops: plan.ops.length, unmapped: plan.unmapped, residuals, ...unpinned }, [], [f]), report };
 }
 
 // ── import unity-catalog ─────────────────────────────────────────────────────
@@ -930,4 +1091,4 @@ export const explain: CommandSpec<ExplainInput, ExplainData> = {
   },
 };
 
-export const commands = { init, validate, show, apply, add, rename, set, physicalize, registryAdd, registryLink, registryList, diff, compile, importDdl, importUnityCatalog, merge, schema, explain };
+export const commands = { init, validate, show, apply, add, rename, unpin, set, physicalize, registryAdd, registryLink, registryList, diff, compile, importDdl, importUnityCatalog, merge, schema, explain };

@@ -1,0 +1,8 @@
+1 file(s) valid.
+m.model.json
+  warning NAMING_STYLE: 18 of these
+    /objects/0/physicalization/params/columns/0/physicalName: Physical name "BRNCH_CD" is not snake case (settings.namingStandard).
+    /objects/0/physicalization/params/columns/1/physicalName: Physical name "BRNCH_NM" is not snake case (settings.namingStandard).
+    /objects/0/physicalization/params/tableName: Physical name "BRNCH_MST" is not snake case (settings.namingStandard).
+    and 15 more (--json lists them all)
+    fix: Let the pinned names follow the logical names: run stc unpin <file>, or STC: Unpin Table and Column Names in VS Code. Or change a name to match the naming case, or set settings.diagnostics.NAMING_STYLE to off.

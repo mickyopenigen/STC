@@ -131,7 +131,7 @@ describe('machine-applicable fixes', () => {
     const text = JSON.stringify(doc);
     const d = validateText('model', text, { gate: 'validate' }).find((x) => x.code === 'NAMING_STYLE');
     expect(d?.path).toBe('/objects/0/physicalization/params/columns/0/physicalName');
-    expect(d?.hint).toBe('Follow the logical name, or pin "orderid" instead.');
+    expect(d?.hint).toBe('Follow the logical name (in a terminal: stc unpin), or pin "orderid" instead.');
     expect(d?.fixes?.map((f) => f.title)).toEqual(['Follow the logical name instead of "OrderId"', 'Pin "orderid" instead of "OrderId"']);
     for (const fix of d!.fixes!) {
       const after = validateText('model', applyFix('model', text, fix), { gate: 'validate' });

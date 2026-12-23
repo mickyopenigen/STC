@@ -283,7 +283,7 @@ describe('stc rename and stc set', () => {
     await legacy();
     const before = read(PRODUCT);
     const dry = await stc('rename', PRODUCT, 'Account', 'Deposit account', '--dry-run');
-    expect(dry).toMatchObject({ exitCode: 0, stdout: 'Dry run: Renamed Account to Deposit account.\nThe table keeps its pinned name acct_mst. Add --physical to rename the table too.\n' });
+    expect(dry).toMatchObject({ exitCode: 0, stdout: 'Dry run: Renamed Account to Deposit account.\nThe table keeps its pinned name acct_mst. Add --physical to rename the table too.\nTo let every pinned name follow, run stc unpin "product/product.model.json".\n' });
     expect(read(PRODUCT)).toBe(before);
 
     const kept = await stc('rename', PRODUCT, 'Account', 'Deposit account', '--json');

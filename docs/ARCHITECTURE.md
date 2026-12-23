@@ -455,7 +455,7 @@ Physicalization for P0:
 
 Pure workflows used by the CLI handlers: `apply` (`applyModelText` for a model, which also re-physicalizes in the same write unless `--no-physicalize` (D73); `applyText` for a registry), `add` (builds one op, then the same path as `apply`, then returns the assigned ID), `physicalize` (`physicalizeText`, with `--check` comparing text and printing `diff` restricted to the physical section), `validate` (builds the registry view, then calls `validateText` per file), `diff` (`load` ×2 then `diff`; JSON output; layout changes excluded unless `--include-layout`), and `registry` (registry ops through `applyText('registry', …)`).
 
-`unpinNames(model, id?, ctx)` returns the ops that remove pinned table, column and FK column names, for one element or the whole model, plus the pins it had to keep (D76). Callers apply them with `applyModelText(…, 'required')`, which refuses the batch when the physical layer cannot be generated; op messages and `Fix` carry the same `physicalize: 'required'`.
+`unpinNames(model, only?, ctx)` returns the ops that remove pinned table, column and FK column names, for one element, a list of pins (`pinsOf` gives those of named elements) or the whole model, plus the pins it had to keep (D76). Callers apply them with `applyModelText(…, 'required')`, which refuses the batch when the physical layer cannot be generated; op messages and `Fix` carry the same `physicalize: 'required'`.
 
 Exit codes: usage errors (commander and input-schema failures) exit 2; `Host` failures exit 3; any `error` diagnostic exits 1.
 

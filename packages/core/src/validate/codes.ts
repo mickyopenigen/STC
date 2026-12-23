@@ -250,7 +250,7 @@ export const CODES = {
     severity: 'warning',
     gates: ['validate', 'check'],
     description: 'A pinned or configured physical name breaks the settings.namingStandard case; it is used as written.',
-    fix: 'Remove the pinned name so it follows the logical name, change it to match the naming case, or set settings.diagnostics.NAMING_STYLE to off.',
+    fix: 'Let the pinned names follow the logical names: run stc unpin <file>, or STC: Unpin Table and Column Names in VS Code. Or change a name to match the naming case, or set settings.diagnostics.NAMING_STYLE to off.',
     explain:
       'Pinned and configured names (surrogate key, audit and scd2 columns, FK pins, table names) are used exactly as written, even when they break the naming case. ' +
       'That is allowed, so this is a warning: remove the pin so the name is generated from the logical name, change it to match settings.namingStandard.case, or silence the code if the mixed case is deliberate.',
