@@ -233,7 +233,7 @@ export interface FkPair {
   key: { kind: 'businessKey'; attr: string } | { kind: 'surrogateKey' };
   /**
    * Where the FK column's name comes from: the referenced column, a pin in the relationship's physicalization, an
-   * attribute declaring fkOf (D43), or the relationship itself when the plain name would clash (role, D75). `shared`:
+   * attribute declaring fkOf (D43), or the relationship itself when the plain name would clash or the object is linked to itself (role, D75). `shared`:
    * the FKs of `with` (relationship IDs, or a kind's object ID) use the same column.
    */
   name: { kind: 'derived' } | { kind: 'pinned' } | { kind: 'fkOf'; attr: string } | { kind: 'shared'; with: string[] } | { kind: 'role' };
