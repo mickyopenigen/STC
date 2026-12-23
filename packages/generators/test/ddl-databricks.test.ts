@@ -454,7 +454,7 @@ describe('ddl-databricks with shared and link-named FK columns (D75)', () => {
   });
 });
 
-describe('ddl-databricks alter mode when a key column or its table changes (#286, #288)', () => {
+describe('ddl-databricks alter mode when a key column or its table changes (#286, #288, #294)', () => {
   const fixture = (path: string): ModelDoc => {
     const r = load(readFileSync(new URL(`../../core/test/fixtures/physicalize/${path}`, import.meta.url), 'utf8'), modelKind);
     if (!r.ok) throw new Error(JSON.stringify(r.errors));
@@ -482,6 +482,7 @@ describe('ddl-databricks alter mode when a key column or its table changes (#286
   /**
    * Runs the statements as the Databricks documentation describes them: RENAME COLUMN and DROP TABLE take the keys that
    * use the column or table with them, a missing constraint cannot be dropped, nor a primary key that is referenced.
+   * A primary key column cannot become nullable (seen on a workspace).
    * What DROP COLUMN and RENAME TO do to keys is undocumented, so no key may be left on the column or table by then.
    */
   const execute = (lines: string[]) => {
@@ -527,6 +528,10 @@ describe('ddl-databricks alter mode when a key column or its table changes (#286
       } else if ((m = /^ADD CONSTRAINT (\w+) (.*)$/.exec(rest))) add(table, m[1]!, m[2]!);
       else if ((m = /^ADD COLUMN (\w+) (\S+)/.exec(rest))) own.set(m[1]!, { type: m[2]!, nullable: true });
       else if ((m = /^ALTER COLUMN (\w+) SET NOT NULL$/.exec(rest))) own.get(m[1]!)!.nullable = false;
+      else if ((m = /^ALTER COLUMN (\w+) DROP NOT NULL$/.exec(rest))) {
+        expect(keys.filter((k) => k.table === table && !k.parent && k.own.includes(m![1]!)), l).toEqual([]);
+        own.get(m[1]!)!.nullable = true;
+      }
       else if ((m = /^DROP COLUMN (\w+)$/.exec(rest))) {
         expect(keys.filter((k) => uses(k, table, m![1])), l).toEqual([]);
         expect(own.delete(m[1]!), l).toBe(true);
@@ -604,6 +609,7 @@ describe('ddl-databricks alter mode when a key column or its table changes (#286
   });
 
   const rename = (id: string, name: string) => (m: ModelDoc): void => void (m.objects.flatMap((o) => o.attributes).find((a) => a.id === id)!.name = name);
+  const nullable = (id: string) => (m: ModelDoc): void => void (m.objects.flatMap((o) => o.attributes).find((a) => a.id === id)!.nullable = true);
   const table = (id: string, params: { tableName?: string; partitionBy?: string[] }) => (m: ModelDoc): void =>
     void (m.objects.find((o) => o.id === id)!.physicalization = { pattern: '1:1', params });
   const all = (...edits: ((m: ModelDoc) => void)[]) => (m: ModelDoc): void => edits.forEach((e) => e(m));
@@ -621,6 +627,8 @@ describe('ddl-databricks alter mode when a key column or its table changes (#286
     ['a re-partitioned parent with an unchanged child', build(product), table('obj_account', { partitionBy: ['att_opened_on'] }), 'key-repartition'],
     ['a re-partitioned child whose parent key column is renamed', build(product), all(table('obj_loan', { partitionBy: ['att_product_type'] }), rename('att_account_number', 'Account ref'))],
     ['a re-partitioned parent and a renamed child', build(product), all(table('obj_account', { partitionBy: ['att_opened_on'] }), table('obj_loan', { tableName: 'loan_contract' }))],
+    ['a business key that a surrogate key replaces and that becomes nullable', build(product), all(surrogate('uuid'), nullable('att_account_number')), 'key-nullable'],
+    ['a business key that is replaced, renamed and becomes nullable', build(product), all(surrogate('uuid'), nullable('att_account_number'), rename('att_account_number', 'Account ref'))],
   ])('keeps the keys of %s', (_, from, edit, dir) => {
     const { artifacts, keys } = replay(from, build(from, edit));
     expect(keys.some((k) => k.includes('REFERENCES'))).toBe(true);

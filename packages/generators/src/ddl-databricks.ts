@@ -345,6 +345,9 @@ function alter(
   const renames: string[] = [], dropFks: string[] = [], alters: string[] = [], creates: string[] = [];
   const fills: string[] = [], tightens: string[] = [], dropCons: string[] = [], addCons: string[] = [], destructive: string[] = [], addFks: string[] = [];
   const addKeys: string[] = [], renamedFks: string[] = [], renamedPks: string[] = [];
+  /** DROP NOT NULL on columns of the deployed primary key, by table: Databricks refuses it while that key exists. */
+  const unkeyed = new Map<string, string[]>();
+  const loosens: string[] = [];
   const retypes: string[] = [], dropChecks: string[] = [], addChecks: string[] = [];
   const unfilled: { table: string; column: string }[] = [];
   /** Per table, lower-cased names a temporary column must avoid; retyped column IDs skip the comment pass. */
@@ -442,7 +445,11 @@ function alter(
       }
       if (x.physicalType !== y.physicalType) alters.push(`ALTER TABLE ${b.full} ALTER COLUMN ${q(y.name)} TYPE ${y.physicalType};`);
       if (x.nullable && !y.nullable) tightens.push(setNotNull(b, y.name));
-      else if (!x.nullable && y.nullable) alters.push(`ALTER TABLE ${b.full} ALTER COLUMN ${q(y.name)} DROP NOT NULL;`);
+      else if (!x.nullable && y.nullable) {
+        const loosen = `ALTER TABLE ${b.full} ALTER COLUMN ${q(y.name)} DROP NOT NULL;`;
+        if (a!.t.primaryKey?.includes(c.id)) unkeyed.set(b.t.id, [...(unkeyed.get(b.t.id) ?? []), loosen]);
+        else alters.push(loosen);
+      }
     }
   }
 
@@ -457,6 +464,8 @@ function alter(
       if (a.comments.has(c.id) && !retyped.has(c.id) && a.comments.get(c.id) !== b.comments.get(c.id)) alters.push(`ALTER TABLE ${b.full} ALTER COLUMN ${q(c.name)} COMMENT ${lit(b.comments.get(c.id) ?? '')};`);
     constraints(a.fks, b.fks, b.full, (f) => (touches(f, renamed) ? renamedFks.push(dropCon(a.full, f)) : dropFks.push(dropCon(b.full, f))), addFks);
     constraints(a.pk ? [a.pk] : [], b.pk ? [b.pk] : [], b.full, (k) => (touches(k, renamed) ? renamedPks.push(dropCon(a.full, k)) : dropCons.push(dropCon(b.full, k))), b.pk && readded(b.pk) ? addKeys : addCons);
+    // A key on a renamed table or column is already gone in expand; any other is dropped in contract.
+    (a.pk && touches(a.pk, renamed) ? alters : loosens).push(...(unkeyed.get(b.t.id) ?? []));
     // Dropped under the old table name: these run before the renames.
     if (unsure) {
       dropChecks.push(...a.checks.map((c) => `ALTER TABLE ${a.full} DROP CONSTRAINT IF EXISTS ${q(c.name)};`));
@@ -485,7 +494,7 @@ function alter(
     : [];
   return {
     expand: [...dropChecks, ...renamedFks, ...renamedPks, ...renames, ...dropFks, ...alters, ...creates],
-    contract: [...fills, ...tightens, ...dropCons, ...addCons, ...destructive, ...retypes, ...addKeys, ...addChecks, ...addFks],
+    contract: [...fills, ...tightens, ...dropCons, ...loosens, ...addCons, ...destructive, ...retypes, ...addKeys, ...addChecks, ...addFks],
     refusals,
     backfill,
   };

@@ -879,6 +879,8 @@ its header). Run them in order, with your own fill in between:
    dropped PKs and FKs of renamed tables and columns, table and column renames, other dropped FKs, new columns (always
    nullable, because Delta rejects `NOT NULL` in `ADD COLUMN`), type widening (`ALTER COLUMN ... TYPE`, which needs
    `delta.enableTypeWidening`), `DROP NOT NULL`, comments, clustering, table properties and new tables.
+   Databricks refuses `DROP NOT NULL` on a primary key column, so for a column that leaves the key it runs after the old
+   key is dropped, which is in the contract file unless the table or a key column is renamed.
 2. **The fill is yours.** Existing rows have no value in the new columns. STC never generates the `UPDATE` or
    `MERGE`, because the fill can carry business rules only your team knows.
 3. `alter.contract.sql`: `SET NOT NULL` on the new columns, then on existing columns that become `NOT NULL`,
