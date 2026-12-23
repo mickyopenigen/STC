@@ -103,7 +103,7 @@ interface Con {
   body: string;
   /** checks: the column's type, as Delta cannot retype a column a CHECK names. */
   type?: string;
-  /** Keys: IDs of the columns it names, in this table and the referenced one. */
+  /** Keys: IDs of its table and columns, and of the ones it references. */
   on?: readonly string[];
 }
 /** One physical table, rendered: everything create and alter mode emit for it. */
@@ -198,14 +198,15 @@ function render(model: ModelDoc, registry: RegistryView | undefined, options: Dd
       // e.g. fkReferences: businessKey onto a surrogate-keyed table, or an scd2 table keyed by its key attributes + valid-from.
       if (refIds.length !== pk.length || !refIds.every((id) => pk.includes(id)))
         omitted.push(`-- FK ${name} to ${tableName(fk.references.table)} (${refCols}) omitted: referenced columns are not its primary key.`);
-      else fks.push({ name, body: `FOREIGN KEY (${cols(t, fk.columns)}) REFERENCES ${tableName(fk.references.table)} (${refCols})`, on: [...fk.columns, ...fk.references.columns] });
+      else fks.push({ name, body: `FOREIGN KEY (${cols(t, fk.columns)}) REFERENCES ${tableName(fk.references.table)} (${refCols})`, on: [t.id, ...fk.columns, fk.references.table, ...fk.references.columns] });
     }
-    const pk = t.primaryKey?.length ? { name: `${t.name}_pk`, body: `PRIMARY KEY (${cols(t, t.primaryKey)})`, on: t.primaryKey } : undefined;
+    const pk = t.primaryKey?.length ? { name: `${t.name}_pk`, body: `PRIMARY KEY (${cols(t, t.primaryKey)})`, on: [t.id, ...t.primaryKey] } : undefined;
     return { t, full: tableName(t.id), comment: description(t.realizes[0]), defs, loose, comments, pk, checks, fks, omitted, unenforced };
   });
 }
 
 const cols = (t: PhysicalObject, ids: readonly string[]): string => ids.map((id) => q(t.columns.find((c) => c.id === id)!.name)).join(', ');
+const dropCon = (full: string, c: Con): string => `ALTER TABLE ${full} DROP CONSTRAINT ${q(c.name)};`;
 const addCon = (full: string, c: Con): string => `ALTER TABLE ${full} ADD CONSTRAINT ${q(c.name)} ${c.body};`;
 
 /** CREATE TABLE plus its CHECKs; FKs are separate so they can run after every table exists. */
@@ -308,7 +309,9 @@ function keepColumnIds(from: ModelDoc, model: ModelDoc): ModelDoc {
  * Delta refuses to rename, retype or drop a column a CHECK names, so changed CHECKs are dropped first of all in expand
  * and added after every column change in contract (D74). A key that names such a re-added column is dropped and added
  * again even though its text is unchanged: its foreign keys go in expand, the primary key before the old column is
- * dropped, and it comes back once the new column has its final name and is NOT NULL.
+ * dropped, and it comes back once the new column has its final name and is NOT NULL. RENAME COLUMN and DROP TABLE take
+ * the keys that use the column or table with them. So keys on a renamed column or table are dropped before the renames,
+ * under the old names, and foreign keys to a recreated table are dropped and added again.
  */
 function alter(
   from: ModelDoc,
@@ -341,18 +344,21 @@ function alter(
   };
   const renames: string[] = [], dropFks: string[] = [], alters: string[] = [], creates: string[] = [];
   const fills: string[] = [], tightens: string[] = [], dropCons: string[] = [], addCons: string[] = [], destructive: string[] = [], addFks: string[] = [];
-  const addKeys: string[] = [];
+  const addKeys: string[] = [], renamedFks: string[] = [], renamedPks: string[] = [];
   const retypes: string[] = [], dropChecks: string[] = [], addChecks: string[] = [];
   const unfilled: { table: string; column: string }[] = [];
   /** Per table, lower-cased names a temporary column must avoid; retyped column IDs skip the comment pass. */
   const taken = new Map<string, Set<string>>();
   const retyped = new Set<string>();
+  /** Tables and columns that expand renames. */
+  const renamed = new Set<string>();
   const setNotNull = (x: Table, name: string): string => `ALTER TABLE ${x.full} ALTER COLUMN ${q(name)} SET NOT NULL;`;
-  const readded = (c: Con): boolean => !!c.on?.some((id) => retyped.has(id));
-  const constraints = (xs: Con[], ys: Con[], full: string, drop: string[], add: string[], old = full): void => {
+  const touches = (c: Con, ids: Set<string>): boolean => !!c.on?.some((id) => ids.has(id));
+  const readded = (c: Con): boolean => touches(c, retyped) || touches(c, recreate);
+  const constraints = (xs: Con[], ys: Con[], full: string, drop: (c: Con) => void, add: string[]): void => {
     const key = (c: Con): string => `${c.name}\u0000${c.body}\u0000${c.type ?? ''}`;
     const [ka, kb] = [new Set(xs.map(key)), new Set(ys.map(key))];
-    for (const x of xs) if (!kb.has(key(x)) || readded(x)) drop.push(`ALTER TABLE ${old} DROP CONSTRAINT ${q(x.name)};`);
+    for (const x of xs) if (!kb.has(key(x)) || readded(x)) drop(x);
     for (const y of ys) if (!ka.has(key(y)) || readded(y)) add.push(addCon(full, y));
   };
 
@@ -377,8 +383,10 @@ function alter(
       }
       if (!a || !b || !surviving(c.id) || c.kind !== 'changed') continue;
       for (const f of c.fields ?? []) {
-        if (f.path === '/name') renames.push(`ALTER TABLE ${a.full} RENAME TO ${b.full};`);
-        else if (f.path === '/clusterBy') alters.push(`ALTER TABLE ${b.full} CLUSTER BY ${b.t.clusterBy?.length ? `(${cols(b.t, b.t.clusterBy)})` : 'NONE'};`);
+        if (f.path === '/name') {
+          renames.push(`ALTER TABLE ${a.full} RENAME TO ${b.full};`);
+          renamed.add(c.id);
+        } else if (f.path === '/clusterBy') alters.push(`ALTER TABLE ${b.full} CLUSTER BY ${b.t.clusterBy?.length ? `(${cols(b.t, b.t.clusterBy)})` : 'NONE'};`);
         else if (f.path === '/tableProperties') {
           const kv = (x: Table): Map<string, string> => new Map((x.t.tableProperties ?? []).map((p) => [p.key, p.value]));
           const [pa, pb] = [kv(a), kv(b)];
@@ -428,7 +436,10 @@ function alter(
         }
         continue;
       }
-      if (x.name !== y.name) renames.push(`ALTER TABLE ${b.full} RENAME COLUMN ${q(x.name)} TO ${q(y.name)};`);
+      if (x.name !== y.name) {
+        renames.push(`ALTER TABLE ${b.full} RENAME COLUMN ${q(x.name)} TO ${q(y.name)};`);
+        renamed.add(c.id);
+      }
       if (x.physicalType !== y.physicalType) alters.push(`ALTER TABLE ${b.full} ALTER COLUMN ${q(y.name)} TYPE ${y.physicalType};`);
       if (x.nullable && !y.nullable) tightens.push(setNotNull(b, y.name));
       else if (!x.nullable && y.nullable) alters.push(`ALTER TABLE ${b.full} ALTER COLUMN ${q(y.name)} DROP NOT NULL;`);
@@ -436,20 +447,21 @@ function alter(
   }
 
   // A table dropped in contract goes after the primary keys, so its foreign key onto a re-added one must go first.
-  for (const a of before.values()) if (!surviving(a.t.id)) dropFks.push(...a.fks.filter(readded).map((f) => `ALTER TABLE ${a.full} DROP CONSTRAINT ${q(f.name)};`));
+  for (const a of before.values())
+    if (!surviving(a.t.id)) for (const f of a.fks) if (touches(f, renamed) || touches(f, retyped)) (touches(f, renamed) ? renamedFks : dropFks).push(dropCon(a.full, f));
   for (const b of tables) {
     const a = before.get(b.t.id);
     if (!a || !surviving(b.t.id)) continue;
     if (a.comment !== b.comment) alters.push(`COMMENT ON TABLE ${b.full} IS ${lit(b.comment ?? '')};`);
     for (const c of b.t.columns)
       if (a.comments.has(c.id) && !retyped.has(c.id) && a.comments.get(c.id) !== b.comments.get(c.id)) alters.push(`ALTER TABLE ${b.full} ALTER COLUMN ${q(c.name)} COMMENT ${lit(b.comments.get(c.id) ?? '')};`);
-    constraints(a.fks, b.fks, b.full, dropFks, addFks);
-    constraints(a.pk ? [a.pk] : [], b.pk ? [b.pk] : [], b.full, dropCons, b.pk && readded(b.pk) ? addKeys : addCons);
+    constraints(a.fks, b.fks, b.full, (f) => (touches(f, renamed) ? renamedFks.push(dropCon(a.full, f)) : dropFks.push(dropCon(b.full, f))), addFks);
+    constraints(a.pk ? [a.pk] : [], b.pk ? [b.pk] : [], b.full, (k) => (touches(k, renamed) ? renamedPks.push(dropCon(a.full, k)) : dropCons.push(dropCon(b.full, k))), b.pk && readded(b.pk) ? addKeys : addCons);
     // Dropped under the old table name: these run before the renames.
     if (unsure) {
       dropChecks.push(...a.checks.map((c) => `ALTER TABLE ${a.full} DROP CONSTRAINT IF EXISTS ${q(c.name)};`));
       addChecks.push(...b.checks.map((c) => addCon(b.full, c)));
-    } else constraints(a.checks, b.checks, b.full, dropChecks, addChecks, a.full);
+    } else constraints(a.checks, b.checks, b.full, (c) => dropChecks.push(dropCon(a.full, c)), addChecks);
   }
   if (unsure && dropChecks.length)
     dropChecks.unshift(
@@ -472,7 +484,7 @@ function alter(
       ]
     : [];
   return {
-    expand: [...dropChecks, ...renames, ...dropFks, ...alters, ...creates],
+    expand: [...dropChecks, ...renamedFks, ...renamedPks, ...renames, ...dropFks, ...alters, ...creates],
     contract: [...fills, ...tightens, ...dropCons, ...addCons, ...destructive, ...retypes, ...addKeys, ...addChecks, ...addFks],
     refusals,
     backfill,
