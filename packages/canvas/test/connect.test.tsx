@@ -259,6 +259,7 @@ describe('drop resolution (#116)', () => {
       };
       addSelf();
       expect(question()!.textContent).toContain('Link Loan to itself?');
+      expect(question()!.textContent).toContain('its foreign key column is named after it');
       press('Cancel');
       expect(posted).toEqual([]);
       expect(document.activeElement).toBe(input);

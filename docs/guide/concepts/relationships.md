@@ -96,26 +96,19 @@ This renames the first foreign key column too, from `account_number` to `account
 
 Use this when one row refers to another of the same kind, such as a loan that refinances an earlier loan. In the object's properties, choose the object itself under **Relationships**, press **Add relationship** and confirm with **Link Loan to itself**. The link is optional, because the first loan refinances nothing.
 
-The generated foreign key would have the same name as the key, `loan_id`, so STC reports [NAMING_VIOLATION](../reference/problem-codes.md#naming_violation). Give the column a name of its own. On the canvas, open the relationship, then **Advanced**, then **Physicalization**, and fill in **Foreign key column names**. In a terminal:
+The foreign key column is named after the relationship, because its usual name, `loan_id`, is already the loan's own key. The canvas first calls the relationship **Loan Loan**, so rename it to what it means. Called **Refinances**, it makes the column `refinances_loan_id`:
 
 <!-- run: sample -->
 <!-- file: ops.json -->
 ```json
 [
-  { "op": "addRelationship", "id": "rel_refinances", "name": "Refinances", "from": "obj_loan", "to": "obj_loan", "cardinality": "1:N", "fromOptional": true, "toOptional": true },
-  {
-    "op": "setPhysicalization",
-    "target": "rel_refinances",
-    "physicalization": {
-      "params": { "fkColumns": [{ "end": "from", "attr": "att_loan_id", "name": "refinances_loan_id" }] }
-    }
-  }
+  { "op": "addRelationship", "id": "rel_refinances", "name": "Refinances", "from": "obj_loan", "to": "obj_loan", "cardinality": "1:N", "fromOptional": true, "toOptional": true }
 ]
 ```
 
 ```console
 $ stc apply product/product.model.json ops.json
-2 op(s) applied.
+1 op(s) applied.
 $ stc compile ddl-databricks product/product.model.json --out sql
 Compiled 3 artifact(s) with ddl-databricks into sql.
 $ cat sql/tables/loan.sql
@@ -140,6 +133,8 @@ ALTER TABLE `main`.`product`.`loan` ADD CONSTRAINT `loan_account_number_fk` FORE
 
 ALTER TABLE `main`.`product`.`loan` ADD CONSTRAINT `loan_refinances_loan_id_fk` FOREIGN KEY (`refinances_loan_id`) REFERENCES `main`.`product`.`loan` (`loan_id`);
 ```
+
+To choose another column name, open the relationship on the canvas, then **Advanced**, then **Physicalization**, and fill in **Foreign key column names**. If the loan already has an attribute for this, [use it as the foreign key](../how-to/use-an-existing-attribute-as-foreign-key.md) instead.
 
 ## Part of the child's key
 

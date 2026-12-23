@@ -167,6 +167,68 @@ describe('FK columns that would share a name (D75, #217)', () => {
     expect(table(shared, 'covers').primaryKey).toEqual(['col_covers__loan_id', 'col_covers__lien_no', 'col_covers__instalment_no']);
   });
 
+  describe('an object linked to itself: the column is named from the link (#267)', () => {
+    const loans = only(base);
+    const loan = (m: ModelDoc): string[] => fkCols(m, 'loan');
+    const refinances = { id: 'rel_refinances', name: 'refinances', from: 'obj_loan', to: 'obj_loan' };
+    const store = (m: ModelDoc, id: string, physicalization: NonNullable<Obj['physicalization']>): ModelDoc => ({ ...m, objects: m.objects.map((o) => (o.id === id ? { ...o, physicalization } : o)) });
+
+    it('by default; a pin or a declared attribute still names it, and a pin on the key name is a clash', () => {
+      const m = plus(loans, refinances);
+      expect(problems(m)).toEqual([]);
+      expect(loan(m)).toEqual(['refinances_loan_id = col_loan__refinances_loan_id']);
+      expect(fks(m, 'loan')).toEqual(['rel_refinances(refinances_loan_id) -> loan(loan_id)']);
+      expect(fkMappings(m).get('rel_refinances')!.ends[0]!.pairs.map((p) => p.name)).toEqual([{ kind: 'role' }]);
+      expect(loan(pin(m, 'rel_refinances', { attr: 'att_loan_id', name: 'earlier_loan_id' })).map((c) => c.split(' ')[0])).toEqual(['earlier_loan_id']);
+      expect(loan(attrs(m, 'obj_loan', { id: 'att_earlier', name: 'Earlier loan', logicalType: 'string', fkOf: { relationship: 'rel_refinances' } })).map((c) => c.split(' ')[0])).toEqual(['earlier_loan']);
+      const { diagnostics } = physicalize(pin(m, 'rel_refinances', { attr: 'att_loan_id', name: 'loan_id' }));
+      expect(diagnostics).toMatchObject([{ code: 'NAMING_VIOLATION', hint: expect.stringContaining('Foreign key column names on the relationship') }]);
+      expect(diagnostics[0]!.fixes ?? []).toEqual([]); // the row's own key is never the foreign key
+    });
+
+    it('two such links get a column each, by name or by ID when the names are equal, in any order', () => {
+      const cols = (...names: string[]): string[] => {
+        const rels = names.map((name, i) => ({ ...refinances, id: ['rel_refinances', 'rel_tops_up'][i]!, name }));
+        const [a, b] = [plus(loans, ...rels), plus(loans, ...[...rels].reverse())].map((m) => {
+          expect(problems(m)).toEqual([]);
+          return loan(m);
+        });
+        expect(a).toEqual(b);
+        return a!.map((c) => c.split(' ')[0]!);
+      };
+      expect(cols('refinances', 'replaces')).toEqual(['refinances_loan_id', 'replaces_loan_id']);
+      expect(cols('replaces', 'replaces')).toEqual(['refinances_loan_id', 'tops_up_loan_id']);
+    });
+
+    it('a composite key: every column, also the part inherited from another parent, unless an attribute says it is shared', () => {
+      const m = plus(only(base, 'rel_loan_instalment'), { ...refinances, id: 'rel_replaces', name: 'replaces', from: 'obj_instalment', to: 'obj_instalment' });
+      expect(problems(m)).toEqual([]);
+      expect(fks(m, 'instalment')).toContain('rel_replaces(replaces_loan_id, replaces_instalment_no) -> instalment(loan_id, instalment_no)');
+      const employee = doc(fx('employee.model.json'));
+      const half = { ...employee, objects: employee.objects.map((o) => ({ ...o, attributes: o.attributes.filter((a) => a.id !== 'att_manager_no') })) };
+      expect(problems(half)).toEqual([]);
+      expect(fks(half, 'employee')).toEqual(['rel_manages(org_id, manages_employee_no) -> employee(org_id, employee_no)']);
+    });
+
+    it.each([
+      ['a surrogate key', { pattern: '1:1', params: { surrogateKey: { strategy: 'identity' } } }],
+      ['history', { pattern: '1:1', history: 'scd2' }],
+      ['kinds', { pattern: 'subtype.split', params: { surrogateKey: { strategy: 'identity' } } }],
+    ] as const)('an object with %s references its surrogate key', (_, physicalization) => {
+      const m = store(plus(loans, refinances), 'obj_loan', physicalization);
+      const alone = problems(store(loans, 'obj_loan', physicalization));
+      expect(problems(m).filter((c) => !alone.includes(c))).toEqual([]);
+      expect(fks(m, 'loan')).toEqual(['rel_refinances(refinances_loan_sk) -> loan(loan_sk)']);
+    });
+
+    it('an attribute that already has the name is offered as the foreign key', () => {
+      const m = attrs(plus(loans, refinances), 'obj_loan', { id: 'att_refinances', name: 'Refinances loan id', logicalType: 'string' });
+      const [d, ...rest] = physicalize(m).diagnostics;
+      expect(rest).toEqual([]);
+      expect(d).toMatchObject({ code: 'NAMING_VIOLATION', fixes: [{ title: 'Make att_refinances the foreign key of rel_refinances' }] });
+    });
+  });
+
   it.each(['identity', undefined] as const)('a kind stored in its own table counts as its root: both hold one row’s key (surrogate key: %s)', (strategy) => {
     const kind: Obj = { id: 'obj_mortgage', name: 'Mortgage', layers: ['logical'], supertype: 'obj_loan', attributes: [{ id: 'att_property', name: 'Property', logicalType: 'string' }] };
     const loan = base.objects.map((o) => (o.id === 'obj_loan' ? { ...o, physicalization: { pattern: 'subtype.split' as const, ...(strategy && { params: { surrogateKey: { strategy } } }) } } : o)).filter((o) => o.id !== 'obj_instalment');

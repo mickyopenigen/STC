@@ -25,7 +25,7 @@ export function linkQuestion(doc: ModelDoc | null, ops: readonly ModelOp[]): Lin
   if (!self) return undefined;
   return {
     question: `Link ${from} to itself?`,
-    hint: `This is for when one ${from} refers to another, as an employee does to their manager.`,
+    hint: `This is for when one ${from} refers to another, as an employee does to their manager. Afterwards, rename the relationship to what it means, such as “managed by”: its foreign key column is named after it.`,
     yes: `Link ${from} to itself`,
   };
 }
