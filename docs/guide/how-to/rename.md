@@ -90,7 +90,16 @@ Name objects, attributes or relationships to do it only for those: `stc unpin <f
 
 ## Rename many things at once
 
-Write the old and new names in a file, one pair per line. A spreadsheet with two columns, saved as CSV, works too:
+On the canvas, click **Names** in the toolbar. A table lists every object, attribute and relationship, with the old name on the left. This table also opens by itself after you import a file in VS Code.
+
+1. Type the new name on the right. A line you leave empty keeps its name. Enter goes to the next line.
+2. Click **Rename all**, or press Ctrl+Enter.
+
+Tables, columns and foreign keys get the new names too, also where the old name was pinned. If a line cannot be used, STC shows why next to it and changes nothing. One undo takes back the whole rename.
+
+You can close the table with Escape and open it again with **Names**. What you typed is still there until you close the model.
+
+In a terminal, write the old and new names in a file, one pair per line. A spreadsheet with two columns, saved as CSV, works too:
 
 <!-- file: names.csv -->
 ```csv

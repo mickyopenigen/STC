@@ -249,13 +249,39 @@ describe('ghosts and views', () => {
     expect(uses()).toContain('vvl_currency: Product Account Money');
   });
 
+  it('renames every row as one edit and one undo step, with the tables, and answers before the fresh state (#311)', async () => {
+    const text = exampleText('product/product.model.json');
+    const { doc, posted, s } = session(text);
+    await s.receive({ type: 'renameAll', baseVersion: 1, rows: [{ line: 1, old: 'obj_loan', name: 'Loan agreement' }, { line: 2, old: 'att_principal', name: 'Amount borrowed' }] });
+    expect(posted.map((m) => m.type)).toEqual(['renamed', 'state']);
+    expect(posted[0]).toEqual({ type: 'renamed', errors: [] });
+    const table = (posted[1] as StateMessage).doc!.physical.find((t) => t.name === 'loan_agreement')!;
+    expect(table.columns.map((c) => c.name)).toContain('amount_borrowed');
+    expect([doc.edits, doc.undoStack.length]).toEqual([1, 1]);
+    doc.undo();
+    expect(doc.text).toBe(text);
+  });
+
+  it('answers a clash by row and a stale version without one, and changes nothing (#311)', async () => {
+    const { doc, posted, s } = session(exampleText('product/product.model.json'));
+    await s.receive({ type: 'renameAll', baseVersion: 1, rows: [{ line: 1, old: 'att_principal', name: 'Amount borrowed' }, { line: 2, old: 'obj_loan', name: 'Account' }] });
+    expect(posted).toEqual([{ type: 'renamed', errors: [{ line: 2, message: 'Physical table name "account" is used twice.' }] }]);
+    expect(doc.edits).toBe(0);
+    doc.set(doc.text); // someone else edited
+    posted.length = 0;
+    await s.receive({ type: 'renameAll', baseVersion: 1, rows: [{ line: 1, old: 'obj_loan', name: 'Loan agreement' }] });
+    expect(posted.map((m) => m.type)).toEqual(['renamed', 'state']);
+    expect(posted[0]).toEqual({ type: 'renamed', errors: [{ message: expect.stringContaining('Try again') }] });
+    expect(doc.edits).toBe(0);
+  });
+
   it('holds a landscape request until the canvas has had its first state', async () => {
     const { posted, s } = session(exampleText(REFERENCE));
-    s.showLandscape();
+    s.show('landscape');
     expect(posted).toEqual([]);
     await s.receive({ type: 'ready' });
     expect(posted.map((m) => m.type)).toEqual(['state', 'show']);
-    s.showLandscape();
+    s.show('landscape');
     expect(posted.map((m) => m.type)).toEqual(['state', 'show', 'show']);
   });
 });

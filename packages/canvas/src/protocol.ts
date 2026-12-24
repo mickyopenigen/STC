@@ -1,6 +1,6 @@
 // Canvas ↔ host message protocol (ARCHITECTURE §9, Decision 11). The host (packages/vscode) owns the
 // TextDocument and applies ops; the canvas renders `state` and emits op batches. Shared by both sides.
-import type { Diagnostic } from '@stc/core';
+import type { Diagnostic, NameRow } from '@stc/core';
 import type { SourceLocation, VvlUseElsewhere } from '@stc/core/query';
 import type { ModelDoc, ModelObject, ModelOpBatch, RegistryDoc, Vvl } from '@stc/schema';
 import type { GuideTopic } from './view/guide.js';
@@ -54,13 +54,20 @@ export interface RejectedMessage {
   diagnostics: Diagnostic[];
 }
 
-/** Switches the canvas to a view, e.g. for `STC: Open Registry Landscape`. View state only; nothing is edited. */
-export interface ShowMessage {
-  type: 'show';
-  view: 'landscape';
+/** The answer to `renameAll`. Without errors every name was changed and fresh state follows; with errors nothing was. */
+export interface RenamedMessage {
+  type: 'renamed';
+  /** `line` is the row's, and is left out when the error is about no row in particular. */
+  errors: { line?: number; message: string }[];
 }
 
-export type HostToCanvas = StateMessage | RejectedMessage | ShowMessage;
+/** Switches the canvas to a view, e.g. for `STC: Open Registry Landscape`, or the table of names after an import. View state only; nothing is edited. */
+export interface ShowMessage {
+  type: 'show';
+  view: 'landscape' | 'names';
+}
+
+export type HostToCanvas = StateMessage | RejectedMessage | RenamedMessage | ShowMessage;
 
 // ── canvas → host ──────────────────────────────────────────────────────────
 
@@ -78,6 +85,13 @@ export interface OpsMessage {
   physicalize?: true | 'required';
 }
 
+/** The table of names: core's renameMany turns the rows into one batch, one undo step. `old` is an element id. The host answers `renamed`. */
+export interface RenameAllMessage {
+  type: 'renameAll';
+  baseVersion: number;
+  rows: NameRow[];
+}
+
 /** "Go to source": reveal a model or registry location (from @stc/core/query drivenBy). */
 export interface GoToSourceMessage {
   type: 'goToSource';
@@ -90,7 +104,7 @@ export interface OpenGuideMessage {
   topic: GuideTopic;
 }
 
-export type CanvasToHost = ReadyMessage | OpsMessage | GoToSourceMessage | OpenGuideMessage;
+export type CanvasToHost = ReadyMessage | OpsMessage | RenameAllMessage | GoToSourceMessage | OpenGuideMessage;
 
 /** What the canvas needs from its host: VS Code's webview API, or a stub in the harness and tests. */
 export interface HostPort {
@@ -99,5 +113,5 @@ export interface HostPort {
 
 export function isHostToCanvas(data: unknown): data is HostToCanvas {
   const type = (data as { type?: unknown } | null)?.type;
-  return type === 'state' || type === 'rejected' || type === 'show';
+  return type === 'state' || type === 'rejected' || type === 'renamed' || type === 'show';
 }

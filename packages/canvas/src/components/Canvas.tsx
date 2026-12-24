@@ -4,7 +4,7 @@ import type { Diagnostic } from '@stc/core';
 import { diagramView } from '@stc/core/query';
 import type { DiagramNode, ModelDoc, ModelOp } from '@stc/schema';
 import { addDiagram, addObject, connect, editDiagram, moveAttribute, nameLink, newObjectId, newObjectName, parseTags, removeAttribute, removeObject } from '../edit/ops.js';
-import type { HostPort, StateMessage } from '../protocol.js';
+import type { HostPort, RenamedMessage, StateMessage } from '../protocol.js';
 import { buildGraph, connectEnd, GRID, modelTags, neighbourhood, pickDiagram, VIEW_LAYERS, type ViewEdge, type ViewLayer } from '../view/graph.js';
 import { opensProblems, plainText, problemCounts, problemTarget, where, withNames, type ProblemCounts, type ProblemTarget } from '../view/problems.js';
 import { autoLayoutNodes, movedNodes, nodeBoxes, onView, shownNodes, withNewNode } from '../view/layout.js';
@@ -14,6 +14,7 @@ import { FIELD_LABELS } from '../view/fields.js';
 import { ObjectsPanel } from './ObjectsPanel.js';
 import { PropertiesPanel } from './PropertiesPanel.js';
 import { LearnMore } from './LearnMore.js';
+import { NamesTable } from './NamesTable.js';
 import { ProblemsDrawer } from './Problems.js';
 import { renameQuestion, RenamePrompt, type RenameOp } from './RenamePrompt.js';
 import { CrowsFootEdge, CrowsFootMarkers, GeneralisationEdge } from './CrowsFootEdge.js';
@@ -168,6 +169,10 @@ export interface CanvasProps {
   rejected?: readonly Diagnostic[];
   /** Changes (from 0) each time the host asks for the landscape view. */
   landscapeRequest?: number;
+  /** The same, for the table of names. */
+  namesRequest?: number;
+  /** The host's last answer to the table of names. */
+  renamed?: RenamedMessage | null;
 }
 
 /** "a" or "b", for naming a diagram's tags in plain words. */
@@ -265,11 +270,14 @@ const SHORTCUTS =
  * changes this model's diagram (D65: tables are placed by tbl_ id; the physical section is untouched). Connecting
  * physical tables that realize objects compiles to logical ops on those objects (connectEnd).
  */
-export function Canvas({ state, layer, onLayerChange, host, rejected, landscapeRequest }: CanvasProps) {
+export function Canvas({ state, layer, onLayerChange, host, rejected, landscapeRequest, namesRequest, renamed = null }: CanvasProps) {
   const colorMode = useColorMode();
   const doc = state?.doc ?? null;
   const [diagramId, setDiagramId] = useState<string>();
-  const [mode, setMode] = useState<'diagram' | 'landscape'>('diagram');
+  const [mode, setMode] = useState<'diagram' | 'landscape' | 'names'>('diagram');
+  // Names typed in the table of names and not applied yet; they survive closing it.
+  const [nameDrafts] = useState(() => new Map<string, string>());
+  const namesButton = useRef<HTMLButtonElement>(null);
   const [showVvls, setShowVvls] = useState(false);
   // The VVL a pill click opened the panel at; a fresh object per click, so a second click on it scrolls again.
   const [vvlFocus, setVvlFocus] = useState<{ ref: string }>();
@@ -357,6 +365,9 @@ export function Canvas({ state, layer, onLayerChange, host, rejected, landscapeR
   useEffect(() => {
     if (landscapeRequest) setMode('landscape');
   }, [landscapeRequest]);
+  useEffect(() => {
+    if (namesRequest) setMode('names');
+  }, [namesRequest]);
 
   // Fresh host state supersedes the optimistic position of a dropped node.
   useEffect(() => {
@@ -390,7 +401,7 @@ export function Canvas({ state, layer, onLayerChange, host, rejected, landscapeR
   useEffect(() => {
     const onKey = (e: globalThis.KeyboardEvent) => {
       if (!(e.key === '/' || ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'f'))) return;
-      if (!(e.target instanceof Element) || e.target.closest('input, textarea, select, .stc-panel, .stc-dock') || !searchRef.current) return;
+      if (!(e.target instanceof Element) || e.target.closest('input, textarea, select, .stc-panel, .stc-dock, .stc-names') || !searchRef.current) return;
       e.preventDefault();
       searchRef.current.focus();
     };
@@ -694,7 +705,7 @@ export function Canvas({ state, layer, onLayerChange, host, rejected, landscapeR
       return closePanel();
     }
     // The VVL pill and + Add attribute are buttons of their own: Enter and Space press them, not the node's shortcuts.
-    if (target.closest('input, textarea, select, .stc-panel, .stc-dock, .stc-vvl-pill, .stc-node-add')) return;
+    if (target.closest('input, textarea, select, .stc-panel, .stc-dock, .stc-names, .stc-vvl-pill, .stc-node-add')) return;
     if (e.key === 'Escape' && several) return select(null);
     if (e.ctrlKey || e.metaKey || e.altKey) return;
     if (several && editable && (['Delete', 'Backspace', 'F2'].includes(e.key) || e.key.toLowerCase() === 'a')) {
@@ -760,7 +771,19 @@ export function Canvas({ state, layer, onLayerChange, host, rejected, landscapeR
           </button>
         )}
         {doc && (
-          <button type="button" aria-pressed={showVvls} onClick={() => (setShowVvls(!showVvls), setVvlFocus(undefined))}>
+          <button
+            ref={namesButton}
+            type="button"
+            aria-pressed={mode === 'names'}
+            disabled={!doc.objects.length}
+            title="Show every name in one table and change many at once"
+            onClick={() => setMode(mode === 'names' ? 'diagram' : 'names')}
+          >
+            Names
+          </button>
+        )}
+        {doc && (
+          <button type="button" aria-pressed={showVvls} disabled={mode === 'names'} onClick={() => (setShowVvls(!showVvls), setVvlFocus(undefined))}>
             Code lists
           </button>
         )}
@@ -887,7 +910,7 @@ export function Canvas({ state, layer, onLayerChange, host, rejected, landscapeR
       {/* While the panel appears (theme.css stc-dock-arm) presses land here: a double-click on ⋯ must not take focus off the node. */}
       <div className="stc-body" onMouseDown={(e) => e.target === e.currentTarget && e.preventDefault()}>
         <div className="stc-overlays">
-          {doc && (
+          {doc && mode !== 'names' && (
             <ProblemsDrawer
               doc={doc}
               diagnostics={state.diagnostics}
@@ -897,13 +920,26 @@ export function Canvas({ state, layer, onLayerChange, host, rejected, landscapeR
               applyFix={(f) => host.post({ type: 'ops', baseVersion: state.version, ops: f.ops as ModelOp[], ...(f.physicalize ? { physicalize: f.physicalize } : {}) })}
             />
           )}
-          {rejected && rejected.length > 0 && <DiagnosticsBanner title="The last change was rejected." diagnostics={rejected} doc={doc ?? undefined} />}
+          {rejected && rejected.length > 0 && mode !== 'names' && <DiagnosticsBanner title="The last change was rejected." diagnostics={rejected} doc={doc ?? undefined} />}
           {doc && mode === 'diagram' && layer === 'physical' && state.physicalStale && (
             <div className="stc-banner stc-banner-warn" role="status">
               The physical layer is out of date with the logical model. Run <strong>STC: Physicalize</strong> to regenerate it.
             </div>
           )}
         </div>
+        {mode === 'names' && doc && (
+          <NamesTable
+            doc={doc}
+            drafts={nameDrafts}
+            answer={renamed}
+            onRename={(rows) => host.post({ type: 'renameAll', baseVersion: state.version, rows })}
+            onClose={(count) => {
+              setMode('diagram');
+              if (count !== undefined) setNotice(`Renamed ${count} ${count === 1 ? 'name' : 'names'}. Undo reverts all.`);
+              namesButton.current?.focus();
+            }}
+          />
+        )}
         {mode === 'landscape' &&
           (registry ? (
             <Landscape registry={registry} {...(doc ? { doc } : {})} {...(ghosts ? { ghosts } : {})} {...(colorMode ? { colorMode } : {})} />
@@ -1043,7 +1079,7 @@ export function Canvas({ state, layer, onLayerChange, host, rejected, landscapeR
             </SelectContext.Provider>
           </CanvasEnvContext.Provider>
         )}
-        {doc && showVvls && (
+        {doc && showVvls && mode !== 'names' && (
           <VvlManager
             doc={doc}
             editable

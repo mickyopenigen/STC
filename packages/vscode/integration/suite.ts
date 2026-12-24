@@ -3,7 +3,7 @@
 // the extension's test API (STC_EXTENSION_TEST=1) shows what the host posts to it and posts as the canvas would.
 import { strict as assert } from 'node:assert';
 import { execFileSync } from 'node:child_process';
-import { readFileSync, writeFileSync } from 'node:fs';
+import { readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { dirname } from 'node:path';
 import * as vscode from 'vscode';
@@ -386,6 +386,31 @@ const tests: [string, () => Promise<void>][] = [
       await vscode.commands.executeCommand('stc.openSample', root());
       assert.equal(readFileSync(uri.fsPath, 'utf8'), edited, 'a second run keeps the edited copy');
       assert.equal(readFileSync(installed, 'utf8'), original, 'the installed sample is untouched');
+    },
+  ],
+  [
+    '#311: importing DDL with the simple save dialog writes one .model.json and opens the table of names',
+    async () => {
+      await vscode.commands.executeCommand('workbench.action.closeAllEditors');
+      const files = vscode.workspace.getConfiguration('files');
+      await files.update('simpleDialog.enable', true, vscode.ConfigurationTarget.Global);
+      const uri = vscode.Uri.joinPath(root(), 'lnd.model.json');
+      const shown: string[] = [];
+      const off = api.onPost((u, m) => u === uri.toString() && m.type === 'show' && shown.push(m.view));
+      try {
+        const sql = vscode.Uri.joinPath(root(), 'lnd.sql');
+        writeFileSync(sql.fsPath, 'CREATE TABLE main.lnd.LN_MST (LN_NO STRING NOT NULL, CONSTRAINT pk_ln PRIMARY KEY (LN_NO));');
+        void vscode.commands.executeCommand('stc.importDdl', sql);
+        await new Promise((r) => setTimeout(r, 1500)); // the dialog takes a moment to open
+        await vscode.commands.executeCommand('workbench.action.acceptSelectedQuickOpenItem');
+        const saved = () => readdirSync(root().fsPath).filter((f) => f.startsWith('lnd') && f !== 'lnd.sql');
+        await until(() => saved().length > 0, 'the imported model on disk', 15_000);
+        assert.deepEqual(saved(), ['lnd.model.json']);
+        await until(() => shown.includes('names'), 'the table of names to open', 15_000);
+      } finally {
+        off.dispose();
+        await files.update('simpleDialog.enable', undefined, vscode.ConfigurationTarget.Global);
+      }
     },
   ],
 ];

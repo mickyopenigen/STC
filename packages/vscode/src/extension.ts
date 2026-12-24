@@ -324,6 +324,15 @@ async function followLogicalNames(doc: vscode.TextDocument): Promise<void> {
 }
 
 /**
+ * Asks where to save a new model; the name always ends in one `.model.json`. The filter is plain `json` because VS Code's
+ * own (simple) dialog compares only the last extension, and so added `.model.json` to `lnd.model.json` again (#311).
+ */
+async function askModelUri(defaultUri: vscode.Uri): Promise<vscode.Uri | undefined> {
+  const uri = await vscode.window.showSaveDialog({ title: 'Save the new model as', defaultUri, filters: { 'STC model': ['json'] } });
+  return uri?.with({ path: `${uri.path.replace(/(\.model)?(\.json)?$/i, '')}.model.json` });
+}
+
+/**
  * The Explorer right-click passes the folder; otherwise the model goes next to the active model, else in the first
  * workspace folder, else (no folder open) wherever the user saves it. A string `name` skips the prompt (tests).
  */
@@ -335,10 +344,10 @@ async function newModel(target?: unknown, name?: unknown): Promise<void> {
   const id = slugify(name);
   const uri = folder
     ? vscode.Uri.joinPath(folder, `${id}.model.json`)
-    : await vscode.window.showSaveDialog({ title: 'Save the new model as', defaultUri: vscode.Uri.file(join(homedir(), `${id}.model.json`)), filters: { 'STC model': ['model.json'] } });
+    : await askModelUri(vscode.Uri.file(join(homedir(), `${id}.model.json`)));
   if (!uri) return;
   const exists = await vscode.workspace.fs.stat(uri).then(() => true, () => false);
-  if (exists) return void vscode.window.showErrorMessage(`${id}.model.json already exists.`);
+  if (exists) return void vscode.window.showErrorMessage(`${vscode.workspace.asRelativePath(uri)} already exists.`);
   const doc: ModelDoc = {
     $schema: 'https://schemas.stc.invalid/model.schema.v1.json',
     formatVersion: '1.13',
@@ -364,17 +373,14 @@ async function importDdlCommand(sqlUri?: vscode.Uri): Promise<void> {
   if (!sqlUri) return;
   const r = importDdl(new TextDecoder().decode(await vscode.workspace.fs.readFile(sqlUri)));
   if (!r.ok) return void vscode.window.showErrorMessage(`Could not import this file: ${r.errors[0]!.message}`);
-  const uri = await vscode.window.showSaveDialog({
-    title: 'Save the new model as',
-    defaultUri: vscode.Uri.joinPath(sqlUri, '..', `${r.modelId}.model.json`),
-    filters: { 'STC model': ['model.json'] },
-  });
+  const uri = await askModelUri(vscode.Uri.joinPath(sqlUri, '..', `${r.modelId}.model.json`));
   if (!uri) return;
   // Create only (like `stc import ddl` without --into): never replace an existing model.
   if (await vscode.workspace.fs.stat(uri).then(() => true, () => false))
     return void vscode.window.showErrorMessage(`${vscode.workspace.asRelativePath(uri)} already exists. Choose a new file name.`);
   await vscode.workspace.fs.writeFile(uri, new TextEncoder().encode(r.text));
   await vscode.commands.executeCommand('vscode.openWith', uri, VIEW_TYPE);
+  sessions.get(uri.toString())?.show('names');
   if (!r.report.length) return;
   output.appendLine(`Import of ${vscode.workspace.asRelativePath(sqlUri)} into ${vscode.workspace.asRelativePath(uri)}:`);
   for (const line of r.report) output.appendLine(line);
@@ -479,7 +485,7 @@ async function openRegistryLandscape(): Promise<void> {
   }
   if (!uri) return void vscode.window.showWarningMessage('Open a *.model.json file, or add a registry.json to this workspace.');
   await vscode.commands.executeCommand('vscode.openWith', uri, VIEW_TYPE);
-  sessions.get(uri.toString())?.showLandscape();
+  sessions.get(uri.toString())?.show('landscape');
 }
 
 /** The `$schema` URLs STC writes into files (D53 placeholder host). */
