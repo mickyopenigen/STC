@@ -1181,10 +1181,10 @@ empty folder, rather than running everything in `tables/`.
 statements that change, split into two files that it always writes both of (D69; the contract file may hold only
 its header). Run them in order, with your own fill in between:
 
-1. `alter.expand.sql` runs on a populated table and never tightens or drops a column: dropped CHECKs, the
-   dropped PKs and FKs of renamed tables and columns, table and column renames, other dropped FKs, new columns (always
-   nullable, because Delta rejects `NOT NULL` in `ADD COLUMN`), type widening (`ALTER COLUMN ... TYPE`, which needs
-   `delta.enableTypeWidening`), `DROP NOT NULL`, comments, clustering, table properties and new tables.
+1. `alter.expand.sql` runs on a populated table and never tightens or drops a column: the table settings the
+   changes need (below), dropped CHECKs, the dropped PKs and FKs of renamed tables and columns, table and column renames, other dropped FKs, new columns (always
+   nullable, because Delta rejects `NOT NULL` in `ADD COLUMN`), type widening (`ALTER COLUMN ... TYPE`),
+   `DROP NOT NULL`, comments, clustering, table properties and new tables.
    Databricks refuses `DROP NOT NULL` on a primary key column, so for a column that leaves the key it runs after the old
    key is dropped, which is in the contract file unless the table or a key column is renamed.
 2. **The fill is yours.** Existing rows have no value in the new columns. STC never generates the `UPDATE` or
@@ -1193,6 +1193,26 @@ its header). Run them in order, with your own fill in between:
    dropped and re-added primary keys, destructive drops, the rename and `SET NOT NULL` of re-typed columns, then new
    CHECKs and new FKs. A primary key on a re-typed column is dropped before the old column and added once the new one
    is `NOT NULL`; the FKs on that column, or referencing it, are dropped in the expand file and added last.
+
+**Table settings (D83).** Databricks refuses some changes until a table property is on, so `alter.expand.sql` starts by
+setting it, only on the tables whose change needs it and whose model does not already have it:
+
+| Change to an existing table | Property |
+| --- | --- |
+| Rename, drop or re-create a column | `delta.columnMapping.mode` = `name` |
+| Widen a type | `delta.enableTypeWidening` = `true` |
+| Get a first `TIMESTAMP_NTZ` column | `delta.feature.timestampNtz` = `supported` |
+
+```sql
+ALTER TABLE `main`.`product`.`loan` SET TBLPROPERTIES ('delta.columnMapping.mode' = 'name');
+```
+
+**Older readers may no longer be able to read these tables afterwards**, so check what else reads them before you run the
+file. The settings stay on, and setting them again does no harm. They are in the expand file even when only the contract
+file needs them, for example for a drop. STC does not add them to the model. If the model's own `tableProperties` rule the
+change out (column mapping `none`, or type widening `false`), the compile exits 1 with `PHYS_PARAM_INVALID` and writes
+nothing, also with `--allow-destructive`. The same goes for column mapping newly set to `id`, or changed from `id` to
+`name`, whatever else changes: Databricks cannot switch an existing table either way.
 
 Keys that Databricks would drop on its own are dropped and added again: `RENAME COLUMN` takes the PK and FKs that use the
 column with it, and `DROP TABLE` the FKs that reference the table. Databricks does not document what a table rename does
