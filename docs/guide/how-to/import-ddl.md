@@ -56,14 +56,16 @@ In VS Code, the report is in the **STC** output channel.
 
 ## After the import
 
-1. **Rename objects and attributes** to words people use, [many at once](rename.md#rename-many-things-at-once) if you like. Table and column names that STC would not have made itself, such as `CustMaster`, are pinned, so they stay. Others, such as `loan`, change with the object. STC tells you when a rename changes one and lets you keep it: see [Rename an object or attribute](rename.md).
+1. **Rename objects and attributes** to words people use. In VS Code, a table with [all the names](rename.md#rename-many-things-at-once) opens after the import: type the new names next to the old ones. The tables and columns get the new names too. To do it later, close the table, and click **Names** in the toolbar when you are ready.
+
+   If you rename one thing at a time instead, table and column names that STC would not have made itself, such as `CustMaster`, are pinned, so they stay. Others, such as `loan`, change with the object. STC asks when a rename would change one: see [Rename an object or attribute](rename.md).
 2. **Add missing keys.** A table without a `PRIMARY KEY` gives an object without a key, and STC warns you with [TABLE_NO_PRIMARY_KEY](../reference/problem-codes.md#table_no_primary_key). Set [**Key**](../concepts/keys.md#business-key) on the attributes.
 3. **Add missing relationships.** STC makes one for each `FOREIGN KEY` in the file. If the column is already there, [use it as the foreign key](use-an-existing-attribute-as-foreign-key.md).
 4. **Compile and compare.** [Compile the model](compile-ddl.md) and check the SQL against the original.
 
 ## Let the tables follow the names in the model
 
-An import keeps the old table and column names, because your deployed tables have them. If you want new names in the database too, add `--unpin` to the import, or run [`stc unpin`](rename.md#remove-the-pins) later. This takes a legacy schema to clean names in four commands, with [the new names in a file](rename.md#rename-many-things-at-once):
+An import keeps the old table and column names, because your deployed tables have them. If you want new names in the database too, use the table of names in VS Code. In a terminal, add `--unpin` to the import, or run [`stc unpin`](rename.md#remove-the-pins) later. This takes a legacy schema to clean names in four commands, with [the new names in a file](rename.md#rename-many-things-at-once):
 
 <!-- file: names.csv -->
 ```csv

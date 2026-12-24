@@ -158,12 +158,11 @@ body { background: var(--stc-bg); color: var(--stc-fg); font-family: var(--stc-f
 .stc-overlays { position: absolute; top: 0; left: 0; z-index: 5; width: min(560px, calc(100% - 20px)); max-height: 60%; display: flex; flex-direction: column; pointer-events: none; }
 .stc-overlays > * { pointer-events: auto; box-shadow: 0 2px 8px var(--stc-shadow); }
 .stc-body > .stc-flow { flex: 1; position: relative; }
-/* One row that never wraps: controls keep their size, search and the model name give way first (#119). */
-.stc-toolbar { flex-wrap: nowrap; overflow-x: auto; white-space: nowrap; }
+/* Wraps when narrow, so every control stays in reach (#311). The message has a fixed base width, so its text never adds a row and moves the diagram (#119). */
+.stc-toolbar { flex-wrap: wrap; row-gap: 6px; white-space: nowrap; }
 .stc-toolbar > * { flex-shrink: 0; }
-.stc-toolbar > input[type='search'] { flex-shrink: 1; min-width: 90px; }
 .stc-toolbar > .stc-title, .stc-toolbar > .stc-notice { flex-shrink: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-.stc-toolbar > .stc-title { flex-shrink: 10; }
+.stc-toolbar > .stc-notice { flex: 1 1 8em; }
 .stc-depth { flex: none; display: flex; align-items: center; gap: 16px; height: 30px; padding: 0 10px; white-space: nowrap; border-top: 1px solid var(--stc-border); }
 .stc-depth input { width: 3em; }
 .stc-focus-note { display: flex; gap: 6px; min-width: 0; }
@@ -278,3 +277,20 @@ body { background: var(--stc-bg); color: var(--stc-fg); font-family: var(--stc-f
 .stc-field-warning { color: var(--stc-warn); font-size: 12px; margin: 2px 0; }
 .stc-tip { display: inline-block; margin-left: 4px; width: 1.2em; line-height: 1.2em; text-align: center; font-size: 11px; color: var(--stc-muted); border: 1px solid var(--stc-border); border-radius: 50%; cursor: help; }
 .stc-param-row { padding: 2px 0 6px 8px; border-left: 2px solid var(--stc-border); margin: 4px 0; }
+
+/* The table of names (#311). */
+.stc-names { flex: 1; min-width: 0; overflow: auto; padding: 0 16px 16px; }
+.stc-names-bar { position: sticky; top: 0; z-index: 1; padding: 8px 0; background: var(--stc-bg); border-bottom: 1px solid var(--stc-border); }
+.stc-names-bar h2 { margin: 0; font-size: 14px; }
+.stc-names-bar p { margin: 2px 0 6px; }
+.stc-names input, .stc-names button { box-sizing: border-box; padding: 2px 6px; font: inherit; color: var(--stc-fg); background: var(--stc-bg); border: 1px solid var(--stc-border); border-radius: 2px; }
+.stc-names input { width: 100%; scroll-margin: 160px 0 40px; }
+.stc-names input[aria-invalid='true'] { border-color: var(--stc-error-border); }
+.stc-names :focus-visible { outline: 2px solid var(--stc-accent); outline-offset: -1px; }
+.stc-names table { width: 100%; max-width: 900px; table-layout: fixed; border-collapse: collapse; }
+.stc-names th, .stc-names td { padding: 2px 6px; text-align: left; vertical-align: top; overflow-wrap: anywhere; }
+.stc-names tbody th { padding-top: 5px; font-weight: normal; }
+.stc-names tr.stc-names-object > * { background: var(--stc-header-bg); }
+.stc-names tr.stc-names-object > th { font-weight: 600; }
+.stc-names tr.stc-names-object .stc-muted { font-weight: normal; }
+.stc-names tr.stc-names-attribute > th { padding-left: 24px; }

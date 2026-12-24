@@ -1,10 +1,10 @@
 // Host side of the canvas protocol (ARCHITECTURE §9, Decision 11), free of the `vscode` module so it is unit-tested.
 // The TextDocument is the source of truth: the canvas sends op batches, the host applies them through core and
 // writes the result back as one minimal edit (one undo step), then posts fresh state.
-import { applyModelText, CODES, load, modelKind, validateText, type Diagnostic, type RegistryView } from '@stc/core';
+import { applyModelText, CODES, load, modelKind, renameMany, validateText, type Diagnostic, type NameRow, type RegistryView } from '@stc/core';
 import { vvlUsesElsewhere } from '@stc/core/query';
 import { problemText } from '@stc/canvas/problems';
-import type { CanvasToHost, GhostObject, HostToCanvas, ImportedVvl, StateMessage } from '@stc/canvas';
+import type { CanvasToHost, GhostObject, HostToCanvas, ImportedVvl, RenamedMessage, ShowMessage, StateMessage } from '@stc/canvas';
 import type { ModelDoc } from '@stc/schema';
 
 /** The parts of a TextDocument a session needs. */
@@ -104,7 +104,7 @@ export class Session {
   private queue: Promise<void> = Promise.resolve();
   private postedVersion = -1;
   private last: StateMessage | undefined;
-  private pendingLandscape = false;
+  private pendingView: ShowMessage['view'] | undefined;
 
   constructor(
     private readonly doc: SessionDoc,
@@ -119,13 +119,13 @@ export class Session {
     this.postedVersion = version;
     this.last = buildState(this.doc.getText(), version, registry);
     this.post(this.last);
-    if (this.pendingLandscape) this.showLandscape();
+    if (this.pendingView) this.show(this.pendingView);
   }
 
-  /** Asks the canvas for the landscape view; held until the canvas has had its first state. */
-  showLandscape(): void {
-    this.pendingLandscape = this.postedVersion < 0;
-    if (!this.pendingLandscape) this.post({ type: 'show', view: 'landscape' });
+  /** Asks the canvas for a view; held until the canvas has had its first state. */
+  show(view: ShowMessage['view']): void {
+    this.pendingView = this.postedVersion < 0 ? view : undefined;
+    if (!this.pendingView) this.post({ type: 'show', view });
   }
 
   /** For (debounced) document changes: skips the version an op batch already posted (the canvas's own echo). */
@@ -149,9 +149,37 @@ export class Session {
   /** Handles one canvas message; resolves once its effects (edit, posts) are done. */
   receive(message: CanvasToHost): Promise<void> {
     if (message.type === 'ready') return this.postState();
-    if (message.type !== 'ops') return Promise.resolve();
-    this.queue = this.queue.then(() => this.applyBatch(message.ops, message.baseVersion, message.physicalize));
+    if (message.type !== 'ops' && message.type !== 'renameAll') return Promise.resolve();
+    this.queue = this.queue.then(() =>
+      message.type === 'renameAll' ? this.renameAll(message.rows, message.baseVersion) : this.applyBatch(message.ops, message.baseVersion, message.physicalize),
+    );
     return this.queue;
+  }
+
+  /** The table of names: core's rename batch (tables and columns follow) as one edit, or the errors by row and no edit. */
+  private async renameAll(rows: readonly NameRow[], baseVersion: number): Promise<void> {
+    const answer = (...errors: RenamedMessage['errors']) => this.post({ type: 'renamed', errors });
+    const registry = await this.registry();
+    const text = this.doc.getText();
+    const loaded = load(text, modelKind);
+    if (baseVersion !== this.doc.version || !loaded.ok) {
+      answer({ message: 'The model changed in the meantime, so nothing was renamed. Try again.' });
+      return this.postState();
+    }
+    const plan = renameMany(loaded.doc, rows, true, { registry });
+    if (!plan.ok) return answer(...plan.errors);
+    const r = batchEdit(text, plan.ops, registry, 'required');
+    if (!r.ok) {
+      const errors = r.errors.flatMap((d): RenamedMessage['errors'] => {
+        const message = problemText(loaded.doc, d);
+        const lines = plan.linesOf(d);
+        return lines.length ? lines.map((line) => ({ line, message })) : [{ message }];
+      });
+      return answer(...errors);
+    }
+    if (r.edit && !(await this.doc.edit(r.edit.start, r.edit.end, r.edit.text))) answer({ message: 'The model could not be changed, so nothing was renamed. Try again.' });
+    else answer();
+    await this.postState();
   }
 
   private async applyBatch(ops: unknown, baseVersion: number, physicalize?: true | 'required'): Promise<void> {

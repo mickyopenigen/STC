@@ -8,9 +8,11 @@ The diagram webview for `*.model.json` (P1). It renders host state and emits mes
 |---|---|---|
 | host → canvas | `{ type: 'state', version, doc, diagnostics, registry?, physicalStale, ghosts? }` | The latest parse of the TextDocument. `doc: null` means the text is invalid, so the canvas shows `diagnostics` instead. `ghosts` holds `{ ref, object, path }` for each `<modelId>:<objectId>` ref the model's diagrams place, resolved from the registry; without it, ghost nodes show only the object id. |
 | host → canvas | `{ type: 'rejected', baseVersion, diagnostics }` | An op batch was refused. Fresh `state` follows. |
-| host → canvas | `{ type: 'show', view: 'landscape' }` | Switch to the landscape view (`STC: Open Registry Landscape`). View state only. |
+| host → canvas | `{ type: 'show', view: 'landscape' \| 'names' }` | Switch to the landscape view (`STC: Open Registry Landscape`) or the table of names (after an import). View state only. |
+| host → canvas | `{ type: 'renamed', errors }` | The answer to `renameAll`. No errors: every name changed, and fresh `state` follows. Otherwise nothing changed; each error is `{ line?, message }`, without `line` when it is about no row in particular. |
 | canvas → host | `{ type: 'ready' }` | The webview is listening. Reply with `state`. |
 | canvas → host | `{ type: 'ops', baseVersion, ops, physicalize? }` | One user action: one batch, one `WorkspaceEdit`, one undo step. Never targets physical elements (D23). `physicalize: true` (a diagnostic fix's flag) regenerates physical even for an empty or layout-only batch. |
+| canvas → host | `{ type: 'renameAll', baseVersion, rows }` | The table of names: `rows` are core's `NameRow`s with an element id as `old`. The host runs `renameMany`, so tables and columns follow and clashes are checked there: one `WorkspaceEdit`, one undo step. |
 | canvas → host | `{ type: 'goToSource', location }` | Reveal a model or registry location (`SourceLocation` from `@stc/core/query`). |
 | canvas → host | `{ type: 'openGuide', topic }` | Open the user guide at a topic: a key of `GUIDE_TOPICS` or a problem code (`src/view/guide.ts`). The host checks it with `isGuideTopic`. |
 | canvas → host | `{ type: 'generateSql', ids }` | Generate SQL for the selected objects (on Physical, tables), or for the whole model when `ids` is empty. The host works out the tables (`ddlForSelection` in `@stc/generators`). |
@@ -39,6 +41,7 @@ Every action posts one `ops` batch at the state's `version`; the host applies it
 
 | Action | Ops |
 |---|---|
+| **Names** (also opened after an import), then **Rename all** or Ctrl+Enter | A `renameAll` message instead of `ops`, with every line whose name was typed (`src/components/NamesTable.tsx`). Enter goes to the next line. Errors show next to their lines. Escape or **Close** keeps what was typed until the editor closes. |
 | Drag an object, ghost or physical table | `setLayout` with every shown node, snapped to the 20-unit grid; tables by `tbl_` ID (D65), never touching the `physical` section. Table nodes whose table no longer exists, and objects or tables the diagram's tags no longer select, are dropped. A drop within half a grid step of the start posts nothing. With no diagram, offers **New diagram** seeded with the dropped layout instead. |
 | **Auto-layout** (ELK layered, left to right, parents before children; a layout too wide for a screen wraps into rows) | `setLayout` for the chosen diagram; positions are grid-snapped and deterministic, and a re-run keeps the top-to-bottom order of what is drawn. With no diagram, offers **New diagram** seeded with the auto-layout instead. |
 | **New diagram**, then **Create diagram** | `addDiagram` with the name, the **Only show objects tagged** tags (comma-separated, trimmed and deduped; empty means every object) and every shown node it selects at its drawn place (plus the current diagram's nodes on other layers). Core assigns the `dgm_` id; the canvas switches to the new diagram when the host's state arrives. |

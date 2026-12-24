@@ -179,6 +179,7 @@ Planned target IDs: `ddl-databricks` (P3a); `noosphere-metric-view`, `noosphere-
 
 - The `TextDocument` is the source of truth. The canvas holds only view state: selection, viewport, and in-progress drag positions. It never applies ops locally.
 - One op batch becomes one `WorkspaceEdit`, which is one entry on VS Code's undo stack. That satisfies P1 acceptance criterion 6 without using inverse ops.
+- The table of names posts `{type:'renameAll', rows}` instead of ops: the host runs core's `renameMany`, applies the result as one batch and answers `{type:'renamed', errors}` by row.
 - Physical nodes are rendered with no edit affordances. The canvas has no op constructors for physical elements at all, so no path exists to edit them (P1 acceptance criterion 4).
 - Diagnostics with line ranges use `parse(text, {pointerMap:true})` from core (P1).
 
