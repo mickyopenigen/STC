@@ -4,7 +4,7 @@ import { useState } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { ReactFlowProvider, useConnection, useOptionsStore, type ConnectionInProgress } from '@xyflow/react';
-import { applyText, physicalize, type Diagnostic } from '@stc/core';
+import { applyText, physicalize, setIdentifying, type Diagnostic } from '@stc/core';
 import type { ModelDoc, ModelObject, ModelOpBatch } from '@stc/schema';
 import { AddRelationship } from '../src/components/AddRelationship.js';
 import { Canvas, CancelConnectOnEscape } from '../src/components/Canvas.js';
@@ -200,6 +200,53 @@ describe('drop resolution (#116)', () => {
       const t = loanTable(apply(product, ops(posted) as ModelOpBatch));
       expect(t.foreignKeys).toMatchObject([{ references: { table: 'tbl_account' } }]);
       expect(t.columns.find((c) => c.id === t.foreignKeys![0]!.columns[0])!.nullable).toBe(false);
+    });
+
+    describe("part of the child's key (#299)", () => {
+      const tick = (child = 'Loan') => screen.getByRole<HTMLInputElement>('checkbox', { name: `Part of ${child}'s key` });
+      const note = () => document.getElementById(tick().getAttribute('aria-describedby')!)!.textContent;
+
+      it('starts unticked; ticking is one batch and the box stays open; unticking gives the table it had before', () => {
+        const posted = dragTo('logical', 'obj_account', inNode('obj_loan', '.stc-row-name'));
+        expect([tick().checked, tick().disabled]).toEqual([false, false]);
+        const drawn = apply(product, ops(posted) as ModelOpBatch);
+        tick().focus();
+        fireEvent.click(tick());
+        expect(posted).toHaveLength(2);
+        expect(ops(posted).slice(1)).toEqual(setIdentifying(drawn, 'rel_loan_account', true));
+        expect([tick().checked, document.activeElement === tick()]).toEqual([true, true]);
+        expect(loanTable(apply(product, ops(posted) as ModelOpBatch)).primaryKey).toHaveLength(2);
+        fireEvent.click(tick());
+        expect(posted).toHaveLength(3);
+        expect([tick().checked, popover() !== null]).toEqual([false, true]);
+        const [before, after] = [loanTable(drawn), loanTable(apply(product, ops(posted) as ModelOpBatch))];
+        expect(after.primaryKey).toEqual(before.primaryKey);
+        const shape = (t: typeof before) => t.columns.map((c) => `${c.name} ${c.physicalType} ${c.nullable}`).sort();
+        expect(shape(after)).toEqual(shape(before));
+      });
+
+      it('names the new child after a swap', () => {
+        const posted = dragTo('logical', 'obj_loan', inNode('obj_account', '.stc-row-name'));
+        expect(tick('Account').checked).toBe(false);
+        fireEvent.click(screen.getByRole('button', { name: 'Swap direction' }));
+        fireEvent.click(tick('Loan'));
+        expect(tick('Loan').checked).toBe(true);
+        expect(loanTable(apply(product, ops(posted) as ModelOpBatch)).primaryKey).toHaveLength(2);
+      });
+
+      it('is off, with the reason, for a many-to-many link and for a parent without a key', () => {
+        dragTo('logical', 'obj_account', inNode('obj_loan', '.stc-row-name'));
+        fireEvent.change(screen.getByLabelText('How many Account each Loan belongs to'), { target: { value: 'zero or more' } });
+        expect([tick().disabled, note()]).toEqual([true, "A table of its own links Account and Loan, so neither holds the other's key."]);
+        cleanup();
+        const keyless = structuredClone(product);
+        keyless.settings.surrogateKey = { strategy: 'none' };
+        const account = keyless.objects.find((o) => o.id === 'obj_account')!;
+        delete account.physicalization;
+        for (const a of account.attributes) delete a.keyRole;
+        dragTo('logical', 'obj_account', inNode('obj_loan', '.stc-row-name'), DOT, keyless);
+        expect([tick().disabled, note()]).toEqual([true, 'Account has no key yet. Give it a primary key attribute first.']);
+      });
     });
 
     it('Swap is off, with the reason, when the drag started from an attribute row', () => {
