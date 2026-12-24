@@ -84,6 +84,19 @@ describe('Compile Databricks DDL', () => {
     expect(text).toBe(original);
   });
 
+  it('gives one script for selected objects, none when they have no table, and refuses errors the same way (#310)', async () => {
+    const view = (await workspaceRegistry(join(MODELS, 'product'), read))?.view;
+    const text = exampleText('product/product.model.json');
+    const some = (ids: string[], t = text) => {
+      const r = compileDdl(t, view, ids);
+      return r.ok ? r.artifacts.map((a) => a.path) : 'refused';
+    };
+    expect(some(['obj_loan'])).toEqual(['selection.sql']);
+    expect(some(['obj_gone'])).toEqual([]);
+    expect(some([])).toContain('deploy.sql');
+    expect(some(['obj_loan'], text.replace(/"formatVersion": "[^"]*"/, '"formatVersion": 7'))).toBe('refused');
+  });
+
   it('refuses a model with errors and returns them', () => {
     const text = exampleText('customer/customer.model.json').replace(/"formatVersion": "[^"]*"/, '"formatVersion": 7');
     const r = compileDdl(text, undefined);

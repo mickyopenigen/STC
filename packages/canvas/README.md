@@ -13,6 +13,7 @@ The diagram webview for `*.model.json` (P1). It renders host state and emits mes
 | canvas → host | `{ type: 'ops', baseVersion, ops, physicalize? }` | One user action: one batch, one `WorkspaceEdit`, one undo step. Never targets physical elements (D23). `physicalize: true` (a diagnostic fix's flag) regenerates physical even for an empty or layout-only batch. |
 | canvas → host | `{ type: 'goToSource', location }` | Reveal a model or registry location (`SourceLocation` from `@stc/core/query`). |
 | canvas → host | `{ type: 'openGuide', topic }` | Open the user guide at a topic: a key of `GUIDE_TOPICS` or a problem code (`src/view/guide.ts`). The host checks it with `isGuideTopic`. |
+| canvas → host | `{ type: 'generateSql', ids }` | Generate SQL for the selected objects (on Physical, tables), or for the whole model when `ids` is empty. The host works out the tables (`ddlForSelection` in `@stc/generators`). |
 
 ## Layers
 
@@ -56,6 +57,7 @@ Every action posts one `ops` batch at the state's `version`; the host applies it
 | Object properties: "**Loan references** [choose the parent]", then **Add relationship** | The object → object batch above, with the chosen object as the one side (the keyboard path). Typing filters the list: the exact name first, then names that start with the text, then the rest; Enter picks. The button is off until a parent is chosen. Once added, the relationship sentence and **Swap direction** show under the form, as where a link was dropped. |
 | Adding a relationship (drag or form) between two objects that already have one in either direction, or from an object to itself | Asks first, naming the existing relationships (#211). For an object linked to itself it also asks **What does the link mean?** (#285): a name typed there becomes the relationship's name in the same batch, with its id and any `fkOf` to match, so the column is right from the start and one undo removes it all. Left empty, the name stays "A A"; Enter in the empty field does nothing. A name without a letter or digit, or that makes the same column name as another relationship of the object, shows an error and posts nothing. Otherwise yes posts the batch unchanged; **Cancel** or `Escape` posts nothing. |
 | Click a box or attribute row | Selects it, and an open properties panel shows it; view state only. Focus stays on the node, so the shortcuts keep working |
+| **Generate SQL** | Posts `generateSql` with the selected boxes; no op. The tooltip says whether it is for the whole model or the selection |
 | Shift+click a box, or `Shift+Enter` on it | Adds it to the selection or takes it out; view state only. The top right then says how many are selected. **Change together** there, or Enter on one of them, opens one panel for all of them (below) |
 | Double-click a box or attribute row, Enter on it, or **⋯** | Opens its properties beside the diagram (below it when the canvas is narrow), with the focus in the panel; view state only |
 | Click a relationship edge | Selects it (view state only); double-click opens its properties |

@@ -90,7 +90,14 @@ export interface OpenGuideMessage {
   topic: GuideTopic;
 }
 
-export type CanvasToHost = ReadyMessage | OpsMessage | GoToSourceMessage | OpenGuideMessage;
+/** "Generate SQL": for the selected objects or tables, or for the whole model when `ids` is empty. The host works out the tables. */
+export interface GenerateSqlMessage {
+  type: 'generateSql';
+  /** `obj_` ids, or on the Physical layer `tbl_` ids; a box from another model has a qualified id. */
+  ids: readonly string[];
+}
+
+export type CanvasToHost = ReadyMessage | OpsMessage | GoToSourceMessage | OpenGuideMessage | GenerateSqlMessage;
 
 /** What the canvas needs from its host: VS Code's webview API, or a stub in the harness and tests. */
 export interface HostPort {

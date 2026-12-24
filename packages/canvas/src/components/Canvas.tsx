@@ -765,6 +765,20 @@ export function Canvas({ state, layer, onLayerChange, host, rejected, landscapeR
           </button>
         )}
         {doc && (
+          <button
+            type="button"
+            disabled={mode !== 'diagram'}
+            title={
+              selectedIds.length
+                ? `Open the SQL for the ${several ? `${selectedIds.length} ` : ''}selected ${layer === 'physical' ? 'table' : 'object'}${several ? 's' : ''} in a new tab`
+                : 'Write the SQL for the whole model to a folder. Select objects first to get the SQL for only those.'
+            }
+            onClick={() => host.post({ type: 'generateSql', ids: selectedIds })}
+          >
+            Generate SQL
+          </button>
+        )}
+        {doc && (
           <input
             ref={searchRef}
             type="search"
