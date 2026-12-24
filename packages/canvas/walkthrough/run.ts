@@ -592,7 +592,7 @@ const steps = {
     });
     const sec = page.getByRole('region', { name: 'Code list Loan Status' });
     const ok = (await sec.count()) === 1 && (await doc()).vvls.some((v) => v.id === 'vvl_loan_status') && !(await sec.innerText()).includes('vvl_');
-    return (ok ? PASS : FAIL)(`${ok ? 'Section with name input (no id shown) and an empty Code/Label/Status/Actions table.' : `section count ${await sec.count()}`}${rej ? ` Rejected ${rej}` : ''}`);
+    return (ok ? PASS : FAIL)(`${ok ? 'Section with name input (no id shown) and a line on how to type the first value.' : `section count ${await sec.count()}`}${rej ? ` Rejected ${rej}` : ''}`);
   },
   'vvl-values': async () => {
     let rej = '';
@@ -649,6 +649,36 @@ const steps = {
     await settle();
     const m = (await since(n)).find((x) => x.message.type === 'goToSource');
     return VSCODE(`The jump to JSON text is VS Code's. The canvas posted ${m ? JSON.stringify(m.message) : 'nothing'}.`);
+  },
+  'vvl-new-from-field': async () => {
+    const [before, start] = [await page.evaluate(() => window.stcLive.text()), await log()];
+    const at = () => page.evaluate(() => document.activeElement?.getAttribute('aria-label'));
+    await row('Loan', 'Principal').click();
+    await settle();
+    const rej = await act(() => pop().getByRole('button', { name: 'New code list…' }).click());
+    const opened = await at();
+    // No pauses: the second value is typed before the first is saved.
+    const rej2 = await act(async () => {
+      for (const [c, l, d] of [['SMALL', 'Small', 'Below the branch limit.'], ['LARGE', 'Large', 'Needs a second signature.']]) {
+        for (const text of [c, l]) {
+          await page.keyboard.type(text);
+          await page.keyboard.press('Tab');
+        }
+        await page.keyboard.type(d);
+        await page.keyboard.press('Enter');
+      }
+    });
+    const [ended, inView] = [await at(), await page.getByLabel('New code for Principal').evaluate((e) => e.getBoundingClientRect().bottom <= e.closest('.stc-panel').getBoundingClientRect().bottom)];
+    const list = (await doc()).vvls.find((v) => v.name === 'Principal');
+    const attached = (await attr('Loan', 'Principal')).vvlRef === list?.id;
+    const values = list?.values.map((x) => `${x.code}/${x.label}/${x.description}`).join('; ');
+    const batches = (await since(start)).filter((m) => m.dir === 'out' && m.message.type === 'ops').length;
+    await page.evaluate(() => document.activeElement.blur());
+    for (let i = 0; i < 3; i++) await page.keyboard.press('Control+z');
+    await settle();
+    const undone = (await page.evaluate(() => window.stcLive.text())) === before;
+    const ok = opened === 'New code for Principal' && ended === opened && inView && attached && batches === 3 && undone && !rej && !rej2 && values === 'SMALL/Small/Below the branch limit.; LARGE/Large/Needs a second signature.';
+    return (ok ? PASS : FAIL)(`Cursor in "${opened}", after typing in "${ended}" (in view: ${inView}); values ${values}; attached ${attached}; ${batches} batches, three undos restore the model: ${undone}${rej + rej2 ? `; rejected ${rej}${rej2}` : ''}.`);
   },
   'vvl-deprecate': async () => {
     const rej = await act(() => page.getByRole('button', { name: 'Deprecate DEFAULTED' }).click());
