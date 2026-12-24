@@ -46,6 +46,7 @@ Every problem STC reports has a code. This page says what each one means and how
 | [SCHEMA_INVALID](#schema_invalid) | error | The document does not match its JSON Schema. |
 | [SUPERTYPE_INVALID](#supertype_invalid) | error | An object supertype names an object that does not exist, or the supertype chain loops back to the object. |
 | [TABLE_NO_COLUMNS](#table_no_columns) | error | An object has no attributes and gets no columns another way, so its table would have no columns. |
+| [TABLE_NO_PRIMARY_KEY](#table_no_primary_key) | warning | An object has no primary-key attribute and no surrogate key, so its table has no primary key. |
 | [TAG_UNDECLARED](#tag_undeclared) | warning | An object tag is not in the declared tag list settings.tags. |
 | [VVL_CODE_DUPLICATE](#vvl_code_duplicate) | error | A code list has the same code twice. |
 | [VVL_CODE_UNKNOWN](#vvl_code_unknown) | error | An Expr compares an attribute that has a code list with a code that is not in the list. |
@@ -450,6 +451,16 @@ An object has no attributes and gets no columns another way, so its table would 
 A database table needs at least one column, so STC cannot generate a table for an object that has none. You can still save the model and add the attributes later; only validate, physicalize and compile stop. Add an attribute; its name and type can change later. If the object is a kind of another object, set its supertype: with a table per kind, its table then gets the key of that object, even when the kind adds nothing of its own. If the parent is explicitly stored with pattern 1:1, its kinds do not get its key: remove that pattern or set it to subtype.split. An object that is only in the conceptual layer gets no table, so it needs no attributes.
 
 This is an error: STC refuses the change or the compile until it is fixed.
+
+## TABLE_NO_PRIMARY_KEY
+
+An object has no primary-key attribute and no surrogate key, so its table has no primary key.
+
+**Fix:** Set Key to Primary on the attributes that identify one row, or give the object a surrogate key. Or set settings.diagnostics.TABLE_NO_PRIMARY_KEY to off.
+
+Without a primary key nothing in the table tells one row from another, so a load cannot update a row or notice that it loaded one twice, and no other table can reference it. Foreign keys do not count: they point at rows of other tables. The table is still valid, so this is a warning. Set Key to Primary on the attribute, or the set of attributes, that identifies one row. If there is none, give the object a surrogate key, a column that your load fills with a unique value. If the table is meant to have no key, such as a raw log, set settings.diagnostics.TABLE_NO_PRIMARY_KEY to off, which turns the warning off for the whole model. Where a missing key stops STC from generating the tables, for example because a relationship points at the object, you get that error instead.
+
+This is a warning. To hide it for one model, set the code to `off` in [`settings.diagnostics`](../concepts/models-and-layers.md#model-settings).
 
 ## TAG_UNDECLARED
 

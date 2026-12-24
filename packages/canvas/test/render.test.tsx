@@ -58,6 +58,29 @@ describe('Canvas', () => {
     expect(screen.getByTitle('Allowed values (Country): GB')).toBeTruthy();
   });
 
+  it('primary, alternate and foreign keys have their own labelled shapes, and a key that is both shows both', () => {
+    const doc = structuredClone(exampleModel('customer'));
+    const [a, b, c] = doc.objects[0]!.attributes;
+    Object.assign(a!, { keyRole: 'primary', fkOf: { relationship: doc.relationships[0]!.id } });
+    Object.assign(b!, { keyRole: 'alternate', fkOf: undefined });
+    Object.assign(c!, { keyRole: undefined, fkOf: { relationship: doc.relationships[0]!.id } });
+    const { unmount } = render(<Canvas state={stateFor(doc)} layer="logical" onLayerChange={() => {}} host={fakeHost().host} />);
+    const icons = (row: Element | null | undefined) => [...row!.querySelectorAll('.stc-row-key svg')];
+    const labels = (row: Element | null | undefined) => icons(row).map((i) => i.getAttribute('aria-label'));
+    const attr = (id: string) => document.querySelector(`[data-attr="${id}"]`);
+    expect([a, b, c].map((x) => labels(attr(x!.id)))).toEqual([['primary key', 'foreign key'], ['alternate key'], ['foreign key']]);
+    const shapes = [...icons(attr(a!.id)), ...icons(attr(b!.id))].map((i) => i.innerHTML.replace(/<title>.*<\/title>/, ''));
+    expect(new Set(shapes).size).toBe(3);
+    unmount();
+
+    const t = doc.physical.find((x) => x.foreignKeys?.length)!;
+    t.primaryKey = [...t.foreignKeys![0]!.columns];
+    render(<Canvas state={stateFor(doc)} layer="physical" onLayerChange={() => {}} host={fakeHost().host} />);
+    const table = [...document.querySelectorAll('[role="group"]')].find((e) => e.getAttribute('aria-label') === `Table ${t.name} (read-only)`)!;
+    const at = t.columns.findIndex((x) => x.id === t.primaryKey![0]);
+    expect(labels(table.querySelectorAll('.stc-rows > li')[at])).toEqual(['primary key', 'foreign key']);
+  });
+
   it('layer toggle is a labelled radio group that reports the chosen layer', () => {
     const onLayerChange = vi.fn();
     render(<Canvas state={stateFor(exampleModel('customer'))} layer="logical" onLayerChange={onLayerChange} host={fakeHost().host} />);
