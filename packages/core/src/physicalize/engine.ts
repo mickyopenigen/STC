@@ -143,7 +143,7 @@ export function physicalize(model: ModelDoc, registry?: RegistryView, patterns: 
       }
       if (sk) return bySk(sk);
       if (!e.foreign) unkeyed.add(e.table.id);
-      ctx.invalid(c.path, c.source, `${c.source} references ${e.object.id}, which has no primary key or surrogate key; add a key attribute or a settings.surrogateKey strategy.`, `Give ${e.object.id} a primary key (Key: primary) or a surrogate-key strategy.`);
+      ctx.invalid(c.path, c.source, noKeyMessage(c.source, e.object.id), `Give ${e.object.id} a primary key (Key: primary) or a surrogate-key strategy.`);
       return undefined;
     };
     const from = withKeys(c.from);
@@ -425,6 +425,20 @@ function emptyTables(model: ModelDoc, tables: readonly PhysicalObject[], ctx: Ph
   }
 }
 
+/** What a relationship to a table without a key is reported with. */
+export const noKeyMessage = (source: string, objectId: string): string => `${source} references ${objectId}, which has no primary key or surrogate key; add a key attribute or a settings.surrogateKey strategy.`;
+
+/** The model's kind of surrogate key for `o`, else a number, as for history. None when its column name is unusable or one of `taken`. */
+export function surrogateKeyFix(model: ModelDoc, o: ModelObject, taken: readonly string[]): Fix[] {
+  const p = o.physicalization;
+  const standard = model.settings.surrogateKey;
+  const strategy = standard && standard.strategy !== 'none' ? standard.strategy : 'identity';
+  const surrogateKey = { ...standard, ...p?.params?.surrogateKey, strategy };
+  const name = surrogateKey.name ?? physicalName(`${o.name} sk`, model.settings.namingStandard);
+  if (taken.some((c) => c.toLowerCase() === name.toLowerCase()) || namingProblem(name, model.settings.namingStandard)?.code === 'NAMING_VIOLATION') return [];
+  return [{ title: `Give ${o.name} a surrogate key that your load fills`, ops: [{ op: 'setPhysicalization', target: o.id, physicalization: { pattern: patternOf(o, model.objects), ...p, params: { ...p?.params, surrogateKey } } }], physicalize: true }];
+}
+
 /**
  * A table without a primary key (D84). Left out where another diagnostic reports the same cause: no columns, history or a
  * table per kind without a key (both errors, the latter on the parent), and `reported`, the tables a relationship points at.
@@ -442,15 +456,7 @@ function keylessTables(model: ModelDoc, tables: readonly PhysicalObject[], repor
     if (only && alternates.length === 1 && only.nullable !== true) {
       fixes.push({ title: `Make ${only.name} the primary key of ${o.name}`, ops: [{ op: 'updateAttribute', id: only.id, set: { keyRole: 'primary' } }], physicalize: true });
     }
-    // The model's kind of surrogate key, else a number, as for history. Not when its column name is unusable or taken.
-    const p = o.physicalization;
-    const standard = model.settings.surrogateKey;
-    const strategy = standard && standard.strategy !== 'none' ? standard.strategy : 'identity';
-    const surrogateKey = { ...standard, ...p?.params?.surrogateKey, strategy };
-    const name = surrogateKey.name ?? physicalName(`${o.name} sk`, model.settings.namingStandard);
-    if (!t.columns.some((c) => c.name.toLowerCase() === name.toLowerCase()) && namingProblem(name, model.settings.namingStandard)?.code !== 'NAMING_VIOLATION') {
-      fixes.push({ title: `Give ${o.name} a surrogate key that your load fills`, ops: [{ op: 'setPhysicalization', target: o.id, physicalization: { pattern: '1:1', ...p, params: { ...p?.params, surrogateKey } } }], physicalize: true });
-    }
+    fixes.push(...surrogateKeyFix(model, o, t.columns.map((c) => c.name)));
     ctx.diags.push(diag('TABLE_NO_PRIMARY_KEY', `/objects/${i}`, o.id, `${o.name} has no primary key, so nothing in its table tells one row from another.`, `Set Key to Primary on the attribute (or attributes) that identify one row, and add one if it is missing. Or give ${o.name} a surrogate key.`, fixes));
   }
 }
@@ -479,13 +485,15 @@ export function unchecked(): Diagnostic {
   return diag('REF_CROSS_UNCHECKED', '/physical', null, 'The physical section has tables from registry links; without a registry it cannot be checked or regenerated.', 'Run with --registry so the link tables can be checked and regenerated.');
 }
 
+export const blockedHint = (blocking: Diagnostic): string => `Fix ${blocking.code} at ${blocking.path} first: stc physicalize refuses while it stands.`;
+
 /**
  * While `blocking` (an engine error) stands, physicalize refuses, so the drift diagnostics point at it instead of
  * offering a physicalize fix that would do nothing (#117).
  */
 function drift(doc: ModelDoc, fresh: PhysicalObject[], kind: DocumentKind<ModelDoc, never>, blocking?: Diagnostic): Diagnostic[] {
   const remedy = (hint: string): [string, Fix[]] =>
-    blocking ? [`Fix ${blocking.code} at ${blocking.path} first: stc physicalize refuses while it stands.`, []] : [hint, [PHYSICALIZE]];
+    blocking ? [blockedHint(blocking), []] : [hint, [PHYSICALIZE]];
   const at = new Map<string, string>();
   doc.physical.forEach((t, i) => {
     at.set(t.id, `/physical/${i}`);

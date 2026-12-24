@@ -769,16 +769,17 @@ describe('subtypes (#147, plain words #152)', () => {
       expect(batch()).toEqual(edit.setPhysicalization('obj_loan', { pattern: '1:1' }));
     });
 
-    it("shows core's PHYS_PARAM_INVALID for a keyless versioned split supertype next to the control, in plain words", () => {
+    it("shows core's PHYS_PARAM_INVALID for a keyless versioned split supertype once, at the key, in plain words", () => {
       const doc = product(...subtype('obj_account'), ...keep('obj_account', 'subtype.split'), ...edit.setField('attribute', 'att_account_number', 'keyRole', undefined));
       const diagnostics = physicalize(doc).diagnostics;
       expect(diagnostics.some((d) => d.code === 'PHYS_PARAM_INVALID' && d.path === '/objects/0')).toBe(true);
       // The panel directly: on the canvas, the node's error badge changes the header text selectObject matches.
       render(<PropertiesPanel doc={doc} selection={{ kind: 'object', id: 'obj_account' }} select={() => {}} emit={() => {}} diagnostics={diagnostics} />);
-      const region = screen.getByRole('region', { name: 'Physicalization' });
-      expect(region.querySelector('.stc-field-error')!.textContent).toBe(
-        'Account keeps history, so each of its kinds links to it by its key, and it has none. Set Key to Primary on an attribute, or set Keep history to No.',
-      );
+      const shown = [...document.querySelectorAll('.stc-field-error')];
+      expect(shown.map((e) => e.textContent)).toEqual([
+        'Error: Account keeps history, so each of its kinds links to it by its key, and it has none. Set Key to Primary on an attribute, or set Keep history to No.',
+      ]);
+      expect(shown[0]!.closest('.stc-field-invalid')!.textContent).toContain('Key:');
     });
   });
 

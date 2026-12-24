@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { applyOps, load, modelKind, physicalize, physicalizeText, setIdentifying, validateText, type Diagnostic } from '@stc/core';
+import { applyOps, load, modelKind, physicalize, physicalizeText, serialize, setIdentifying, validateText, type Diagnostic } from '@stc/core';
 import type { ModelDoc, ModelOpBatch } from '@stc/schema';
 import { Canvas } from '../src/components/Canvas.js';
 import type { CanvasToHost, StateMessage } from '../src/protocol.js';
@@ -115,6 +115,73 @@ describe('canvas problems', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Regenerate the tables' }));
     expect(posted).toEqual([{ type: 'ops', baseVersion: 7, ops: [], physicalize: true }]);
   });
+});
+
+// #313: the cause first, a button that fixes it, and the field it is about.
+describe('a missing key', () => {
+  const opened = (ops: unknown[], pick?: string) => {
+    const r = applyOps(exampleModel('product'), ops as ModelOpBatch, modelKind);
+    if (!r.ok) throw new Error(JSON.stringify(r.errors));
+    const diagnostics = validateText('model', serialize(r.doc, modelKind), { gate: 'validate' });
+    const posted: CanvasToHost[] = [];
+    const state: StateMessage = { type: 'state', version: 1, doc: r.doc, diagnostics, registry: exampleRegistry, physicalStale: false };
+    const view = render(<Canvas state={state} layer="logical" onLayerChange={() => {}} host={{ post: (m) => void posted.push(m) }} />);
+    const drawer = view.container.querySelector<HTMLDetailsElement>('details.stc-problems')!;
+    if (pick) fireEvent.click(within(drawer).getAllByRole('button', { name: new RegExp(pick) })[0]!);
+    return { posted, diagnostics, drawer, doc: r.doc };
+  };
+  const unkeyed = [{ op: 'updateAttribute', id: 'att_account_number', unset: ['keyRole'] }];
+
+  it('is one problem with the errors it causes folded under it, and folding them leaves the list open', () => {
+    const { drawer, diagnostics } = opened(unkeyed);
+    const errors = diagnostics.filter((x) => x.severity === 'error').length;
+    expect(errors).toBeGreaterThan(2);
+    expect(within(drawer).getByLabelText('1 error')).toBeTruthy();
+    const more = drawer.querySelector<HTMLDetailsElement>('.stc-problem-follow-ons')!;
+    expect(more.open).toBe(false);
+    expect(more.querySelector('summary')!.textContent).toBe(`${errors} errors caused by this`);
+    expect(more.querySelectorAll('li')).toHaveLength(errors);
+    more.open = false;
+    fireEvent(more, new Event('toggle'));
+    expect(drawer.open).toBe(true);
+  });
+
+  it('has a button that makes the attribute the key again, in one batch', () => {
+    const { posted } = opened(unkeyed);
+    fireEvent.click(screen.getByRole('button', { name: 'Make Account number the key of Account' }));
+    expect(posted).toEqual([{ type: 'ops', baseVersion: 1, ops: [{ op: 'updateAttribute', id: 'att_account_number', set: { keyRole: 'primary' } }], physicalize: true }]);
+  });
+
+  it('lets the user choose when it is not clear, and choosing alone changes nothing', () => {
+    const { posted, doc } = opened([
+      { op: 'addObject', id: 'obj_region', name: 'Region', layers: ['logical'], attributes: [{ name: 'Code', logicalType: 'string' }, { name: 'Label', logicalType: 'string' }] },
+      { op: 'addRelationship', id: 'rel_r', name: 'Region accounts', from: 'obj_region', to: 'obj_account', cardinality: '1:N' },
+    ]);
+    const label = doc.objects.find((o) => o.id === 'obj_region')!.attributes[1]!.id;
+    const make = screen.getByRole<HTMLButtonElement>('button', { name: 'Make it the key' });
+    expect(make.disabled).toBe(true);
+    fireEvent.change(screen.getByLabelText('Key of Region'), { target: { value: '1' } });
+    expect(posted).toEqual([]);
+    fireEvent.click(make);
+    expect(posted).toMatchObject([{ ops: [{ op: 'updateAttribute', id: label, set: { keyRole: 'primary' } }], physicalize: true }]);
+  });
+
+  it('marks the Key line of the object, with the text beside it', () => {
+    opened(unkeyed, 'Account has no key');
+    const line = document.querySelector('.stc-panel .stc-field-invalid')!;
+    expect(line.textContent).toContain('Key: ');
+    expect(line.textContent).toContain('Error: Account has no key, so relationships cannot point to it.');
+  });
+});
+
+it('marks the field an error is about, readable without colour (#313)', () => {
+  setup([d('error', '/objects/0/attributes/1/logicalType', { message: 'Not a type.' }), d('warning', '/objects/0/attributes/1/name')]);
+  fireEvent.click(screen.getByRole('button', { name: /Not a type/ }));
+  const panel = screen.getByRole('dialog', { name: 'Properties' });
+  const marked = [...panel.querySelectorAll('[aria-invalid="true"]')];
+  expect(marked).toHaveLength(1); // the warning marks nothing
+  expect(marked[0]!.closest('.stc-field')!.querySelector('label')!.textContent).toBe('Type');
+  expect(marked[0]!.getAttribute('aria-describedby')!.split(' ').map((id) => document.getElementById(id)!.textContent).join(' ')).toContain('Error: Not a type.');
 });
 
 // #207: names, not ids, pointers or decision numbers.
