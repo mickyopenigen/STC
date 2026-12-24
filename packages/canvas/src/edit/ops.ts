@@ -272,9 +272,29 @@ export function setHistory(doc: ModelDoc, ids: readonly string[], history: Objec
   return keeping(doc, ops as ModelOpBatch);
 }
 
+/** A new, empty code list named after the attribute and attached to it, as one batch (#312); `ref` is the id it gets. */
+export function newCodeList(doc: ModelDoc, a: Pick<Attribute, 'id' | 'name'>): { ref: string; ops: ModelOpBatch } {
+  const name = unusedName(a.name, doc.vvls.map((v) => v.name));
+  const ref = uniqueId('vvl', name, new Set(doc.vvls.map((v) => v.id)));
+  return { ref, ops: [{ op: 'addVvl', id: ref, name }, { op: 'assignVvl', attributeId: a.id, vvlRef: ref }] };
+}
+
+/** `CODE<tab>Label<tab>Description` in parts; a tab never enters a code or a label. */
+export function splitValue(line: string): { code: string; label: string; description: string } {
+  const [code = '', label = '', ...description] = line.split('\t').map((s) => s.trim());
+  return { code, label, description: description.filter(Boolean).join(' ') };
+}
+
+export const addVvlValue = (vvlId: string, code: string, label: string, description: string): ModelOp => ({
+  op: 'addVvlValue',
+  vvlId,
+  code,
+  ...(label || description ? { fields: { ...(label ? { label } : {}), ...(description ? { description } : {}) } } : {}),
+});
+
 /**
- * Pasted lines as one batch: "CODE - Label" (spaces around the dash), CODE<tab>Label, or a code alone. A tab wins
- * over a dash. Lines that cannot be added (no code, or a code already listed or repeated) come back in `skipped`.
+ * Pasted lines as one batch: "CODE - Label" (spaces around the dash), CODE<tab>Label<tab>Description, or a code alone.
+ * A tab wins over a dash. Lines that cannot be added (no code, or a code already listed or repeated) come back in `skipped`.
  */
 export function addVvlValues(v: Pick<Vvl, 'id' | 'values'>, text: string): { ops: ModelOp[]; skipped: string[] } {
   const listed = new Set(v.values.map((x) => x.code));
@@ -283,15 +303,13 @@ export function addVvlValues(v: Pick<Vvl, 'id' | 'values'>, text: string): { ops
   const skipped: string[] = [];
   for (const line of text.split(/\r\n|\r|\n/)) {
     if (!line.trim()) continue;
-    const sep = /\t/.exec(line) ?? /(?:^|\s)[-–—](?:\s|$)/.exec(line);
-    const code = (sep ? line.slice(0, sep.index) : line).trim();
-    const label = sep ? line.slice(sep.index + sep[0].length).trim().replace(/\t+/g, ' ') : '';
+    const { code, label, description } = splitValue(line.includes('\t') ? line : line.replace(/(?:^|\s)[-–—](?:\s|$)/, '\t'));
     if (!code) skipped.push(`"${line.trim()}" (no code)`);
     else if (listed.has(code)) skipped.push(`${code} (already in the list)`);
     else if (added.has(code)) skipped.push(`${code} (repeated)`);
     else {
       added.add(code);
-      ops.push({ op: 'addVvlValue', vvlId: v.id, code, ...(label ? { fields: { label } } : {}) });
+      ops.push(addVvlValue(v.id, code, label, description));
     }
   }
   return { ops, skipped };

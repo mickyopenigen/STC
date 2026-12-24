@@ -280,10 +280,10 @@ export function Canvas({ state, layer, onLayerChange, host, rejected, landscapeR
   const namesButton = useRef<HTMLButtonElement>(null);
   const [showVvls, setShowVvls] = useState(false);
   // The VVL a pill click opened the panel at; a fresh object per click, so a second click on it scrolls again.
-  const [vvlFocus, setVvlFocus] = useState<{ ref: string }>();
-  const showVvl = useCallback((ref: string) => {
+  const [vvlFocus, setVvlFocus] = useState<{ ref: string; typing?: boolean }>();
+  const showVvl = useCallback((ref: string, typing = false) => {
     setShowVvls(true);
-    setVvlFocus({ ref });
+    setVvlFocus({ ref, typing });
   }, []);
   // What the properties panel shows; the highlighted node is the selected object or the selected attribute's object.
   const [selection, select] = useState<CanvasSelection>(null);
@@ -619,6 +619,9 @@ export function Canvas({ state, layer, onLayerChange, host, rejected, landscapeR
   const queue = (ops: ModelOp[], done: (ok: boolean) => void) => {
     if (waiting.current.push({ ops, done }) === 1) post(ops);
   };
+  /** Code list edits come fast (Tab, Enter), so they wait their turn. One still waiting is not sent twice: the second would change nothing, and the host does not answer that. */
+  const editList = (ops: ModelOp[]) =>
+    new Promise<boolean>((done) => (waiting.current.some((w) => JSON.stringify(w.ops) === JSON.stringify(ops)) ? done(true) : queue(ops, done)));
   boxEditsNow.current = {
     openRow: (id) => {
       if (!localObject(id) || layer !== 'logical') return;
@@ -1045,7 +1048,7 @@ export function Canvas({ state, layer, onLayerChange, host, rejected, landscapeR
                 {selection?.kind === 'objects' ? (
                   <ObjectsPanel doc={doc!} ids={selection.ids} emit={emit} layer={layer} />
                 ) : (
-                  <PropertiesPanel key={cancels} doc={doc!} selection={selection} select={(s) => choose(s, s ? 'focus' : undefined)} emit={emit} diagnostics={state.diagnostics} layer={layer} />
+                  <PropertiesPanel key={cancels} doc={doc!} selection={selection} select={(s) => choose(s, s ? 'focus' : undefined)} emit={emit} addCodeList={(ref, ops) => void editList(ops).then((ok) => ok && showVvl(ref, true))} diagnostics={state.diagnostics} layer={layer} />
                 )}
               </div>
             )}
@@ -1060,7 +1063,7 @@ export function Canvas({ state, layer, onLayerChange, host, rejected, landscapeR
           <VvlManager
             doc={doc}
             editable
-            emit={emit}
+            emit={editList}
             goTo={(location) => host.post({ type: 'goToSource', location })}
             {...(importedVvls ? { imported: importedVvls } : {})}
             {...(state?.vvlUsesElsewhere ? { usesElsewhere: state.vvlUsesElsewhere } : {})}

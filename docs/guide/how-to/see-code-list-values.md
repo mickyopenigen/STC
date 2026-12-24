@@ -1,12 +1,12 @@
 # See a code list's values
 
-On the canvas, point at the list's name on the attribute row. A note shows "Allowed values" and the codes. Click it to see the labels too.
+On the canvas, point at the list's name on the attribute row. A note shows "Allowed values" and the codes. Click it to see the labels and descriptions too.
 
 This works the same for a list that comes from another model.
 
 ## All the lists in a model
 
-Press **Code lists** at the top of the canvas. Each list shows its codes, labels and status, and under **Used by** the attributes that use it. Lists from other models are under **Imported from other models (read-only)**.
+Press **Code lists** at the top of the canvas. Each list shows its codes, labels, descriptions and status, and under **Used by** the attributes that use it. Lists from other models are under **Imported from other models (read-only)**.
 
 ## In a terminal
 

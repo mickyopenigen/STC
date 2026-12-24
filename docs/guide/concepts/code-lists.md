@@ -6,9 +6,14 @@ To look up the values of a list, see [See a code list's values](../how-to/see-co
 
 ## Make a list
 
-1. Press **Code lists** at the top of the canvas.
-2. Type a name in **New code list name** and press **Add code list**.
-3. Type a **Code** and a **Label** and press **Add value**. To add many at once, paste one `CODE - Label` on each line and press **Add values**.
+The quickest way is from the attribute that needs it:
+
+1. Open the attribute and press **New code list…** under **Code list**. The list takes the attribute's name, is attached to it, and opens with the cursor in the **Code** box. One undo takes both back.
+2. Type the code, Tab, the label, Tab, the description, then Enter. The cursor goes back to **Code** for the next value. Label and description are optional.
+
+To make a list without an attribute, press **Code lists** at the top of the canvas, type a name in **New code list name** and press **Add code list**.
+
+To add many values at once, paste them into **Add several values** and press **Add values**. Write one `CODE - Label` on each line, or copy rows from a spreadsheet with the code, label and description in three columns.
 
 In a terminal:
 
@@ -18,7 +23,7 @@ $ stc add vvl product/product.model.json "Loan status" --values ACTIVE,CLOSED,DE
 Added vvl_loan_status.
 ```
 
-The code is what the table stores. The label is what people read.
+The code is what the table stores. The label is its short display name. The description says what the value means. Labels and descriptions stay in the model: the SQL uses only the codes.
 
 ## Attach it to an attribute
 
