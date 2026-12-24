@@ -1456,10 +1456,9 @@ try {
     if (await page.getByText('The physical layer is out of date').count()) seen.stale.push(item.id);
     const [all, dim] = [await page.locator('.react-flow__node').count(), await page.locator('.react-flow__node.stc-dim').count()];
     if (all && dim === all) note('Every box is dimmed: the selection is an element that is not on this layer.');
-    // #119: boxes never overlap, and the toolbar stays one row.
+    // #119: boxes never overlap.
     const boxes = await page.locator('.react-flow__node').evaluateAll((ns) => ns.map((n) => [n.dataset.id, n.getBoundingClientRect().toJSON()]));
     for (const [j, [a, ra]] of boxes.entries()) for (const [b, rb] of boxes.slice(j + 1)) if (overlap(ra, rb)) note(`Boxes ${a} and ${b} overlap.`);
-    if ((await toolbar().evaluate((e) => e.clientHeight)) > 40) note('The toolbar wraps to more than one row.');
     if (seen.fits.includes(item.id)) observed += ' (Pressed Fit View: a node was off-screen.)';
     if (seen.notes.length) observed += ` ${seen.notes.splice(0).join(' ')}`;
     if (problems.length) observed += ` Console: ${problems.splice(0).join(' | ')}`;

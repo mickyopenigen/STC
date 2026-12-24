@@ -158,12 +158,11 @@ body { background: var(--stc-bg); color: var(--stc-fg); font-family: var(--stc-f
 .stc-overlays { position: absolute; top: 0; left: 0; z-index: 5; width: min(560px, calc(100% - 20px)); max-height: 60%; display: flex; flex-direction: column; pointer-events: none; }
 .stc-overlays > * { pointer-events: auto; box-shadow: 0 2px 8px var(--stc-shadow); }
 .stc-body > .stc-flow { flex: 1; position: relative; }
-/* One row that never wraps: controls keep their size, search and the model name give way first (#119). */
-.stc-toolbar { flex-wrap: nowrap; overflow-x: auto; white-space: nowrap; }
+/* Wraps when narrow, so every control stays in reach (#311). The message has a fixed base width, so its text never adds a row and moves the diagram (#119). */
+.stc-toolbar { flex-wrap: wrap; row-gap: 6px; white-space: nowrap; }
 .stc-toolbar > * { flex-shrink: 0; }
-.stc-toolbar > input[type='search'] { flex-shrink: 1; min-width: 90px; }
 .stc-toolbar > .stc-title, .stc-toolbar > .stc-notice { flex-shrink: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-.stc-toolbar > .stc-title { flex-shrink: 10; }
+.stc-toolbar > .stc-notice { flex: 1 1 8em; }
 .stc-depth { flex: none; display: flex; align-items: center; gap: 16px; height: 30px; padding: 0 10px; white-space: nowrap; border-top: 1px solid var(--stc-border); }
 .stc-depth input { width: 3em; }
 .stc-focus-note { display: flex; gap: 6px; min-width: 0; }
