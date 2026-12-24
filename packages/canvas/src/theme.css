@@ -144,6 +144,12 @@ body { background: var(--stc-bg); color: var(--stc-fg); font-family: var(--stc-f
 .stc-field textarea.stc-longtext { font-family: inherit; font-size: inherit; }
 .stc-sentence { line-height: 2; }
 .stc-field-error { color: var(--stc-error-border); font-size: 12px; }
+/* A field an error is about: marked beside the text that says so, so colour is not needed to find it. */
+.stc-field.stc-field-invalid { border-left: 3px solid var(--stc-error-border); padding-left: 6px; }
+.stc-panel .stc-field-invalid :is(input, select, textarea)[aria-invalid='true'] { border: 2px solid var(--stc-error-border); }
+/* A tick box draws no border of its own. */
+.stc-panel .stc-field-invalid input[type='checkbox'][aria-invalid='true'] { box-shadow: 0 0 0 2px var(--stc-error-border); }
+.stc-panel p.stc-field-error { margin: 0; }
 .stc-panel-list { margin: 0; padding-left: 18px; }
 .stc-panel-list li { display: flex; gap: 4px; align-items: center; margin: 2px 0; }
 .stc-panel-list li > :first-child { flex: 1; }
@@ -271,7 +277,9 @@ body { background: var(--stc-bg); color: var(--stc-fg); font-family: var(--stc-f
 .stc-problems ul { margin: 0; padding-left: 14px; }
 .stc-problems li { margin: 2px 0; }
 .stc-problem-hint { color: var(--stc-muted); }
-.stc-problem-fixes { display: inline-flex; gap: 6px; margin-left: 6px; }
+.stc-problem-fixes { display: inline-flex; flex-wrap: wrap; gap: 6px; margin-left: 6px; }
+.stc-problem-key { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 4px 0; }
+.stc-problem-follow-ons { margin: 2px 0; color: var(--stc-muted); }
 
 /* Physicalization params form (#150). */
 .stc-field-warning { color: var(--stc-warn); font-size: 12px; margin: 2px 0; }

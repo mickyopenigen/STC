@@ -86,4 +86,4 @@ Double-click an attribute to open it.
 
 ## How one object becomes a table
 
-An object needs nothing else to get a table. To change how the table is made, open the object, then **Advanced**, then **Physicalization**, and choose a **Pattern**. `1:1` means one table for this object. It has nothing to do with one-to-one relationships. The options for names, columns and clustering appear once a pattern is set. The surrogate key and **Keep history** need no pattern: they are at the top, next to the object's key.
+An object needs nothing else to get a table. To change how the table is made, open the object, then **Advanced**, then **Physicalization**, and choose a **Pattern**. `1:1` means one table for this object. It has nothing to do with one-to-one relationships. The options for names, columns and clustering appear once a pattern is set. The surrogate key and **Keep history** need no pattern: they are under **Key and history**.

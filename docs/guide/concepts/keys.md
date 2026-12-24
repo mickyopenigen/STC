@@ -56,7 +56,7 @@ STC creates the column. Neither STC nor the database fills it: [your load writes
 
 Because the table keeps history, or the model asks for surrogate keys, and no other table references it yet. On **Physical**, point at the column's **PK** tag: it says **Not referenced by any table yet**.
 
-It is still the table's primary key. If you do not want it, open the object and, under **Surrogate key**, set **Key kind** to **None**. A table that keeps history is then keyed by the business key plus `valid_from`, and STC warns you with [SCD2_NO_SURROGATE](../reference/problem-codes.md#scd2_no_surrogate).
+It is still the table's primary key. If you do not want it, open the object and, under **Key and history**, set **Key kind** to **None**. A table that keeps history is then keyed by the business key plus `valid_from`, and STC warns you with [SCD2_NO_SURROGATE](../reference/problem-codes.md#scd2_no_surrogate).
 
 The other way to get an unused `_sk` column is a relationship set to use the [business key](../how-to/join-on-the-business-key.md).
 

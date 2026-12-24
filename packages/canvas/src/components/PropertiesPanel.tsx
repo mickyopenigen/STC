@@ -1,7 +1,7 @@
 // Properties and physicalization side panel for the selected object, attribute or relationship. It reads
 // the model from props and emits one op batch per commit; it never changes the model itself.
-import { useId, useMemo, useRef, useState, type ReactNode } from 'react';
-import { fkMappings, identifyingBlocked, patternOf, rootOf, setIdentifying, type FkMapping } from '@stc/core/query';
+import { createContext, useContext, useId, useMemo, useRef, useState, type ReactNode } from 'react';
+import { fkMappings, identifyingBlocked, patternOf, problemsOf, rootOf, setIdentifying, type FkMapping } from '@stc/core/query';
 import type { Layer, LogicalType, ModelDoc, ModelObject, ModelOpBatch, ObjectPhysicalization, Relationship, RelationshipPhysicalization } from '@stc/schema';
 import type { Diagnostic } from '@stc/core';
 import * as edit from '../edit/ops.js';
@@ -21,7 +21,7 @@ const RELATIONSHIP_PARAMS_EXAMPLE = { fkReferences: 'businessKey' };
 
 /** The keys shown in the Advanced section. */
 const ADVANCED_KEYS: ReadonlySet<string> = new Set(['physicalization', ...[...objectFields([]), ...attributeFields([])].filter((d) => d.advanced).map((d) => d.key)]);
-/** Physicalization settings shown at the top of an object's panel (#313), not in Advanced. */
+/** Physicalization settings shown under Key and history (#313), not in Advanced. */
 const ON_TOP = ['physicalization/history', 'physicalization/params/surrogateKey'] as const;
 
 /** Length applies only to string, precision and scale only to decimal (model schema); other types hide them. */
@@ -58,11 +58,20 @@ export function parseField(kind: FieldKind, text: string): { value: unknown } | 
   }
 }
 
-/** One labelled field. Tick boxes and selects commit on change; text commits on blur or Enter, and only when the value changed. */
-export function Field({ def, value, onCommit }: { def: FieldDef; value: unknown; onCommit(value: unknown): void }) {
+/** What the errors at a place in the model (a JSON pointer, or anything below it) say, for the field that shows it (#313). */
+const FieldErrors = createContext<(path: string) => string[]>(() => []);
+
+/** One labelled field, marked when an error is about `path`. Tick boxes and selects commit on change; text commits on blur or Enter, and only when the value changed. */
+export function Field({ def, value, path, onCommit }: { def: FieldDef; value: unknown; path?: string; onCommit(value: unknown): void }) {
   const id = useId();
   const helpId = `${id}-help`;
   const [error, setError] = useState<string | null>(null);
+  const errorsAt = useContext(FieldErrors);
+  const found = path === undefined ? [] : errorsAt(path);
+  const errorId = `${id}-error`;
+  const invalid = error !== null || found.length > 0;
+  /** Set on every control, so the mark and its text are read out with the field. */
+  const aria = { 'aria-invalid': invalid || undefined, 'aria-describedby': [def.help && helpId, invalid && errorId].filter(Boolean).join(' ') || undefined };
   const shown = format(def.kind, value);
   const commit = (text: string) => {
     const r = parseField(def.kind, text);
@@ -74,11 +83,11 @@ export function Field({ def, value, onCommit }: { def: FieldDef; value: unknown;
   let input;
   if (def.kind === 'bool') {
     // Unticked is unset, never a stored false.
-    input = <input id={id} type="checkbox" aria-describedby={def.help && helpId} checked={value === true} disabled={def.disabled} onChange={(e) => onCommit(e.target.checked || undefined)} />;
+    input = <input id={id} type="checkbox" {...aria} checked={value === true} disabled={def.disabled} onChange={(e) => onCommit(e.target.checked || undefined)} />;
   } else if (typeof def.kind === 'object') {
     const { options } = def.kind;
     input = (
-      <select id={id} aria-describedby={def.help && helpId} value={shown} onChange={(e) => commit(e.target.value)}>
+      <select id={id} {...aria} value={shown} onChange={(e) => commit(e.target.value)}>
         {!def.required && <option value="">{def.unsetLabel ?? '(not set)'}</option>}
         {options.map(([v, l]) => (
           <option key={v} value={v}>
@@ -90,12 +99,13 @@ export function Field({ def, value, onCommit }: { def: FieldDef; value: unknown;
     );
   } else if (def.kind === 'json') {
     const placeholder = def.example === undefined ? undefined : `e.g. ${JSON.stringify(def.example)}`;
-    input = <textarea id={id} key={shown} className="stc-json" defaultValue={shown} rows={3} placeholder={placeholder} onBlur={(e) => commit(e.target.value)} />;
+    input = <textarea id={id} {...aria} key={shown} className="stc-json" defaultValue={shown} rows={3} placeholder={placeholder} onBlur={(e) => commit(e.target.value)} />;
   } else if (def.kind === 'longtext') {
     // Enter commits like a one-line field; Shift+Enter starts a new line.
     input = (
       <textarea
         id={id}
+        {...aria}
         key={shown}
         className="stc-longtext"
         defaultValue={shown}
@@ -112,6 +122,7 @@ export function Field({ def, value, onCommit }: { def: FieldDef; value: unknown;
     input = (
       <input
         id={id}
+        {...aria}
         key={shown}
         defaultValue={shown}
         onBlur={(e) => commit(e.target.value)}
@@ -125,7 +136,7 @@ export function Field({ def, value, onCommit }: { def: FieldDef; value: unknown;
     );
   }
   return (
-    <div className="stc-field">
+    <div className={`stc-field${invalid ? ' stc-field-invalid' : ''}`}>
       <span>
         {def.kind === 'bool' && input} <label htmlFor={id}>{def.label}</label>
         {def.help && <Tip text={def.help} />}
@@ -141,20 +152,21 @@ export function Field({ def, value, onCommit }: { def: FieldDef; value: unknown;
           {def.help && <span id={helpId}>{def.help}</span>} <LearnMore topic={def.guide} about={def.label} />
         </div>
       )}
-      {error && (
-        <div className="stc-field-error" role="alert">
-          {error}
+      {invalid && (
+        <div id={errorId} className="stc-field-error" role={error ? 'alert' : undefined}>
+          {error ?? found.map((text) => `Error: ${text}`).join(' ')}
         </div>
       )}
     </div>
   );
 }
 
-function Fields({ defs, values, onCommit }: { defs: FieldDef[]; values: object; onCommit(key: string, value: unknown): void }) {
+/** `at`: the pointer of the element whose fields these are. */
+function Fields({ defs, values, at, onCommit }: { defs: FieldDef[]; values: object; at: string; onCommit(key: string, value: unknown): void }) {
   return (
     <>
       {defs.map((d) => (
-        <Field key={d.key} def={d} value={(values as Record<string, unknown>)[d.key]} onCommit={(v) => onCommit(d.key, v)} />
+        <Field key={d.key} def={d} value={(values as Record<string, unknown>)[d.key]} path={`${at}/${d.key === 'history' ? 'physicalization/history' : d.key}`} onCommit={(v) => onCommit(d.key, v)} />
       ))}
     </>
   );
@@ -184,6 +196,7 @@ const hasHistory = (p: ObjectPhysicalization | undefined): boolean => p?.history
 /** Pattern, a form for its params (#150) and the same params as JSON. Objects need a pattern; a relationship with neither uses the default (D61). */
 function PhysicalizationEditor({
   target,
+  at,
   value,
   patterns,
   patternRequired,
@@ -195,6 +208,8 @@ function PhysicalizationEditor({
   children,
 }: {
   target: string;
+  /** The pointer of the physicalization. */
+  at: string;
   value: ObjectPhysicalization | RelationshipPhysicalization | undefined;
   patterns: readonly string[];
   patternRequired: boolean;
@@ -232,6 +247,7 @@ function PhysicalizationEditor({
             guide: patterns.some((p) => p in PATTERN_LABELS) ? 'object.pattern' : undefined,
           }}
           value={pattern}
+          path={`${at}/pattern`}
           onCommit={(p) => set(p, value?.params)}
         />
       )}
@@ -301,7 +317,7 @@ function Group({ m, ignored, children }: { m: ParamMeta; ignored: boolean; child
 }
 
 /** A list param: one row of controls per item, and a new row that is added once its required controls are filled. */
-function RecordList({ m, cols, rows, ignored, onChange }: { m: ParamMeta; cols: FieldDef[]; rows: Params[] | undefined; ignored: boolean; onChange(rows: Params[] | undefined): void }) {
+function RecordList({ m, at, cols, rows, ignored, onChange }: { m: ParamMeta; at: string; cols: FieldDef[]; rows: Params[] | undefined; ignored: boolean; onChange(rows: Params[] | undefined): void }) {
   const [draft, setDraft] = useState<Params>({});
   const list = rows ?? [];
   const optional = cols.filter((c) => !c.required);
@@ -318,7 +334,7 @@ function RecordList({ m, cols, rows, ignored, onChange }: { m: ParamMeta; cols: 
       {list.map((row, i) => (
         <div key={i} className="stc-param-row">
           {cols.map((c) => (
-            <Field key={c.key} def={{ ...c, label: `${m.title}, row ${i + 1}: ${c.label}`, help: undefined }} value={row[c.key]} onCommit={(v) => onChange(list.map((r, j) => (j === i ? put(r, c.key, v) : r)))} />
+            <Field key={c.key} def={{ ...c, label: `${m.title}, row ${i + 1}: ${c.label}`, help: undefined }} value={row[c.key]} path={`${at}/${i}/${c.key}`} onCommit={(v) => onChange(list.map((r, j) => (j === i ? put(r, c.key, v) : r)))} />
           ))}
           <button
             type="button"
@@ -363,7 +379,7 @@ function AttributePicker({ m, object, value, ignored, onChange }: { m: ParamMeta
 }
 
 /** The surrogate key, beside the key it stands in for (#313). Setting one on an object without a pattern also writes the pattern it has now, in the same batch. */
-function SurrogateKey({ doc, object, ignored, emit }: { doc: ModelDoc; object: ModelObject; ignored: boolean; emit(ops: ModelOpBatch): void }) {
+function SurrogateKey({ doc, object, at, ignored, emit }: { doc: ModelDoc; object: ModelObject; at: string; ignored: boolean; emit(ops: ModelOpBatch): void }) {
   const { params: old, ...phys } = object.physicalization ?? { pattern: patternOf(object, doc.objects) };
   const sk = (old as Params | undefined)?.surrogateKey as { strategy: string; name?: string } | undefined;
   const m = objectParams.surrogateKey;
@@ -373,8 +389,8 @@ function SurrogateKey({ doc, object, ignored, emit }: { doc: ModelDoc; object: M
   };
   return (
     <Group m={m} ignored={ignored}>
-      <Field def={sub(m, 'strategy', { options: Object.entries(KEY_KINDS) }, { unsetLabel: DEFAULT })} value={sk?.strategy} onCommit={(v) => set(v === undefined ? undefined : { ...sk, strategy: v })} />
-      {sk && sk.strategy !== 'none' && <Field def={sub(m, 'name', 'text')} value={sk.name} onCommit={(v) => set(put(sk, 'name', v))} />}
+      <Field def={sub(m, 'strategy', { options: Object.entries(KEY_KINDS) }, { unsetLabel: DEFAULT })} value={sk?.strategy} path={`${at}/strategy`} onCommit={(v) => set(v === undefined ? undefined : { ...sk, strategy: v })} />
+      {sk && sk.strategy !== 'none' && <Field def={sub(m, 'name', 'text')} value={sk.name} path={`${at}/name`} onCommit={(v) => set(put(sk, 'name', v))} />}
     </Group>
   );
 }
@@ -383,7 +399,7 @@ function SurrogateKey({ doc, object, ignored, emit }: { doc: ModelDoc; object: M
  * Object params but the surrogate key. Only those the pattern uses are offered (the rest would draw PHYS_PARAM_IGNORED); one that is set
  * anyway stays shown with that warning. `via`: the supertype's subtype.* pattern that realizes this object, if any.
  */
-function ObjectParamsForm({ object, via, onChange }: { object: ModelObject; via: string | undefined; onChange(p: Params | undefined): void }) {
+function ObjectParamsForm({ object, at, via, onChange }: { object: ModelObject; at: string; via: string | undefined; onChange(p: Params | undefined): void }) {
   const pattern = object.physicalization?.pattern ?? '1:1';
   const params = (object.physicalization?.params ?? {}) as Params;
   // Mirrors core's PHYS_PARAM_IGNORED checks (one-to-one.ts, subtype.ts); test/params.test.tsx checks them against core.
@@ -397,26 +413,27 @@ function ObjectParamsForm({ object, via, onChange }: { object: ModelObject; via:
     <>
       {show('tableName') && (
         <>
-          <Field def={{ key: 'tableName', label: m.tableName.title, kind: 'text', help: m.tableName.description, guide: m.tableName.guide }} value={params.tableName} onCommit={set('tableName')} />
+          <Field def={{ key: 'tableName', label: m.tableName.title, kind: 'text', help: m.tableName.description, guide: m.tableName.guide }} value={params.tableName} path={`${at}/tableName`} onCommit={set('tableName')} />
           {!uses('tableName') && <Ignored m={m.tableName} />}
         </>
       )}
       {show('scd2') && (
         <Group m={m.scd2} ignored={!uses('scd2')}>
           {['validFrom', 'validTo', 'isCurrent'].map((f) => (
-            <Field key={f} def={sub(m.scd2, f, 'text')} value={(params.scd2 as Params | undefined)?.[f]} onCommit={(v) => set('scd2')(orUnset(put(params.scd2 as Params, f, v)))} />
+            <Field key={f} def={sub(m.scd2, f, 'text')} value={(params.scd2 as Params | undefined)?.[f]} path={`${at}/scd2/${f}`} onCommit={(v) => set('scd2')(orUnset(put(params.scd2 as Params, f, v)))} />
           ))}
         </Group>
       )}
       {show('discriminatorColumn') && (
         <>
-          <Field def={{ key: 'discriminatorColumn', label: m.discriminatorColumn.title, kind: 'text', help: m.discriminatorColumn.description, guide: m.discriminatorColumn.guide }} value={params.discriminatorColumn} onCommit={set('discriminatorColumn')} />
+          <Field def={{ key: 'discriminatorColumn', label: m.discriminatorColumn.title, kind: 'text', help: m.discriminatorColumn.description, guide: m.discriminatorColumn.guide }} value={params.discriminatorColumn} path={`${at}/discriminatorColumn`} onCommit={set('discriminatorColumn')} />
           {!uses('discriminatorColumn') && <Ignored m={m.discriminatorColumn} />}
         </>
       )}
       {show('columns') && (
         <RecordList
           m={m.columns}
+          at={`${at}/columns`}
           cols={[sub(m.columns, 'attr', { options: attrs }, { required: true }), sub(m.columns, 'physicalName', 'text'), sub(m.columns, 'physicalType', 'text')]}
           rows={params.columns as Params[] | undefined}
           ignored={!uses('columns')}
@@ -426,6 +443,7 @@ function ObjectParamsForm({ object, via, onChange }: { object: ModelObject; via:
       {show('auditColumns') && (
         <RecordList
           m={m.auditColumns}
+          at={`${at}/auditColumns`}
           cols={[sub(m.auditColumns, 'name', 'text', { required: true }), sub(m.auditColumns, 'logicalType', opts(edit.LOGICAL_TYPES), { required: true })]}
           rows={params.auditColumns as Params[] | undefined}
           ignored={!uses('auditColumns')}
@@ -438,6 +456,7 @@ function ObjectParamsForm({ object, via, onChange }: { object: ModelObject; via:
       {show('tableProperties') && (
         <RecordList
           m={m.tableProperties}
+          at={`${at}/tableProperties`}
           cols={[sub(m.tableProperties, 'key', 'text', { required: true }), sub(m.tableProperties, 'value', 'text', { required: true })]}
           rows={params.tableProperties as Params[] | undefined}
           ignored={!uses('tableProperties')}
@@ -449,7 +468,7 @@ function ObjectParamsForm({ object, via, onChange }: { object: ModelObject; via:
 }
 
 /** Relationship params; the FK choice previews its columns from `fk` (fkMappings, #145). */
-function RelationshipParamsForm({ rel, fk, onChange }: { rel: Relationship; fk: FkMapping | undefined; onChange(p: Params | undefined): void }) {
+function RelationshipParamsForm({ rel, at, fk, onChange }: { rel: Relationship; at: string; fk: FkMapping | undefined; onChange(p: Params | undefined): void }) {
   const params = (rel.physicalization?.params ?? {}) as Params;
   const bridged = rel.physicalization?.pattern === 'bridge' || rel.cardinality === 'M:N';
   const uses = (k: string) => (k === 'tableName' || k === 'auditColumns' ? bridged : true);
@@ -478,6 +497,7 @@ function RelationshipParamsForm({ rel, fk, onChange }: { rel: Relationship; fk: 
           guide: m.fkReferences.guide,
         }}
         value={params.fkReferences}
+        path={`${at}/fkReferences`}
         onCommit={set('fkReferences')}
       />
       {lines.length > 0 && <p className="stc-muted">Result: {lines.join('; ')}</p>}
@@ -491,6 +511,7 @@ function RelationshipParamsForm({ rel, fk, onChange }: { rel: Relationship; fk: 
                   key={`${e.end}-${p.references.column}`}
                   def={{ key: 'name', label: `Column referencing ${e.table}.${p.references.column}`, kind: 'text' }}
                   value={pins.find(pinOf(e.end, attr))?.name}
+                  path={pins.some(pinOf(e.end, attr)) ? `${at}/fkColumns/${pins.findIndex(pinOf(e.end, attr))}` : undefined}
                   onCommit={(v) => pinName(e.end, attr, v)}
                 />
               );
@@ -500,13 +521,14 @@ function RelationshipParamsForm({ rel, fk, onChange }: { rel: Relationship; fk: 
       )}
       {show('tableName') && (
         <>
-          <Field def={{ key: 'tableName', label: m.tableName.title, kind: 'text', help: m.tableName.description, guide: m.tableName.guide }} value={params.tableName} onCommit={set('tableName')} />
+          <Field def={{ key: 'tableName', label: m.tableName.title, kind: 'text', help: m.tableName.description, guide: m.tableName.guide }} value={params.tableName} path={`${at}/tableName`} onCommit={set('tableName')} />
           {!uses('tableName') && <Ignored m={m.tableName} />}
         </>
       )}
       {show('auditColumns') && (
         <RecordList
           m={m.auditColumns}
+          at={`${at}/auditColumns`}
           cols={[sub(m.auditColumns, 'name', 'text', { required: true }), sub(m.auditColumns, 'logicalType', opts(edit.LOGICAL_TYPES), { required: true })]}
           rows={params.auditColumns as Params[] | undefined}
           ignored={!uses('auditColumns')}
@@ -658,7 +680,20 @@ export interface PropertiesPanelProps {
   layer?: ViewLayer;
 }
 
-export function PropertiesPanel({ doc, selection, select, emit, addCodeList, diagnostics = [], layer }: PropertiesPanelProps) {
+export function PropertiesPanel(props: PropertiesPanelProps) {
+  const { doc, diagnostics } = props;
+  const errorsAt = useMemo(() => {
+    const errors = (diagnostics ?? []).filter((d) => d.severity === 'error');
+    return (path: string) => [...new Set(errors.filter((d) => d.path === path || d.path.startsWith(`${path}/`)).map((d) => problemText(doc, d)))];
+  }, [doc, diagnostics]);
+  return (
+    <FieldErrors.Provider value={errorsAt}>
+      <Panel {...props} />
+    </FieldErrors.Provider>
+  );
+}
+
+function Panel({ doc, selection, select, emit, addCodeList, diagnostics = [], layer }: PropertiesPanelProps) {
   // Whether Advanced is open; kept from object to object while the panel is open.
   const [advanced, setAdvanced] = useState(false);
   /**
@@ -681,6 +716,8 @@ export function PropertiesPanel({ doc, selection, select, emit, addCodeList, dia
   // A physicalize run: only per model or relationship change, not per render (drags re-render the panel).
   const fk = useMemo(() => (rel ? fkMappings(doc).get(rel.id) : undefined), [doc, rel]);
 
+  const problems = useMemo(() => problemsOf(doc, diagnostics), [doc, diagnostics]);
+
   /** The one Advanced section of a panel. A problem inside is never left folded away or hidden: `problem`, or an error at one of its fields under `path`. */
   const advancedSection = (path: string, children: ReactNode, problem = false) => {
     const shown =
@@ -700,7 +737,8 @@ export function PropertiesPanel({ doc, selection, select, emit, addCodeList, dia
 
   if (object) {
     const [nameField, ...moreFields] = objectFields(supertypeOptions(doc, object.id));
-    const physProblems = diagnostics.filter((d) => d.code === 'PHYS_PARAM_INVALID' && d.objectId === object.id && d.path === `/objects/${doc.objects.indexOf(object)}`);
+    const at = `/objects/${doc.objects.indexOf(object)}`;
+    const noKey = problems.find((p) => p.missingKey && p.cause.objectId === object.id)?.cause;
     const toggleLayer = (l: Layer, on: boolean) => {
       const layers = (['conceptual', 'logical'] as const).filter((x) => (x === l ? on : object.layers.includes(x)));
       if (layers.length) emit(edit.setLayers(object.id, layers as [Layer, ...Layer[]]));
@@ -708,7 +746,7 @@ export function PropertiesPanel({ doc, selection, select, emit, addCodeList, dia
     const phys = object.physicalization;
     /** Conceptual leaves out how tables are stored (#206), except to show an error there. */
     const onTop = (p: (typeof ON_TOP)[number]) =>
-      layer !== 'conceptual' || diagnostics.some((d) => d.severity === 'error' && d.path.startsWith(`/objects/${doc.objects.indexOf(object)}/${p}`));
+      layer !== 'conceptual' || diagnostics.some((d) => d.severity === 'error' && d.path.startsWith(`${at}/${p}`));
     /**
      * D70: the root of the kind tree decides how every level is stored. Subtype patterns are offered only on a root
      * that has kinds; any kind, at any level, gets only 1:1 (#147, SPEC Subtypes). `via`: the root's subtype.* pattern
@@ -747,21 +785,29 @@ export function PropertiesPanel({ doc, selection, select, emit, addCodeList, dia
         >
           Delete object
         </button>
-        <Fields defs={[nameField!]} values={object} onCommit={setField} />
+        <Fields defs={[nameField!]} values={object} at={at} onCommit={setField} />
+        <section className="stc-panel-section" aria-label="Key and history">
+          <h3>Key and history</h3>
+          {/* Read-only: the key is set per attribute (Key: Primary), D67. */}
+          <p className={`stc-field${noKey?.severity === 'error' ? ' stc-field-invalid' : ''}`}>
+            Key: {object.attributes.filter((a) => a.keyRole === 'primary').map((a) => a.name).join(', ') || '(none: set Key to Primary on an attribute)'}
+            {noKey && (
+              <span className={noKey.severity === 'error' ? 'stc-field-error' : 'stc-field-warning'}>
+                {noKey.severity === 'error' ? 'Error' : 'Warning'}: {problemText(doc, noKey)}
+              </span>
+            )}
+          </p>
+          {/* A stored kind shares its parent's key; one set there anyway stays shown with the warning. */}
+          {(!via || phys?.params?.surrogateKey !== undefined) && onTop(ON_TOP[1]) && <SurrogateKey doc={doc} object={object} at={`${at}/${ON_TOP[1]}`} ignored={via !== undefined} emit={emit} />}
+          {/* D68: anywhere but on a rolled-up kind, whose supertype decides; one set there anyway stays shown so it can be turned off. */}
+          {(via !== 'subtype.rollup' || hasHistory(phys)) && onTop(ON_TOP[0]) && (
+            <Field def={moreFields.find((d) => d.key === 'history')!} value={phys?.history} path={`${at}/${ON_TOP[0]}`} onCommit={(v) => emit(edit.setHistory(doc, [object.id], v as ObjectPhysicalization['history']))} />
+          )}
+        </section>
         <section className="stc-panel-section" aria-label="Attributes">
           <h3>Attributes</h3>
           {/* Above the list, so it stays in view however many attributes there are. */}
           <AddAttributeForm objectId={object.id} emit={emit} />
-          {/* Read-only: the key is set per attribute (Key: Primary), D67. */}
-          <p className="stc-field">
-            Key: {object.attributes.filter((a) => a.keyRole === 'primary').map((a) => a.name).join(', ') || '(none: set Key to Primary on an attribute)'}
-          </p>
-          {/* A stored kind shares its parent's key; one set there anyway stays shown with the warning. */}
-          {(!via || phys?.params?.surrogateKey !== undefined) && onTop(ON_TOP[1]) && <SurrogateKey doc={doc} object={object} ignored={via !== undefined} emit={emit} />}
-          {/* D68: anywhere but on a rolled-up kind, whose supertype decides; one set there anyway stays shown so it can be turned off. */}
-          {(via !== 'subtype.rollup' || hasHistory(phys)) && onTop(ON_TOP[0]) && (
-            <Field def={moreFields.find((d) => d.key === 'history')!} value={phys?.history} onCommit={(v) => emit(edit.setHistory(doc, [object.id], v as ObjectPhysicalization['history']))} />
-          )}
           <ol className="stc-panel-list">
             {object.attributes.map((a) => (
               <li key={a.id}>
@@ -807,7 +853,7 @@ export function PropertiesPanel({ doc, selection, select, emit, addCodeList, dia
             </div>
           )}
         </section>
-        <Fields defs={moreFields.filter((d) => !d.advanced && d.key !== 'history')} values={object} onCommit={setField} />
+        <Fields defs={moreFields.filter((d) => !d.advanced && d.key !== 'history')} values={object} at={at} onCommit={setField} />
         <TagSuggestions doc={doc} object={object} diagnostics={diagnostics} onAdd={(t) => emit(edit.setField('object', object.id, 'tags', [...(object.tags ?? []), t]))} />
         {notice?.id === object.id && (!notice.split || doc.objects.some((o) => o.id === notice.split && storesKinds(o))) && (
           <p className="stc-muted" role="status">
@@ -823,14 +869,14 @@ export function PropertiesPanel({ doc, selection, select, emit, addCodeList, dia
           ))}
         </fieldset>
         {advancedSection(
-          `/objects/${doc.objects.indexOf(object)}`,
+          at,
           <>
-            <Fields defs={moreFields.filter((d) => d.advanced)} values={object} onCommit={setField} />
-            <PhysicalizationEditor target={object.id} value={phys} patterns={patterns} patternRequired defaultPattern={byDefault === '1:1' ? undefined : byDefault} fixedPattern={via && '1:1'}
+            <Fields defs={moreFields.filter((d) => d.advanced)} values={object} at={at} onCommit={setField} />
+            <PhysicalizationEditor target={object.id} at={`${at}/physicalization`} value={phys} patterns={patterns} patternRequired defaultPattern={byDefault === '1:1' ? undefined : byDefault} fixedPattern={via && '1:1'}
               example={OBJECT_PARAMS_EXAMPLE}
               // Only for another pattern, which can bring the root's history to a kind: params may be unchecked JSON.
               emit={(ops) => (ops.some((o) => o.op === 'setPhysicalization' && o.physicalization?.pattern !== phys?.pattern) ? emitKeeping : emit)(ops)}
-              form={(setParams) => <ObjectParamsForm key={object.id} object={object} via={via} onChange={setParams} />}
+              form={(setParams) => <ObjectParamsForm key={object.id} object={object} at={`${at}/physicalization/params`} via={via} onChange={setParams} />}
             >
               {via && (
                 <p className="stc-muted">
@@ -844,7 +890,8 @@ export function PropertiesPanel({ doc, selection, select, emit, addCodeList, dia
               )}
               {ownPattern && phys && (
                 <div className="stc-field-warning" role="note">
-                  {problemText(doc, ownPattern)}{' '}
+                  {/* An error is said at the pattern itself, when that is shown. */}
+                  {(ownPattern.severity !== 'error' || via) && problemText(doc, ownPattern)}{' '}
                   <button
                     type="button"
                     onClick={() => emit(isKind ? edit.toOneToOne(object.id, phys) : (ownPattern.fixes![0]!.ops as ModelOpBatch))}
@@ -853,14 +900,9 @@ export function PropertiesPanel({ doc, selection, select, emit, addCodeList, dia
                   </button>
                 </div>
               )}
-              {physProblems.map((d, i) => (
-                <p key={i} className="stc-field-error">
-                  {problemText(doc, d)}
-                </p>
-              ))}
             </PhysicalizationEditor>
           </>,
-          physProblems.length > 0 || ownPattern !== undefined,
+          ownPattern !== undefined,
         )}
       </aside>
     );
@@ -882,6 +924,7 @@ export function PropertiesPanel({ doc, selection, select, emit, addCodeList, dia
     const fields = attributeFields(vvls)
       .filter((d) => appliesTo(d.key, attribute.logicalType))
       .map((d) => (d.key === 'vvlRef' ? { ...d, action: { label: 'New code list…', run: newList } } : d.key === 'nullable' && inKey && required ? { ...d, disabled: true, help: 'Part of the key, so always required.' } : d));
+    const at = `/objects/${doc.objects.indexOf(owner)}/attributes/${owner.attributes.indexOf(attribute)}`;
     const setField = (k: string, v: unknown) =>
       emit(k === 'logicalType' ? edit.setType(attribute, v as LogicalType) : edit.setField('attribute', attribute.id, k, k === 'nullable' && v && !inKey ? false : k === 'nullable' ? undefined : v));
     return (
@@ -897,10 +940,10 @@ export function PropertiesPanel({ doc, selection, select, emit, addCodeList, dia
         >
           Delete attribute
         </button>
-        <Fields defs={fields.filter((d) => !d.advanced)} values={{ ...attribute, nullable: required }} onCommit={setField} />
+        <Fields defs={fields.filter((d) => !d.advanced)} values={{ ...attribute, nullable: required }} at={at} onCommit={setField} />
         {advancedSection(
-          `/objects/${doc.objects.indexOf(owner)}/attributes/${owner.attributes.indexOf(attribute)}`,
-          <Fields defs={fields.filter((d) => d.advanced)} values={attribute} onCommit={setField} />,
+          at,
+          <Fields defs={fields.filter((d) => d.advanced)} values={attribute} at={at} onCommit={setField} />,
         )}
       </aside>
     );
@@ -908,6 +951,7 @@ export function PropertiesPanel({ doc, selection, select, emit, addCodeList, dia
 
   if (rel) {
     const objects: Options = doc.objects.map((o) => [o.id, o.name] as const);
+    const at = `/relationships/${doc.relationships.indexOf(rel)}`;
     return (
       <aside key={rel.id} className="stc-panel" aria-label={`Properties of relationship ${rel.name}`}>
         {cameFrom && <Breadcrumb object={cameFrom} kind="relationship" name={rel.name} select={select} />}
@@ -924,13 +968,13 @@ export function PropertiesPanel({ doc, selection, select, emit, addCodeList, dia
         <section className="stc-panel-section" aria-label="In a sentence">
           <SentenceEditor rel={rel} from={objectName(doc, rel.from)} to={objectName(doc, rel.to)} emit={emit} />
         </section>
-        <Fields defs={relationshipFields(objects)} values={rel} onCommit={(k, v) => emit(edit.setField('relationship', rel.id, k, v))} />
+        <Fields defs={relationshipFields(objects)} values={rel} at={at} onCommit={(k, v) => emit(edit.setField('relationship', rel.id, k, v))} />
         <KeysSection doc={doc} rel={rel} fk={fk} select={select} emit={emit} />
         {advancedSection(
-          `/relationships/${doc.relationships.indexOf(rel)}`,
-          <PhysicalizationEditor target={rel.id} value={rel.physicalization} patterns={['bridge']} patternRequired={false} example={RELATIONSHIP_PARAMS_EXAMPLE}
+          at,
+          <PhysicalizationEditor target={rel.id} at={`${at}/physicalization`} value={rel.physicalization} patterns={['bridge']} patternRequired={false} example={RELATIONSHIP_PARAMS_EXAMPLE}
             emit={emit}
-            form={(setParams) => <RelationshipParamsForm key={rel.id} rel={rel} fk={fk} onChange={setParams} />}
+            form={(setParams) => <RelationshipParamsForm key={rel.id} rel={rel} at={`${at}/physicalization/params`} fk={fk} onChange={setParams} />}
           />,
         )}
       </aside>

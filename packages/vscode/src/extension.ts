@@ -544,10 +544,12 @@ async function registerSchemaUrls(extensionUri: vscode.Uri): Promise<void> {
 }
 
 /** Shows the STC view with its New Model button (package.json `stc.start`) while the open folder has nothing in it but dotfiles (#313). */
-async function noteEmptyFolder(): Promise<void> {
+async function noteEmptyFolder(): Promise<boolean> {
   const folders = vscode.workspace.workspaceFolders ?? [];
   const names = await Promise.all(folders.map((f) => vscode.workspace.fs.readDirectory(f.uri).then((all) => all.map(([name]) => name), () => ['unreadable'])));
-  await vscode.commands.executeCommand('setContext', 'stc.emptyFolder', folders.length > 0 && names.flat().every((n) => n.startsWith('.')));
+  const empty = folders.length > 0 && names.flat().every((n) => n.startsWith('.'));
+  await vscode.commands.executeCommand('setContext', 'stc.emptyFolder', empty);
+  return empty;
 }
 
 /** The extension starts with every window, to see an empty folder. Settings are only written once a model is there to need them. */
@@ -594,7 +596,8 @@ export function activate(context: vscode.ExtensionContext): TestApi | undefined 
     }),
   );
   void schemasOnceUsed(context);
-  void noteEmptyFolder();
+  // VS Code starts an extension's Explorer section folded up, which would hide the button: open it, leaving the focus alone.
+  void noteEmptyFolder().then((empty) => empty && vscode.commands.executeCommand('stc.start.focus', { preserveFocus: true }));
   if (process.env.STC_EXTENSION_TEST !== '1') return undefined;
   return {
     setSqlFolder: (model, folder) => memory.update(sqlFolderKey(model), folder.toString()),

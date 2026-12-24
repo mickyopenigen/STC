@@ -973,14 +973,14 @@ const steps = {
     const open0 = await d.evaluate((e) => e.open);
     // Floats over the canvas (#119): the flow starts at the top of the body, under the drawer.
     const [flowTop, bodyTop] = [(await page.locator('.stc-flow').boundingBox()).y, (await page.locator('.stc-body').boundingBox()).y];
-    await d.locator('summary').click();
+    await d.locator('> summary').click();
     const open1 = await d.evaluate((e) => e.open);
-    await d.locator('summary').click();
+    await d.locator('> summary').click();
     const groups = await d.locator('section h3').allInnerTexts();
     return (open0 && !open1 && flowTop === bodyTop ? PASS : FAIL)(`Open by itself: ${open0}; after toggles: ${open1} -> ${await d.evaluate((e) => e.open)}; groups: ${groups.join(', ')}; canvas pushed down: ${flowTop !== bodyTop}.`);
   },
   'prob-row': async () => {
-    const rows = await page.locator('details.stc-problems li').allInnerTexts();
+    const rows = await page.locator('details.stc-problems section > ul > li').allInnerTexts();
     return PASS(rows.map((r) => r.replace(/\s+/g, ' ')).join(' || '));
   },
   'prob-reveal': async () => {
@@ -995,7 +995,7 @@ const steps = {
   'prob-fix': async () => {
     const fixes = await page.locator('.stc-problem-fixes button').allInnerTexts();
     if (!fixes.length) return PASS('No row has a quick-fix button for these problems.');
-    const rows = () => page.locator('details.stc-problems li').count();
+    const rows = () => page.locator('details.stc-problems section > ul > li').count();
     const n = await rows();
     const rej = await act(() => page.locator('.stc-problem-fixes button').first().click());
     const after = await rows();
