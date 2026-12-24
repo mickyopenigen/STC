@@ -247,6 +247,24 @@ describe('search', () => {
     expect(screen.getByText('No object matches "nothing".')).toBeTruthy();
   });
 
+  it('opens the properties of the match, also after the panel was closed; a table has none (#301)', () => {
+    const panel = () => screen.queryByRole('dialog', { name: 'Properties' });
+    const search = (value: string) => {
+      fireEvent.change(screen.getByLabelText('Search objects'), { target: { value } });
+      fireEvent.keyDown(screen.getByLabelText('Search objects'), { key: 'Enter' });
+    };
+    setup(exampleModel('customer'));
+    search('address');
+    expect(panel()!.querySelector('h2')!.textContent).toBe('Address');
+    fireEvent.click(screen.getByRole('button', { name: 'Close properties' }));
+    search('customer');
+    expect(panel()!.querySelector('h2')!.textContent).toBe('Customer');
+    cleanup();
+    setup(exampleModel('customer'), 'physical');
+    search('address');
+    expect(panel()).toBeNull();
+  });
+
   it('/ and Ctrl+F focus the search box from a node or the body, but not from another field', () => {
     const { node } = setup(exampleModel('customer'));
     const search = screen.getByLabelText('Search objects');
