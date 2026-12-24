@@ -329,6 +329,33 @@ const tests: [string, () => Promise<void>][] = [
     },
   ],
   [
+    '#310: Generate SQL opens a new tab for a selection, and writes the whole model to the remembered folder without asking',
+    async () => {
+      await vscode.commands.executeCommand('workbench.action.closeAllEditors');
+      const uri = vscode.Uri.joinPath(root(), 'product/product.model.json');
+      await stateAfter(uri, (s) => s.doc !== null, () => vscode.commands.executeCommand('vscode.openWith', uri, 'stc.modelEditor'), 30_000);
+      const folder = vscode.Uri.joinPath(root(), 'generated-sql');
+      await vscode.workspace.fs.createDirectory(folder);
+      await api.setSqlFolder(uri, folder);
+      const deploy = vscode.Uri.joinPath(folder, 'deploy.sql');
+      const active = () => vscode.window.activeTextEditor?.document;
+
+      await api.send(uri.toString(), { type: 'generateSql', ids: ['obj_loan'] });
+      assert.equal(active()?.isUntitled, true);
+      assert.equal(active()?.languageId, 'sql');
+      assert.match(active()!.getText(), /^-- ALTER TABLE .*loan_account_number_fk/m);
+      assert.equal((await vscode.workspace.fs.readDirectory(folder)).length, 0);
+      // The unsaved tab would otherwise ask to be saved when a later test closes everything.
+      await vscode.commands.executeCommand('workbench.action.revertAndCloseActiveEditor');
+
+      await api.send(uri.toString(), { type: 'generateSql', ids: [] });
+      assert.equal(active()?.uri.toString(), deploy.toString());
+      assert.match(readFileSync(deploy.fsPath, 'utf8'), /^ALTER TABLE .*loan_account_number_fk/m);
+      await vscode.commands.executeCommand('workbench.action.closeAllEditors');
+      await vscode.workspace.fs.delete(folder, { recursive: true });
+    },
+  ],
+  [
     '#151: Learn more, a code in Problems and the command open the bundled guide; anything but a known topic is refused',
     async () => {
       await vscode.commands.executeCommand('workbench.action.closeAllEditors');

@@ -1,6 +1,6 @@
 # Compile Databricks DDL
 
-In VS Code, run **STC: Compile Databricks DDL…** and choose **Compile to a folder…**. In a terminal, run `stc compile ddl-databricks <file> --out <folder>`. You get `deploy.sql` with every table in the right order, and one file for each table.
+On the canvas, press **Generate SQL** with nothing selected. The first time, choose **Compile to a folder…** and then a folder. After that, the button writes to the same folder without asking. To choose another folder, run **STC: Compile Databricks DDL…** from the Command Palette. In a terminal, run `stc compile ddl-databricks <file> --out <folder>`. You get `deploy.sql` with every table in the right order, and one file for each table.
 
 <!-- run: sample -->
 ```console
@@ -43,11 +43,21 @@ If the model has errors, STC writes nothing. [Fix the problems](fix-a-problem.md
 
 For tables that already exist, see [Update deployed tables](update-deployed-tables.md).
 
+## Get the SQL for some of the objects
+
+Click an object, or hold Shift and click several, then press **Generate SQL**. The SQL opens in a new tab. It is not saved, and your `deploy.sql` does not change. On the Physical layer, select tables in the same way.
+
+- A kind that is stored in its parent's table gives the parent's table.
+- A link table is included when you select everything it links.
+- A foreign key to a table you did not select is there, but commented out, with the reason above it. Once that table exists, remove the two dashes in front of `ALTER TABLE` and run it.
+
+The top of the script lists the tables in it, and any link tables left out.
+
 ## Choose the catalog and schema
 
 By default, tables go in the catalog `main` and a schema named after the model's ID.
 
-In VS Code, the command first lists **Catalog**, **Schema** and **CHECK constraints**. Choose one to change it. The model remembers it, and the terminal uses it too.
+In VS Code, **STC: Compile Databricks DDL…** first lists **Catalog**, **Schema** and **CHECK constraints**. Choose one to change it. The model remembers it, and the terminal uses it too.
 
 To use another value for one run only:
 

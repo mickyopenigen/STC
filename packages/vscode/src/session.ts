@@ -141,6 +141,11 @@ export class Session {
     if (JSON.stringify(uses) !== JSON.stringify(this.last.vvlUsesElsewhere ?? [])) await this.postState();
   }
 
+  /** Resolves once every edit received so far is in the document. */
+  idle(): Promise<void> {
+    return this.queue;
+  }
+
   /** Handles one canvas message; resolves once its effects (edit, posts) are done. */
   receive(message: CanvasToHost): Promise<void> {
     if (message.type === 'ready') return this.postState();
