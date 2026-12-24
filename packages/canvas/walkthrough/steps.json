@@ -548,7 +548,7 @@
       {
         "id": "nav-search",
         "t": "Click empty canvas, press / (or Ctrl+F), type “rep”, press Enter.",
-        "e": "Suggestions from object names; jumps to Repayment and says “Showing Repayment.” A miss says “No object matches …”."
+        "e": "Suggestions from object names; jumps to Repayment, opens its properties and says “Showing Repayment.” A miss says “No object matches …”."
       },
       {
         "id": "nav-focus",
@@ -557,8 +557,8 @@
       },
       {
         "id": "nav-depth",
-        "t": "Change Connection depth in the toolbar (appears only while something is selected).",
-        "s": "Shows and hides as you select, which shifts the toolbar."
+        "t": "Change Connection depth in the strip below the diagram (appears only while something is selected).",
+        "e": "The strip is always there, so nothing shifts as it fills and empties."
       },
       {
         "id": "nav-pane",

@@ -6,7 +6,10 @@ import { objectName } from '../view/keys.js';
 import { IdentifyingToggle, SwapButton } from './PropertiesPanel.js';
 import { SentenceEditor } from './SentenceEditor.js';
 
-/** Shown where a link was dropped (#210): its sentence, whether it is part of the child's key (#299) and a swap. Escape or a press elsewhere closes it; the link stays. */
+/** Room for the box: 300px wide, about 280px high with every note shown. */
+export const DRAWN_LINK = { width: 310, height: 290 };
+
+/** Shown near where a link was dropped (#210): its sentence, whether it is part of the child's key (#299) and a swap. Escape or a press elsewhere closes it; the link stays. */
 export function DrawnLink({ doc, rel, at, emit, onClose }: { doc: ModelDoc; rel: Relationship; at: { x: number; y: number }; emit(ops: ModelOpBatch): void; onClose(): void }) {
   const identifying = useMemo(() => fkMappings(doc).get(rel.id)?.identifying ?? 'no', [doc, rel.id]);
   const box = useRef<HTMLDivElement>(null);
@@ -38,8 +41,8 @@ export function DrawnLink({ doc, rel, at, emit, onClose }: { doc: ModelDoc; rel:
       role="dialog"
       aria-label="New relationship"
       tabIndex={-1}
-      // Kept inside the view: 300px wide, about 280px high with every note shown.
-      style={{ left: `max(0px, min(${at.x}px, 100% - 310px))`, top: `max(0px, min(${at.y}px, 100% - 290px))` }}
+      // Kept inside the view, also when it shrinks.
+      style={{ left: `max(0px, min(${at.x}px, 100% - ${DRAWN_LINK.width}px))`, top: `max(0px, min(${at.y}px, 100% - ${DRAWN_LINK.height}px))` }}
       // The canvas shortcuts (Delete, A, F2) act on the selected object, not on what has focus here.
       onKeyDown={(e) => e.stopPropagation()}
     >

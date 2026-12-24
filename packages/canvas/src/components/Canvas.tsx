@@ -7,7 +7,7 @@ import { addDiagram, addObject, connect, editDiagram, moveAttribute, nameLink, n
 import type { HostPort, StateMessage } from '../protocol.js';
 import { buildGraph, connectEnd, GRID, modelTags, neighbourhood, pickDiagram, VIEW_LAYERS, type ViewEdge, type ViewLayer } from '../view/graph.js';
 import { opensProblems, plainText, problemCounts, problemTarget, where, withNames, type ProblemCounts, type ProblemTarget } from '../view/problems.js';
-import { autoLayoutNodes, movedNodes, nodeBoxes, onView, shownNodes, withNewNode } from '../view/layout.js';
+import { autoLayoutNodes, clearSpot, movedNodes, nodeBoxes, onView, shownNodes, withNewNode } from '../view/layout.js';
 import { routeEdges } from '../view/route.js';
 import { BoxEditsContext, CanvasEnvContext, RevealContext, ShowObjectContext, SelectContext, ShowVvlContext, type BoxEdits, type CanvasEnv, type Selection } from './context.js';
 import { FIELD_LABELS } from '../view/fields.js';
@@ -16,7 +16,7 @@ import { LearnMore } from './LearnMore.js';
 import { ProblemsDrawer } from './Problems.js';
 import { renameQuestion, RenamePrompt, type RenameOp } from './RenamePrompt.js';
 import { CrowsFootEdge, CrowsFootMarkers, GeneralisationEdge } from './CrowsFootEdge.js';
-import { DrawnLink } from './DrawnLink.js';
+import { DRAWN_LINK, DrawnLink } from './DrawnLink.js';
 import { GhostNode } from './GhostNode.js';
 import { LinkPrompt, linkQuestion } from './LinkPrompt.js';
 import { Landscape } from './Landscape.js';
@@ -338,7 +338,7 @@ export function Canvas({ state, layer, onLayerChange, host, rejected, landscapeR
     connectFrom.current = from;
     posted.current = undefined;
   };
-  // The relationship just drawn and where it was dropped: its sentence shows there once the host's state has it.
+  // The relationship just drawn and a place near where it was dropped: its sentence shows there once the host's state has it.
   const [drawn, setDrawn] = useState<{ id: string; at: { x: number; y: number } } | null>(null);
   // The Problems drawer starts open while the model has errors, until the user toggles it.
   const [drawerOpen, setDrawerOpen] = useState<boolean>();
@@ -609,11 +609,14 @@ export function Canvas({ state, layer, onLayerChange, host, rejected, landscapeR
     posted.current = (ops[0] as { id: string }).id;
     emit(ops);
   };
-  /** After a connect gesture that posted a link: opens its sentence where it was dropped. */
+  /** After a connect gesture that posted a link: opens its sentence near where it was dropped, clear of the boxes: over a dot it would take the press of the next drag (#301). */
   const showDrawn = (e: globalThis.MouseEvent | TouchEvent) => {
     const p = 'changedTouches' in e ? e.changedTouches[0] : e;
     const view = document.querySelector('.stc-flow')?.getBoundingClientRect();
-    if (posted.current && p && view) setDrawn({ id: posted.current, at: { x: p.clientX - view.left, y: p.clientY - view.top } });
+    if (posted.current && p && view) {
+      const boxes = [...document.querySelectorAll('.stc-flow .react-flow__node')].map((n) => n.getBoundingClientRect()).map((b) => ({ x: b.x - view.x, y: b.y - view.y, width: b.width, height: b.height }));
+      setDrawn({ id: posted.current, at: clearSpot({ x: p.clientX - view.left, y: p.clientY - view.top }, DRAWN_LINK, view, boxes) });
+    }
     posted.current = undefined;
   };
 
@@ -647,7 +650,9 @@ export function Canvas({ state, layer, onLayerChange, host, rejected, landscapeR
     if (!hit) return setNotice(q ? `No object matches "${query.trim()}".` : '');
     setNotice(`Showing ${hit.data.name}.`);
     select({ kind: 'object', id: hit.id });
-    void flow?.fitView({ nodes: [{ id: hit.id }], maxZoom: 1, duration: 200 });
+    if (localObject(hit.id)) setOpen(true);
+    // Two frames on, React Flow has measured the diagram beside the opened panel; sooner, the box is centred under it.
+    requestAnimationFrame(() => requestAnimationFrame(() => void flow?.fitView({ nodes: [{ id: hit.id }], maxZoom: 1, duration: 200 })));
     document.querySelector<HTMLElement>(`.react-flow__node[data-id="${hit.id}"]`)?.focus();
   };
 
@@ -936,25 +941,6 @@ export function Canvas({ state, layer, onLayerChange, host, rejected, landscapeR
                 <Controls showInteractive={false} />
                 <CancelConnectOnEscape onCancel={cancelConnect} />
                 <ConnectHint />
-                {/* On the canvas, not the toolbar, so the toolbar does not shift as the selection comes and goes. */}
-                {selected && (
-                  <Panel position="top-right" className="stc-depth">
-                    {dimmed && (
-                      <div className="stc-focus-note">
-                        <span>
-                          Showing {graph!.nodes.find((n) => n.id === selected)?.data.name} and its neighbours.
-                        </span>{' '}
-                        <button type="button" className="stc-link" onClick={showAll}>
-                          Show all
-                        </button>
-                      </div>
-                    )}
-                    <label title="How many hops of connections stay highlighted">
-                      Connection depth{' '}
-                      <input type="number" min={1} max={9} value={depth} onChange={(e) => setDepth(Math.max(1, Math.trunc(Number(e.target.value)) || 1))} />
-                    </label>
-                  </Panel>
-                )}
               </ReactFlow>
               {drawnRel && <DrawnLink key={drawnRel.id} doc={doc!} rel={drawnRel} at={drawn!.at} emit={emit} onClose={() => setDrawn(null)} />}
             </div>
@@ -986,6 +972,27 @@ export function Canvas({ state, layer, onLayerChange, host, rejected, landscapeR
           />
         )}
       </div>
+      {/* Below the diagram, so it covers no box (#301), and always there, so nothing shifts as the selection comes and goes. */}
+      {doc && mode === 'diagram' && (
+        <div className="stc-depth">
+          {selected && (
+            <label title="How many hops of connections stay highlighted">
+              Connection depth{' '}
+              <input type="number" min={1} max={9} value={depth} onChange={(e) => setDepth(Math.max(1, Math.trunc(Number(e.target.value)) || 1))} />
+            </label>
+          )}
+          {dimmed && (
+            <div className="stc-focus-note">
+              <span>
+                Showing {graph!.nodes.find((n) => n.id === selected)?.data.name} and its neighbours.
+              </span>{' '}
+              <button type="button" className="stc-link" onClick={showAll}>
+                Show all
+              </button>
+            </div>
+          )}
+        </div>
+      )}
     </div>
   );
 }

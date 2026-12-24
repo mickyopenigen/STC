@@ -1007,12 +1007,13 @@ const steps = {
     await page.keyboard.press('Enter');
     await settle();
     const hit = await page.locator('.stc-notice').innerText();
+    const opened = (await isOpen()) && (await pop().locator('h2').innerText());
     await page.getByLabel('Search objects').fill('zzz');
     await page.getByLabel('Search objects').press('Enter');
     const miss = await page.locator('.stc-notice').innerText();
     await page.getByLabel('Search objects').fill('');
-    const ok = focused === 'Search objects' && hit === 'Showing Repayment.' && miss.startsWith('No object matches');
-    return (ok && !how.includes('did nothing') ? PASS : ok ? DIFFERS : FAIL)(`${how} "/" focused ${focused}; suggestions ${sugg.join(', ')}; Enter: "${hit}"; miss: "${miss}".`);
+    const ok = focused === 'Search objects' && hit === 'Showing Repayment.' && opened === 'Repayment' && miss.startsWith('No object matches');
+    return (ok && !how.includes('did nothing') ? PASS : ok ? DIFFERS : FAIL)(`${how} "/" focused ${focused}; suggestions ${sugg.join(', ')}; Enter: "${hit}", panel ${opened}; miss: "${miss}".`);
   },
   'nav-focus': async () => {
     await header('Loan').click();
