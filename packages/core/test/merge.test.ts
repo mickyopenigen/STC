@@ -61,7 +61,7 @@ const obj = (d: ModelDoc, id: string) => d.objects.find((o) => o.id === id);
 const attrs = (d: ModelDoc, id: string) => obj(d, id)?.attributes.map((a) => a.id);
 const codes = (d: ModelDoc) => d.vvls.find((v) => v.id === 'vvl_status')!.values.map((v) => v.code);
 const nodes = (d: ModelDoc) => d.diagrams[0]!.nodes.map((n) => [n.ref, n.x, n.y]);
-const addObj = (name: string, extra: object = {}) => ({ op: 'addObject', name, layers: ['logical'], attributes: [{ name: `${name} code`, logicalType: 'string' }], ...extra });
+const addObj = (name: string, extra: object = {}) => ({ op: 'addObject', name, layers: ['logical'], attributes: [{ name: `${name} code`, logicalType: 'string', fields: { keyRole: 'primary' } }], ...extra });
 const addAtt = (objectId: string, name: string) => ({ op: 'addAttribute', objectId, name, logicalType: 'string' });
 const rename = (id: string, name: string) => ({ op: 'updateObject', id, set: { name } });
 const layout = (y: number, ay = 0) => ({ op: 'setLayout', diagramId: 'dgm_main', nodes: [{ ref: 'obj_customer', x: 0, y }, { ref: 'obj_address', x: 200, y: ay }] });

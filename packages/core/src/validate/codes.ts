@@ -316,6 +316,18 @@ export const CODES = {
       'If the parent is explicitly stored with pattern 1:1, its kinds do not get its key: remove that pattern or set it to subtype.split. ' +
       'An object that is only in the conceptual layer gets no table, so it needs no attributes.',
   },
+  TABLE_NO_PRIMARY_KEY: {
+    severity: 'warning',
+    gates: ['validate', 'check'],
+    description: 'An object has no primary-key attribute and no surrogate key, so its table has no primary key.',
+    fix: 'Set Key to Primary on the attributes that identify one row, or give the object a surrogate key. Or set settings.diagnostics.TABLE_NO_PRIMARY_KEY to off.',
+    explain:
+      'Without a primary key nothing in the table tells one row from another, so a load cannot update a row or notice that it loaded one twice, and no other table can reference it. ' +
+      'Foreign keys do not count: they point at rows of other tables. The table is still valid, so this is a warning. ' +
+      'Set Key to Primary on the attribute, or the set of attributes, that identifies one row. If there is none, give the object a surrogate key, a column that your load fills with a unique value. ' +
+      'If the table is meant to have no key, such as a raw log, set settings.diagnostics.TABLE_NO_PRIMARY_KEY to off, which turns the warning off for the whole model. ' +
+      'Where a missing key stops STC from generating the tables, for example because a relationship points at the object, you get that error instead.',
+  },
   PHYSICAL_DRIFT: {
     severity: 'error',
     gates: ['validate', 'check'],

@@ -73,9 +73,8 @@ body { background: var(--stc-bg); color: var(--stc-fg); font-family: var(--stc-f
 .stc-node-header:focus-visible, .stc-row:focus-visible { outline: 2px solid var(--stc-accent); outline-offset: -2px; }
 .stc-rows { list-style: none; margin: 0; padding: 2px 0; }
 .stc-row { display: flex; align-items: center; gap: 6px; height: 22px; padding: 0 8px; }
-.stc-row-key { width: 12px; display: inline-flex; }
+.stc-row-key { min-width: 12px; display: inline-flex; gap: 2px; }
 .stc-key-primary, .stc-key-alternate { color: var(--stc-key); }
-.stc-key-alternate { opacity: 0.6; }
 .stc-key-foreign { color: var(--stc-fk); }
 /* Physical key tags (#145): PK in the key colour, FK (a button to the referenced table) in the FK colour. */
 .stc-key-tag { padding: 0 4px; border: 1px solid currentColor; border-radius: 3px; font: 11px var(--stc-mono); background: none; white-space: nowrap; }

@@ -81,6 +81,65 @@ describe('FK to an object without key attributes', () => {
   });
 });
 
+describe('a table with no primary key (D84)', () => {
+  type Obj = ModelDoc['objects'][number];
+  type Attr = Obj['attributes'][number];
+  const attr = (id: string, extra: Partial<Attr> = {}): Attr => ({ id: `att_${id}`, name: id, logicalType: 'string', ...extra });
+  const obj = (id: string, attributes: Attr[], extra: Partial<Obj> = {}): Obj => ({ id: `obj_${id}`, name: id, layers: ['logical'], attributes, ...extra });
+  const model = (objects: Obj[], settings: ModelDoc['settings'] = {}, relationships: ModelDoc['relationships'] = []): ModelDoc => ({ ...doc(fx('TABLE_NO_PRIMARY_KEY')), objects, settings, relationships });
+  const codes = (d: ModelDoc): (string | null)[][] => physicalize(d).diagnostics.map((x) => [x.code, x.objectId]);
+  const fixes = (d: ModelDoc): { title: string; ops: object[] }[] => physicalize(d).diagnostics.flatMap((x) => x.fixes ?? []).map(({ title, ops }) => ({ title, ops }));
+  const warned = (id: string): string[][] => [['TABLE_NO_PRIMARY_KEY', `obj_${id}`]];
+  const surrogate = { strategy: 'identity' as const };
+
+  it('names the object, can be switched off or raised', () => {
+    const d = model([obj('note', [attr('text')])]);
+    expect(physicalize(d).diagnostics).toMatchObject([{ severity: 'warning', message: 'note has no primary key, so nothing in its table tells one row from another.' }]);
+    expect(codes({ ...d, settings: { diagnostics: { TABLE_NO_PRIMARY_KEY: 'off' } } })).toEqual([]);
+    expect(physicalize({ ...d, settings: { diagnostics: { TABLE_NO_PRIMARY_KEY: 'error' } } }).diagnostics[0]?.severity).toBe('error');
+  });
+
+  it('a foreign key, unique or not, is not a primary key; a surrogate key or a link table has one', () => {
+    const loan = obj('loan', [attr('no', { keyRole: 'primary' })]);
+    const note = obj('note', [attr('text')]);
+    const rel = { id: 'rel_a', name: 'about', from: 'obj_loan', to: 'obj_note', cardinality: '1:N' as const };
+    expect(codes(model([loan, note], {}, [rel]))).toEqual(warned('note'));
+    expect(codes(model([loan, obj('note', [])], {}, [rel]))).toEqual(warned('note')); // only the FK column: TABLE_NO_COLUMNS does not apply
+    expect(codes(model([loan, note], { surrogateKey: surrogate }, [rel]))).toEqual([]);
+    expect(codes(model([loan, obj('note', [attr('text', { keyRole: 'primary' })])], {}, [{ ...rel, cardinality: 'M:N' }]))).toEqual([]);
+  });
+
+  it('is left out where the missing key is already an error', () => {
+    const note = obj('note', [attr('text')]);
+    const child = obj('reply', [attr('no', { keyRole: 'primary' })]);
+    expect(codes(model([note, child], {}, [{ id: 'rel_a', name: 'answers', from: 'obj_note', to: 'obj_reply', cardinality: '1:N' }]))).toEqual([['PHYS_PARAM_INVALID', 'rel_a']]);
+    expect(codes(model([obj('note', [])]))).toEqual([['TABLE_NO_COLUMNS', 'obj_note']]);
+    expect(codes(model([{ ...note, physicalization: { pattern: '1:1', history: 'scd2', params: { surrogateKey: { strategy: 'none' } } } }]))).toEqual([['PHYS_PARAM_INVALID', 'obj_note']]);
+    expect(codes(model([{ ...note, physicalization: { pattern: '1:1', history: 'scd2' } }]))).toEqual([]);
+  });
+
+  it('kinds: once for one table for all kinds, on the parent alone for a table per kind, each for tables of their own', () => {
+    const tree = (pattern?: '1:1' | 'subtype.rollup'): ModelDoc =>
+      model([obj('note', [attr('text')], pattern && { physicalization: { pattern } }), obj('memo', [attr('memo')], { supertype: 'obj_note' }), obj('letter', [attr('letter')], { supertype: 'obj_note' })]);
+    expect(codes(tree('subtype.rollup'))).toEqual(warned('note'));
+    expect(codes(tree())).toEqual([['PHYS_PARAM_INVALID', 'obj_note']]);
+    expect(codes(tree('1:1')).map(([, id]) => id).sort()).toEqual(['obj_letter', 'obj_memo', 'obj_note']);
+    const [fix] = fixes(tree('subtype.rollup'));
+    expect(fix?.ops).toEqual([{ op: 'setPhysicalization', target: 'obj_note', physicalization: { pattern: 'subtype.rollup', params: { surrogateKey: surrogate } } }]);
+  });
+
+  it('offers the only alternate key when it cannot be empty, and the kind of surrogate key the model uses', () => {
+    const titles = (a: Attr[], settings?: ModelDoc['settings']): string[] => fixes(model([obj('note', a)], settings)).map((f) => f.title);
+    const sk = 'Give note a surrogate key that your load fills';
+    expect(titles([attr('code', { keyRole: 'alternate' }), attr('text')])).toEqual(['Make code the primary key of note', sk]);
+    expect(titles([attr('code', { keyRole: 'alternate', nullable: true })])).toEqual([sk]);
+    expect(titles([attr('code', { keyRole: 'alternate' }), attr('ref', { keyRole: 'alternate' })])).toEqual([sk]);
+    expect(titles([attr('note sk')])).toEqual([]); // the column name is taken
+    const own = model([{ ...obj('note', [attr('text')]), physicalization: { pattern: '1:1', params: { tableName: 'notes', surrogateKey: { strategy: 'none' } } } }], { surrogateKey: { strategy: 'hash' } });
+    expect(fixes(own)[0]?.ops).toEqual([{ op: 'setPhysicalization', target: 'obj_note', physicalization: { pattern: '1:1', params: { tableName: 'notes', surrogateKey: { strategy: 'hash' } } } }]);
+  });
+});
+
 describe('settings.diagnostics', () => {
   const style = doc(fx('NAMING_STYLE'));
   const level = (d: ModelDoc, diagnostics: Record<string, 'off' | 'warning' | 'error'>): string => text({ ...d, settings: { ...d.settings, diagnostics } });

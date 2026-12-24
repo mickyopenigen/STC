@@ -97,6 +97,8 @@ export function physicalize(model: ModelDoc, registry?: RegistryView, patterns: 
   const inherits = new Map<string, { from: string | undefined; path: string }>();
   // What generated each FK, for the columns that would share a name.
   const links = new Map<string, Linked>();
+  // Tables a relationship error already reports as having no key.
+  const unkeyed = new Set<string>();
   const connect = (c: Connection & { cardinality: Cardinality; toOptional: boolean | undefined; bridged: boolean; declared: readonly Declared[]; from: ReturnType<typeof endOf>; to: ReturnType<typeof endOf> }): void => {
     if (!c.from || !c.to) return; // a conceptual-only end has no table
     // Override -> setting -> surrogateKey; a target without a surrogate is referenced by its key attributes, and one
@@ -140,6 +142,7 @@ export function physicalize(model: ModelDoc, registry?: RegistryView, patterns: 
         return { ...e, keys };
       }
       if (sk) return bySk(sk);
+      if (!e.foreign) unkeyed.add(e.table.id);
       ctx.invalid(c.path, c.source, `${c.source} references ${e.object.id}, which has no primary key or surrogate key; add a key attribute or a settings.surrogateKey strategy.`, `Give ${e.object.id} a primary key (Key: primary) or a surrogate-key strategy.`);
       return undefined;
     };
@@ -282,6 +285,7 @@ export function physicalize(model: ModelDoc, registry?: RegistryView, patterns: 
   keyLoops(inherits, ctx);
   duplicates(model, tables, ctx);
   emptyTables(model, tables, ctx);
+  keylessTables(model, tables, unkeyed, ctx);
   return { physical: tables.sort(byId), diagnostics: withDiagnosticLevels(model.settings.diagnostics, ctx.diags) };
 }
 
@@ -418,6 +422,36 @@ function emptyTables(model: ModelDoc, tables: readonly PhysicalObject[], ctx: Ph
     const root = rootOf(o, model.objects);
     const other = root === o ? `if ${o.id} is a kind of another object, set its supertype` : `store the kinds of ${root.id} as a table per kind (pattern subtype.split), so ${o.id} gets its key`;
     ctx.diags.push(diag('TABLE_NO_COLUMNS', `/objects/${i}`, o.id, `${o.id} has no attributes, so its table would have no columns.`, `Add an attribute to ${o.id}, or ${other}.`));
+  }
+}
+
+/**
+ * A table without a primary key (D84). Left out where another diagnostic reports the same cause: no columns, history or a
+ * table per kind without a key (both errors, the latter on the parent), and `reported`, the tables a relationship points at.
+ */
+function keylessTables(model: ModelDoc, tables: readonly PhysicalObject[], reported: ReadonlySet<string>, ctx: PhysCtx): void {
+  for (const t of tables) {
+    if (t.primaryKey?.length || !t.columns.length || t.generatedBy.pattern === 'subtype.split' || t.columns.some((c) => c.role === 'validFrom') || reported.has(t.id)) continue;
+    const i = model.objects.findIndex((o) => o.id === t.realizes[0]);
+    const o = model.objects[i];
+    if (!o) continue;
+    const fixes: Fix[] = [];
+    // One alternate key is a key already; with several, or one that may be empty, only the author knows.
+    const alternates = o.attributes.filter((a) => a.keyRole === 'alternate');
+    const [only] = alternates;
+    if (only && alternates.length === 1 && only.nullable !== true) {
+      fixes.push({ title: `Make ${only.name} the primary key of ${o.name}`, ops: [{ op: 'updateAttribute', id: only.id, set: { keyRole: 'primary' } }], physicalize: true });
+    }
+    // The model's kind of surrogate key, else a number, as for history. Not when its column name is unusable or taken.
+    const p = o.physicalization;
+    const standard = model.settings.surrogateKey;
+    const strategy = standard && standard.strategy !== 'none' ? standard.strategy : 'identity';
+    const surrogateKey = { ...standard, ...p?.params?.surrogateKey, strategy };
+    const name = surrogateKey.name ?? physicalName(`${o.name} sk`, model.settings.namingStandard);
+    if (!t.columns.some((c) => c.name.toLowerCase() === name.toLowerCase()) && namingProblem(name, model.settings.namingStandard)?.code !== 'NAMING_VIOLATION') {
+      fixes.push({ title: `Give ${o.name} a surrogate key that your load fills`, ops: [{ op: 'setPhysicalization', target: o.id, physicalization: { pattern: '1:1', ...p, params: { ...p?.params, surrogateKey } } }], physicalize: true });
+    }
+    ctx.diags.push(diag('TABLE_NO_PRIMARY_KEY', `/objects/${i}`, o.id, `${o.name} has no primary key, so nothing in its table tells one row from another.`, `Set Key to Primary on the attribute (or attributes) that identify one row, and add one if it is missing. Or give ${o.name} a surrogate key.`, fixes));
   }
 }
 

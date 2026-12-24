@@ -33,6 +33,12 @@ If part of the key comes from another object, do not add that attribute yourself
 
 Use **Alternate** for another attribute that also identifies the row, such as a customer's tax number. It is recorded in the model, and `deploy.sql` lists it as a rule the tables do not enforce. It does not change the table's primary key or its foreign keys.
 
+## A table with no key
+
+If nothing is marked primary and the table has no surrogate key, the table has no `PRIMARY KEY`. STC still generates it, and warns you with [TABLE_NO_PRIMARY_KEY](../reference/problem-codes.md#table_no_primary_key): nothing tells one row from another, so a load that runs twice can store the same row twice.
+
+Mark the attributes that identify a row, or press one of the fixes under the warning. If your model has tables that need no key, such as a raw log, [turn the warning off](../how-to/fix-a-problem.md#turn-a-warning-off) for that model.
+
 ## Surrogate key
 
 A surrogate key is an extra column that holds a number, a UUID or a hash instead of a real-life identifier. It is named after the object, such as `customer_sk`, and has no meaning outside the platform.
@@ -53,6 +59,16 @@ Because the table keeps history, or the model asks for surrogate keys, and no ot
 It is still the table's primary key. If you do not want it, open the object, then **Advanced**, then **Physicalization**, and set the surrogate key's **Key kind** to **None**. A table that keeps history is then keyed by the business key plus `valid_from`, and STC warns you with [SCD2_NO_SURROGATE](../reference/problem-codes.md#scd2_no_surrogate).
 
 The other way to get an unused `_sk` column is a relationship set to use the [business key](../how-to/join-on-the-business-key.md).
+
+## Key icons on the canvas
+
+| Icon | Meaning |
+| --- | --- |
+| A key | Primary key |
+| A 1 in a ring | Alternate key |
+| An arrow | Foreign key |
+
+An attribute or column that is both primary and foreign shows the key and the arrow. Point at an icon to read its name.
 
 ## Which key does a foreign key use?
 
