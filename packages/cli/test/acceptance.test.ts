@@ -426,7 +426,7 @@ describe('P3a acceptance criteria (CLI against examples/retail-lending)', () => 
     expect(r.result).toMatchObject({ exitCode: 1, diagnostics: [{ code: 'DDL_DESTRUCTIVE_CHANGE', objectId: 'col_loan__maturity_date', file: PRODUCT }], writes: [] });
     expect((await json(...args, '--allow-destructive')).exitCode).toBe(0);
     // Nothing to expand but the table setting the drop needs (D83).
-    expect(read('build/alter.expand.sql').replace(/^-- (?!Generated).*\n/gm, '')).toBe(`${EXPAND}\nALTER TABLE \`main\`.\`product\`.\`loan\` SET TBLPROPERTIES ('delta.columnMapping.mode' = 'name');\n`);
+    expect(read('build/alter.expand.sql').replace(/\n-- Databricks needs[^]*?\n(?=\n)/, '')).toBe(`${EXPAND}\nALTER TABLE \`main\`.\`product\`.\`loan\` SET TBLPROPERTIES ('delta.columnMapping.mode' = 'name');\n`);
     expect(read('build/alter.contract.sql')).toBe(`${CONTRACT}\nALTER TABLE \`main\`.\`product\`.\`loan\` DROP COLUMN \`maturity_date\`;\n`);
     expect((await json('compile', 'ddl-databricks', PRODUCT, '--mode', 'alter')).exitCode).toBe(2);
   });
