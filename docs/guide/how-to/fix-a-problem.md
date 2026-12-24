@@ -1,25 +1,31 @@
 # Fix a reported problem
 
-Click the problem in the canvas's **Problems** list. STC opens the item to change. The text after **Fix:** says what to do, and some problems have a button that does it for you.
+Click the problem in the canvas's **Problems** list. STC opens the item to change and marks the field in red. The text after **Fix:** says what to do, and some problems have a button that does it for you.
 
 ## On the canvas
 
 1. Open **Problems** at the top left. It opens by itself when there are errors, but not for a new object that has no attributes yet. It is hidden when there is nothing to report. Problems are grouped by object.
 2. Click a problem to go to the object, attribute or relationship.
-3. Make the change. The problem disappears as soon as it is fixed.
+3. Make the change, or press the button in the problem if it has one. The problem disappears as soon as it is fixed.
+
+One mistake can cause many errors. The list shows the cause and folds the rest under it, for example **5 errors caused by this**. Fix the cause and they all disappear.
+
+### A missing key
+
+When relationships point to an object without a key, press **Make Customer number the key of Customer**. STC offers this button when it is clear which attribute is the key: the one that was the key before, or the only one marked as unique or as an alternate key. Otherwise, choose the attribute under **Key of Customer** and press **Make it the key**.
 
 If a problem appeared after your last change, Ctrl+Z undoes that change.
 
 **Learn more** under a problem opens this guide at the explanation of that problem.
 
-VS Code's own Problems panel shows the same list. Click a problem's code there to open its explanation. Open the file as text to get a light bulb with quick fixes.
+VS Code's own Problems panel shows every error and warning, without folding any. Click a problem's code there to open its explanation. Open the file as text to get a light bulb with quick fixes.
 
 ## Errors and warnings
 
 - An **error** means STC cannot generate correct tables. You cannot compile until it is fixed.
 - A **warning** means the tables are correct but may not be what you want. You can compile, and you can [turn the warning off](#turn-a-warning-off).
 
-One error can cause others. While an error stops STC from generating the tables, it also reports that the tables in the file are out of date (PHYSICAL_DRIFT). Fix the other error first.
+While an error stops STC from generating the tables, it also reports that the tables in the file are out of date (PHYSICAL_DRIFT). Fix the other error first.
 
 ## In a terminal
 

@@ -21,6 +21,9 @@ export { identifyingBlocked, keepIdentifying, setIdentifying } from '../workflow
 /** What making an object a kind of another does to how the tree is stored (D78). */
 export { kindEffect, type KindEffect } from '../workflows/kinds.js';
 
+/** Diagnostics as problems: each cause with what follows from it (#313). */
+export { problemsOf, type Problem } from '../workflows/causes.js';
+
 /** The id core assigns from a name: lets one op batch add an element and refer to it (e.g. addRelationship + fkOf). */
 export { uniqueId } from '../ids/slug.js';
 

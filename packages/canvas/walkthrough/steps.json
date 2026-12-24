@@ -516,7 +516,7 @@
       {
         "id": "prob-row",
         "t": "Read a problem row.",
-        "e": "“error CODE_NAME: message” then “Fix: …”.",
+        "e": "“error CODE_NAME: message” then “Fix: …”. What the error causes is folded under it, not listed as more rows.",
         "s": "The raw code (e.g. BUSINESS_KEY_UNKNOWN) and the word “error” are shown before the message."
       },
       {
