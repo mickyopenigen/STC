@@ -142,7 +142,7 @@ A link between an object and [its own kind](kinds.md) works the same way, for ex
 
 Some things are only identified together with their parent (identifying relationship). Instalment 3 means nothing until you know which loan it belongs to.
 
-Open the relationship and, under **Keys**, tick **Part of Repayment's key** (the box names your own child object). The foreign key becomes part of the child's primary key. In a terminal, add `--identifying`:
+When you draw the link, tick **Part of Repayment's key** in the box that appears (it names your own child object). For a link you already have, open the relationship and tick the same box under **Keys**. The foreign key becomes part of the child's primary key. In a terminal, add `--identifying`:
 
 <!-- run: sample -->
 ```console
