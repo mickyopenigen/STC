@@ -83,7 +83,7 @@ body { background: var(--stc-bg); color: var(--stc-fg); font-family: var(--stc-f
 .stc-key-tag:focus-visible { outline: 2px solid var(--stc-accent); outline-offset: 1px; }
 .stc-connect-hint { padding: 4px 8px; background: var(--stc-node-bg); border: 1px solid var(--stc-border); border-radius: 4px; }
 /* Where a new link was dropped. */
-.stc-drawn-link { position: absolute; z-index: 5; width: 300px; padding: 4px 12px 8px; box-sizing: border-box; background: var(--stc-node-bg); color: var(--stc-fg); border: 1px solid var(--stc-border); border-radius: 4px; }
+.stc-drawn-link { position: absolute; z-index: 5; width: 300px; max-height: 100%; overflow: auto; padding: 4px 12px 8px; box-sizing: border-box; background: var(--stc-node-bg); color: var(--stc-fg); border: 1px solid var(--stc-border); border-radius: 4px; }
 .stc-drawn-link:focus-visible { outline: 2px solid var(--stc-accent); }
 .stc-drawn-link p { margin: 4px 0; }
 .stc-keys code { white-space: normal; }
