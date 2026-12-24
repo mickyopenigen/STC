@@ -1274,6 +1274,28 @@ const steps = {
       !options.includes('Loan Account') && !options.includes('Term Loan') && linked === 'loan_account' && shown === 1 && !rej;
     return (ok ? PASS : FAIL)(`Term Loan note "${said}", History control ${history}; Account pattern ${account}; Account options: ${options.join(', ')}; term_loan links to ${linked ?? '(nothing)'}, shown on Physical: ${shown}${rej ? `; rejected ${rej}` : ''}.`);
   },
+  // #309: one change for several selected objects, and one undo.
+  'sel-several': async () => {
+    const kinds = ['Loan Account', 'Term Loan'];
+    for (const k of kinds) await header(k).click({ modifiers: ['Shift'] });
+    await page.getByRole('button', { name: 'Change together' }).click();
+    const listed = await pop().getByRole('list', { name: 'Selected objects' }).getByRole('listitem').allInnerTexts();
+    const shown = [];
+    for (const f of ['Is a kind of', 'Keep history']) shown.push(await field(f).locator('option:checked').innerText());
+    const before = await page.evaluate(() => window.stcLive.text());
+    const n = await log();
+    const rej = await choose('Keep history', 'scd2');
+    const batches = (await since(n)).filter((m) => m.message.type === 'ops').length;
+    const on = [];
+    for (const k of kinds) on.push((await obj(k)).physicalization?.history);
+    await closeProps();
+    await page.keyboard.press('Control+z');
+    await settle();
+    const undone = (await page.evaluate(() => window.stcLive.text())) === before;
+    await page.keyboard.press('Escape');
+    const ok = listed.join() === kinds.join() && shown.every((s) => s === 'Different values') && batches === 1 && on.every((h) => h === 'scd2') && undone && !rej;
+    return (ok ? PASS : FAIL)(`Panel lists ${listed.join(', ')}; shows ${shown.join(' / ')}; op batches: ${batches}; history now ${on.join(', ')}; one undo restores the model: ${undone}${rej ? `; rejected ${rej}` : ''}.`);
+  },
   // 17
   'vvl-imp-tooltip': async () => {
     starter = page;

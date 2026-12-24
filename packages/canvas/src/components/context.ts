@@ -16,6 +16,10 @@ export const CanvasEnvContext = createContext<CanvasEnv | null>(null);
 /** `via`: the object whose panel linked here, for the way back. */
 export type Selection = { kind: 'object' | 'attribute' | 'relationship'; id: string; via?: string } | null;
 
+/** The canvas's selection: one thing, or several objects picked with Shift (#309; always two or more, in the order picked). */
+export type CanvasSelection = Selection | { kind: 'objects'; ids: readonly string[] };
+export const selectObjects = (ids: readonly string[]): CanvasSelection => (ids.length > 1 ? { kind: 'objects', ids } : ids[0] ? { kind: 'object', id: ids[0] } : null);
+
 /** Stable selection setter for nodes, kept apart from CanvasEnv so selecting does not re-render every node. `focus` also opens the properties panel and moves focus into it. */
 export const SelectContext = createContext<(s: Selection, how?: 'focus') => void>(() => {});
 
