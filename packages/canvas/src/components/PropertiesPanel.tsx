@@ -128,6 +128,11 @@ export function Field({ def, value, onCommit }: { def: FieldDef; value: unknown;
         {def.help && <Tip text={def.help} />}
       </span>
       {input}
+      {def.action && (
+        <button type="button" onClick={def.action.run}>
+          {def.action.label}
+        </button>
+      )}
       {(def.help || def.guide) && (
         <div className="stc-muted">
           {def.help && <span id={helpId}>{def.help}</span>} <LearnMore topic={def.guide} about={def.label} />
@@ -636,13 +641,15 @@ export interface PropertiesPanelProps {
   selection: Selection;
   select(s: Selection): void;
   emit(ops: ModelOpBatch): void;
+  /** Posts the batch that adds a code list, then opens the list (`ref`) for typing. */
+  addCodeList(ref: string, ops: ModelOpBatch): void;
   /** The model's current diagnostics: warnings the panel offers a fix for, and ones about a control, shown next to it. */
   diagnostics?: readonly Diagnostic[];
   /** The layer on screen: Conceptual hides the Advanced section. */
   layer?: ViewLayer;
 }
 
-export function PropertiesPanel({ doc, selection, select, emit, diagnostics = [], layer }: PropertiesPanelProps) {
+export function PropertiesPanel({ doc, selection, select, emit, addCodeList, diagnostics = [], layer }: PropertiesPanelProps) {
   // Whether Advanced is open; kept from object to object while the panel is open.
   const [advanced, setAdvanced] = useState(false);
   /**
@@ -846,7 +853,14 @@ export function PropertiesPanel({ doc, selection, select, emit, diagnostics = []
       ...doc.vvls.map((v) => [v.id, v.name] as const),
       ...doc.imports.flatMap((i) => i.vvls.map((v) => [`${i.model}:${v}`, `${i.model}:${v}`] as const)),
     ];
-    const fields = attributeFields(vvls).filter((d) => appliesTo(d.key, attribute.logicalType));
+    const newList = () => {
+      const { ref, ops } = edit.newCodeList(doc, attribute);
+      addCodeList(ref, ops);
+    };
+    // A button, not a choice in the list: arrow keys commit each choice they pass, which would create lists by accident.
+    const fields = attributeFields(vvls)
+      .filter((d) => appliesTo(d.key, attribute.logicalType))
+      .map((d) => (d.key === 'vvlRef' ? { ...d, action: { label: 'New code list…', run: newList } } : d));
     const setField = (k: string, v: unknown) => emit(k === 'logicalType' ? edit.setType(attribute, v as LogicalType) : edit.setField('attribute', attribute.id, k, v));
     return (
       <aside key={attribute.id} className="stc-panel" aria-label={`Properties of attribute ${attribute.name}`}>

@@ -21,10 +21,14 @@ const account = exampleModel('product').objects.find((o) => o.id === 'obj_accoun
 function setup(doc: ModelDoc, layer: ViewLayer = 'logical', extra: Partial<StateMessage> = {}) {
   const posted: CanvasToHost[] = [];
   const state: StateMessage = { type: 'state', version: 7, doc, diagnostics: [], registry: exampleRegistry, physicalStale: false, ...extra };
-  const view = render(<Canvas state={state} layer={layer} onLayerChange={() => {}} host={{ post: (m) => void posted.push(m) }} />);
+  const host = { post: (m: CanvasToHost) => void posted.push(m) };
+  const ui = (s: StateMessage) => <Canvas state={s} layer={layer} onLayerChange={() => {}} host={host} />;
+  const view = render(ui(state));
+  /** The host's reply to a batch, the document as it was: code list edits wait for it. */
+  const answer = () => view.rerender(ui({ ...state }));
   const node = (id: string) => view.container.querySelector<HTMLElement>(`.react-flow__node[data-id="${id}"]`)!;
   const ops = () => posted.flatMap((m) => (m.type === 'ops' ? [m] : []));
-  return { posted, ops, node, ...view };
+  return { posted, ops, node, answer, ...view };
 }
 
 const withDiagrams = (id: string): ModelDoc => {
@@ -296,25 +300,37 @@ describe('VVL manager', () => {
     expect(posted).toEqual([{ type: 'goToSource', location: { file: 'model', modelId: 'customer', id: 'att_full_name', path: '/objects/1/attributes/1/vvlRef' } }]);
   });
 
-  it('creates, renames, adds, relabels and deprecates: one batch each', () => {
-    const { ops } = open();
+  it('creates, renames, adds, relabels, describes and deprecates: one batch each', () => {
+    const { ops, answer } = open();
     fireEvent.change(screen.getByLabelText('New code list name'), { target: { value: 'Channel' } });
     fireEvent.click(screen.getByText('Add code list'));
+    answer();
     const name = screen.getByLabelText('Name of code list Segment');
     fireEvent.change(name, { target: { value: 'Customer segment' } });
     fireEvent.blur(name);
+    answer();
     fireEvent.change(screen.getByLabelText('New code for Segment'), { target: { value: 'SME' } });
     fireEvent.change(screen.getByLabelText('New label for Segment'), { target: { value: 'Small business' } });
     fireEvent.click(screen.getByText('Add value'));
+    answer();
     const label = screen.getByLabelText('Label of RETAIL');
     fireEvent.change(label, { target: { value: '' } });
     fireEvent.blur(label);
+    answer();
+    const description = screen.getByLabelText('Description of RETAIL');
+    description.focus();
+    fireEvent.change(description, { target: { value: 'People, not companies.' } });
+    fireEvent.keyDown(description, { key: 'Enter' });
+    answer();
     fireEvent.click(screen.getByLabelText('Deprecate RETAIL'));
+    fireEvent.click(screen.getByLabelText('Deprecate RETAIL')); // a double click: the second would change nothing
+    answer();
     expect(ops().map((m) => m.ops)).toEqual([
       [{ op: 'addVvl', name: 'Channel' }],
       [{ op: 'updateVvl', id: 'vvl_segment', set: { name: 'Customer segment' } }],
       [{ op: 'addVvlValue', vvlId: 'vvl_segment', code: 'SME', fields: { label: 'Small business' } }],
       [{ op: 'updateVvlValue', vvlId: 'vvl_segment', code: 'RETAIL', unset: ['label'] }],
+      [{ op: 'updateVvlValue', vvlId: 'vvl_segment', code: 'RETAIL', set: { description: 'People, not companies.' } }],
       [{ op: 'deprecateVvlValue', vvlId: 'vvl_segment', code: 'RETAIL' }],
     ]);
     expectApplies(doc, ops().map((m) => m.ops));
@@ -350,10 +366,11 @@ describe('VVL manager', () => {
 
   it('CRLF and tabs never reach a code, and a paste with nothing new keeps its text and emits nothing', () => {
     // On the helper: a textarea normalizes CRLF itself.
-    expect(addVvlValues({ id: 'vvl_x', values: [] }, 'A\tOne\ttwo\r\nB - Two\r\n\tThree')).toEqual({
+    expect(addVvlValues({ id: 'vvl_x', values: [] }, 'A\tOne\ttwo\r\nB - Two\r\n\tThree\r\nC\t\tOnly described')).toEqual({
       ops: [
-        { op: 'addVvlValue', vvlId: 'vvl_x', code: 'A', fields: { label: 'One two' } },
+        { op: 'addVvlValue', vvlId: 'vvl_x', code: 'A', fields: { label: 'One', description: 'two' } },
         { op: 'addVvlValue', vvlId: 'vvl_x', code: 'B', fields: { label: 'Two' } },
+        { op: 'addVvlValue', vvlId: 'vvl_x', code: 'C', fields: { description: 'Only described' } },
       ],
       skipped: ['"Three" (no code)'],
     });
@@ -361,9 +378,9 @@ describe('VVL manager', () => {
     paste('RETAIL - Retail');
     expect(ops()).toEqual([]);
     expect((screen.getByLabelText('Several values for Segment, one per line') as HTMLTextAreaElement).value).toBe('RETAIL - Retail');
-    fireEvent.change(screen.getByLabelText('New code for Segment'), { target: { value: 'RECEIVED\tReceived' } });
+    fireEvent.change(screen.getByLabelText('New code for Segment'), { target: { value: 'RECEIVED\tReceived\tPayment came in' } });
     fireEvent.click(screen.getByText('Add value'));
-    expect(ops().map((m) => m.ops)).toEqual([[{ op: 'addVvlValue', vvlId: 'vvl_segment', code: 'RECEIVED', fields: { label: 'Received' } }]]);
+    expect(ops().map((m) => m.ops)).toEqual([[{ op: 'addVvlValue', vvlId: 'vvl_segment', code: 'RECEIVED', fields: { label: 'Received', description: 'Payment came in' } }]]);
   });
 
   it('deletes an unused list, and names the attributes that keep a used one', () => {
@@ -403,7 +420,7 @@ describe('VVL manager', () => {
   });
 
   it('attaches a list to an attribute, and says so before replacing another list', () => {
-    const { ops } = open();
+    const { ops, answer } = open();
     const pick = (object: string, attribute: string) => {
       fireEvent.change(screen.getByLabelText('Object to attach Segment to'), { target: { value: object } });
       fireEvent.change(screen.getByLabelText('Attribute to attach Segment to'), { target: { value: attribute } });
@@ -413,6 +430,7 @@ describe('VVL manager', () => {
     pick(customer.id, customer.attributes[2]!.id);
     expect(group.queryByRole('option', { name: 'Full name' })).toBeNull(); // already uses it
     fireEvent.click(group.getByText('Attach'));
+    answer();
     const address = doc.objects.find((o) => o.name === 'Address')!;
     const country = address.attributes.find((a) => a.vvlRef)!;
     pick(address.id, country.id);
@@ -466,6 +484,15 @@ describe('VVL pill and imported VVLs (#143)', () => {
     expect(screen.getByLabelText('Uses of Country').textContent).toBe('Address › Country');
     fireEvent.click(screen.getByText('Defined in Reference'));
     expect(posted).toEqual([{ type: 'goToSource', location: { file: 'model', modelId: 'reference', id: 'vvl_country', path: country.path } }]);
+  });
+
+  it('shows the descriptions of imported values, read-only', () => {
+    const described = { ...country, vvl: { ...country.vvl, values: [{ code: 'GB', label: 'United Kingdom', description: 'Without the Channel Islands.' }] } };
+    setup(exampleModel('customer'), 'logical', { importedVvls: [described] });
+    fireEvent.click(screen.getByText('Code lists'));
+    const section = screen.getByRole('region', { name: 'Code list Country from Reference (read-only)' });
+    expect([...section.querySelectorAll('tbody tr')].map((r) => r.textContent)).toEqual(['GBUnited Kingdomactive', 'Without the Channel Islands.']);
+    expect(section.querySelectorAll('input, textarea, form').length).toBe(0);
   });
 
   it('an import the host could not resolve shows as not found', () => {

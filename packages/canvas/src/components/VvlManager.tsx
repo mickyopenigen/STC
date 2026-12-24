@@ -1,37 +1,41 @@
 // VVL manager: lists the model's VVLs ("code lists" on screen, #206) and their usage, and emits VVL ops. It renders from
 // `doc` (and the host-resolved imported VVLs) only; every change goes to the host as one op batch.
-import { useEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
+import { Fragment, useEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
 import { vvlKey, vvlUsage, type SourceLocation, type VvlUseElsewhere } from '@stc/core/query';
 import type { ModelDoc, ModelOp, Vvl } from '@stc/schema';
-import { addVvlValues, setField } from '../edit/ops.js';
+import { addVvlValue, addVvlValues, setField, splitValue } from '../edit/ops.js';
 import type { ImportedVvl } from '../protocol.js';
 
 export interface VvlManagerProps {
   doc: ModelDoc;
   /** False while the document has errors the host would reject edits for; then nothing is editable. */
   editable: boolean;
-  emit(ops: ModelOp[]): void;
+  /** Resolves to false when the host refused the change; typed text then comes back to correct. */
+  emit(ops: ModelOp[]): void | Promise<boolean>;
   goTo(location: SourceLocation): void;
   /** Imported VVLs as the host resolved them; an import not listed here shows as not found. */
   imported?: readonly ImportedVvl[];
   /** Where other registered models use this model's lists, as the host found them. */
   usesElsewhere?: readonly VvlUseElsewhere[];
-  /** Scrolls to and highlights this VVL (a vvlRef); a new object scrolls again. */
-  focus?: { ref: string };
+  /** Scrolls to and highlights this VVL (a vvlRef), with the cursor in its code box when `typing`; a new object scrolls again. */
+  focus?: { ref: string; typing?: boolean };
 }
 
-/** Commits a text field on Enter or blur when its value changed; Escape restores it. */
+/** Commits a text field on Enter or blur when its value changed; Escape restores it. Shift+Enter starts a new line in a textarea. */
 function commitProps(initial: string, commit: (value: string) => void) {
   return {
     defaultValue: initial,
-    onKeyDown: (e: KeyboardEvent<HTMLInputElement>) => {
-      if (e.key === 'Enter') e.currentTarget.blur();
+    onKeyDown: (e: KeyboardEvent<HTMLInputElement | HTMLTextAreaElement>) => {
+      if (e.key === 'Enter' && !e.shiftKey) {
+        e.preventDefault();
+        e.currentTarget.blur();
+      }
       if (e.key === 'Escape') {
         e.currentTarget.value = initial;
         e.currentTarget.blur();
       }
     },
-    onBlur: (e: { currentTarget: HTMLInputElement }) => {
+    onBlur: (e: { currentTarget: HTMLInputElement | HTMLTextAreaElement }) => {
       const v = e.currentTarget.value.trim();
       if (v !== initial) commit(v);
     },
@@ -47,6 +51,16 @@ function submitted(e: FormEvent<HTMLFormElement>, ...names: string[]): string[] 
   return values;
 }
 
+/** Empties a form whose batch was sent. A refused batch puts the text back, unless the user is already typing the next one. */
+function clearSent(form: HTMLFormElement, sent: void | Promise<boolean>) {
+  const boxes = [...form.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>('input, textarea')];
+  const typed = boxes.map((b) => b.value);
+  form.reset();
+  void sent?.then((ok) => {
+    if (!ok && boxes.every((b) => !b.value)) boxes.forEach((b, i) => (b.value = typed[i]!));
+  });
+}
+
 /** One box for many values: a paste is one batch, so one undo step. Says which lines it left out. */
 function PasteValues({ vvl, emit }: { vvl: Vvl; emit: VvlManagerProps['emit'] }) {
   const [skipped, setSkipped] = useState<string[]>([]);
@@ -58,14 +72,14 @@ function PasteValues({ vvl, emit }: { vvl: Vvl; emit: VvlManagerProps['emit'] })
         const r = addVvlValues(vvl, String(new FormData(e.currentTarget).get('lines') ?? ''));
         setSkipped(r.skipped);
         if (!r.ops.length) return; // nothing added: keep the text to correct
-        emit(r.ops);
-        e.currentTarget.reset();
+        clearSent(e.currentTarget, emit(r.ops));
       }}
     >
       <label>
         Add several values, one per line
         <textarea name="lines" aria-label={`Several values for ${vvl.name}, one per line`} className="stc-vvl-paste" placeholder={'CODE - Label\nCODE - Label'} required />
       </label>
+      <span className="stc-muted">Rows copied from a spreadsheet work too: code, label, description.</span>
       <button type="submit">Add values</button>
       <div className="stc-field-warning" role="status">
         {skipped.length > 0 && `Skipped: ${skipped.join(', ')}.`}
@@ -144,8 +158,13 @@ export function VvlManager({ doc, editable, emit, goTo, imported = [], usesElsew
   useEffect(() => {
     const el = [...(panel.current?.querySelectorAll<HTMLElement>('[data-vvl]') ?? [])].find((e) => e.dataset.vvl === focusKey);
     el?.scrollIntoView?.({ block: 'nearest' }); // jsdom has no scrollIntoView
-    el?.focus();
+    ((focus?.typing && el?.querySelector<HTMLElement>('input[name="code"]')) || el)?.focus();
   }, [focus]); // only a new focus request scrolls, not every re-render
+  // Each added value pushes the boxes being typed in further down.
+  useEffect(() => {
+    const form = document.activeElement?.closest('.stc-vvl-add');
+    if (panel.current?.contains(form ?? null)) form!.scrollIntoView?.({ block: 'nearest' });
+  }, [doc]);
 
   /** One VVL: local ones are editable when `canEdit`; an imported one is read-only and links to its model. */
   const section = (v: Vvl, ref: string, canEdit: boolean, source?: ImportedVvl) => {
@@ -185,63 +204,71 @@ export function VvlManager({ doc, editable, emit, goTo, imported = [], usesElsew
             <span className="stc-muted">(change it there)</span>
           </p>
         )}
-        <table className="stc-vvl-values" aria-label={`Allowed values of ${v.name}`}>
-          <thead>
-            <tr>
-              <th scope="col">Code</th>
-              <th scope="col">Label</th>
-              <th scope="col">Status</th>
-              {canEdit && <th scope="col">Actions</th>}
-            </tr>
-          </thead>
-          <tbody>
-            {v.values.map((val) => {
-              const deprecated = val.status === 'deprecated';
-              return (
-                <tr key={val.code} className={deprecated ? 'stc-deprecated' : undefined}>
-                  <td>
-                    <code>{val.code}</code>
-                  </td>
-                  <td>
-                    {canEdit ? (
-                      <input
-                        key={val.label ?? ''}
-                        aria-label={`Label of ${val.code}`}
-                        {...commitProps(val.label ?? '', (label) =>
-                          emit([label ? { op: 'updateVvlValue', vvlId: v.id, code: val.code, set: { label } } : { op: 'updateVvlValue', vvlId: v.id, code: val.code, unset: ['label'] }]),
+        {v.values.length === 0 && <p className="stc-muted">{canEdit ? 'No values yet. Type a code, Tab, a label, Tab, a description, then Enter for the next one.' : 'No values yet.'}</p>}
+        {v.values.length > 0 && (
+          <table className="stc-vvl-values" aria-label={`Allowed values of ${v.name}`}>
+            <thead>
+              <tr>
+                <th scope="col">Code</th>
+                <th scope="col">Label</th>
+                <th scope="col">Status</th>
+              </tr>
+            </thead>
+            <tbody>
+              {v.values.map((val) => {
+                const deprecated = val.status === 'deprecated';
+                const text = (key: 'label' | 'description') =>
+                  commitProps(val[key] ?? '', (t) => emit([{ op: 'updateVvlValue', vvlId: v.id, code: val.code, ...(t ? { set: { [key]: t } } : { unset: [key] }) }]));
+                return (
+                  <Fragment key={val.code}>
+                    <tr className={deprecated ? 'stc-deprecated' : undefined}>
+                      <td>
+                        <code>{val.code}</code>
+                      </td>
+                      <td>{canEdit ? <input key={val.label ?? ''} aria-label={`Label of ${val.code}`} {...text('label')} /> : val.label}</td>
+                      <td>{val.status ?? 'active'}</td>
+                    </tr>
+                    {(canEdit || val.description) && (
+                      <tr className="stc-vvl-more">
+                        <td colSpan={canEdit ? 2 : 3}>
+                          {canEdit ? (
+                            <textarea key={val.description ?? ''} rows={1} placeholder="Description" aria-label={`Description of ${val.code}`} {...text('description')} />
+                          ) : (
+                            val.description
+                          )}
+                        </td>
+                        {canEdit && (
+                          <td>
+                            {!deprecated && (
+                              <button type="button" onClick={() => emit([{ op: 'deprecateVvlValue', vvlId: v.id, code: val.code }])} aria-label={`Deprecate ${val.code}`}>
+                                Deprecate
+                              </button>
+                            )}
+                          </td>
                         )}
-                      />
-                    ) : (
-                      val.label
+                      </tr>
                     )}
-                  </td>
-                  <td>{val.status ?? 'active'}</td>
-                  {canEdit && (
-                    <td>
-                      {!deprecated && (
-                        <button type="button" onClick={() => emit([{ op: 'deprecateVvlValue', vvlId: v.id, code: val.code }])} aria-label={`Deprecate ${val.code}`}>
-                          Deprecate
-                        </button>
-                      )}
-                    </td>
-                  )}
-                </tr>
-              );
-            })}
-          </tbody>
-        </table>
+                  </Fragment>
+                );
+              })}
+            </tbody>
+          </table>
+        )}
         {canEdit && (
           <form
-            className="stc-inline-form"
+            className="stc-inline-form stc-vvl-add"
             onSubmit={(e) => {
-              const [code, label] = submitted(e, 'code', 'label');
-              const [first, ...rest] = code!.split('\t'); // a pasted CODE<tab>Label: a tab never enters a code
-              const text = label || rest.join(' ').trim();
-              if (first) emit([{ op: 'addVvlValue', vvlId: v.id, code: first.trim(), ...(text ? { fields: { label: text } } : {}) }]);
+              e.preventDefault();
+              const form = e.currentTarget;
+              const box = (name: string) => form.querySelector<HTMLInputElement>(`[name="${name}"]`)!;
+              const row = splitValue(box('code').value); // a spreadsheet row pasted into the code box brings its label and description
+              if (row.code) clearSent(form, emit([addVvlValue(v.id, row.code, box('label').value.trim() || row.label, box('description').value.trim() || row.description)]));
+              box('code').focus();
             }}
           >
             <input name="code" aria-label={`New code for ${v.name}`} placeholder="Code" required />
             <input name="label" aria-label={`New label for ${v.name}`} placeholder="Label" />
+            <input name="description" aria-label={`New description for ${v.name}`} placeholder="Description" />
             <button type="submit">Add value</button>
           </form>
         )}

@@ -306,7 +306,7 @@
       {
         "id": "vvl-add",
         "t": "Type Loan Status in New code list name, press Add code list.",
-        "e": "A section with its name, its ID (vvl_loan_status) and an empty table."
+        "e": "A section with its name and a line saying how to type the first value."
       },
       {
         "id": "vvl-values",
@@ -330,6 +330,11 @@
         "id": "vvl-usedby",
         "t": "In the Code lists panel, under Used by, click “Loan › Status”.",
         "e": "Jumps to that attribute in the JSON text."
+      },
+      {
+        "id": "vvl-new-from-field",
+        "t": "Open Principal, press New code list… under Code list, and type two values without touching the mouse: code, Tab, label, Tab, description, Enter. Then undo.",
+        "e": "The list is named Principal, attached, and open with the cursor in the code box; after each Enter the cursor is back there. Taking back the list and its attachment is one undo."
       },
       {
         "id": "vvl-deprecate",
