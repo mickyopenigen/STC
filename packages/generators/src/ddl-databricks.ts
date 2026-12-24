@@ -57,7 +57,7 @@ export const ddlDatabricks: CompileTarget<DdlDatabricksOptions> = {
     const diags = registry ? [] : [...unresolvable(model, options), ...(options.from ? unresolvable(options.from, options) : [])];
     if (diags.length || options.mode !== 'alter' || !options.from) return diags;
     const r = alter(options.from, model, registry, options);
-    return withDiagnosticLevels(model.settings.diagnostics, [...(options.allowDestructive ? [] : r.refusals), ...r.backfill]);
+    return withDiagnosticLevels(model.settings.diagnostics, [...r.conflicts, ...(options.allowDestructive ? [] : r.refusals), ...r.backfill]);
   },
 
   compile(model, registry, options) {
@@ -256,6 +256,18 @@ function widens(from: string, to: string): boolean {
   return !!da && !!db && a !== b && Number(db[2]) >= Number(da[2]) && Number(db[1]) - Number(db[2]) >= Number(da[1]) - Number(da[2]);
 }
 
+/**
+ * Table properties Delta needs before a statement in the alter files can run, with the values that will do, the one STC
+ * sets first (D83). `id` column mapping renames and drops too, and Delta cannot change it to `name`.
+ */
+const NEEDED = {
+  'delta.columnMapping.mode': ['name', 'id'],
+  'delta.enableTypeWidening': ['true'],
+  'delta.feature.timestampNtz': ['supported'],
+} as const;
+type Needed = keyof typeof NEEDED;
+const isNtz = (type: string): boolean => /\bTIMESTAMP_NTZ\b/i.test(type);
+
 /** `<name>_new`, then `_new2`, `_new3`...: cut to maxLength, never reserved or taken (Databricks names ignore case). */
 function tempName(name: string, taken: Set<string>, ns: NamingStandard = {}): string {
   for (let i = 1; ; i++) {
@@ -314,14 +326,15 @@ function keepColumnIds(from: ModelDoc, model: ModelDoc): ModelDoc {
  * again even though its text is unchanged: its foreign keys go in expand, the primary key before the old column is
  * dropped, and it comes back once the new column has its final name and is NOT NULL. RENAME COLUMN and DROP TABLE take
  * the keys that use the column or table with them. So keys on a renamed column or table are dropped before the renames,
- * under the old names, and foreign keys to a recreated table are dropped and added again.
+ * under the old names, and foreign keys to a recreated table are dropped and added again. The table properties that any
+ * of this needs, in either file, are set first of all (D83), so that a table that refuses them still has its keys.
  */
 function alter(
   from: ModelDoc,
   model: ModelDoc,
   registry: RegistryView | undefined,
   options: DdlDatabricksOptions,
-): { expand: string[]; contract: string[]; refusals: Diagnostic[]; backfill: Diagnostic[]; header: string } {
+): { expand: string[]; contract: string[]; refusals: Diagnostic[]; conflicts: Diagnostic[]; backfill: Diagnostic[]; header: string } {
   from = keepColumnIds(from, model);
   const before = new Map(render(from, registry, options).map((x) => [x.t.id, x]));
   const tables = render(model, registry, options);
@@ -345,6 +358,14 @@ function alter(
   const refuse = (objectId: string, message: string): void => {
     refusals.push(diag('DDL_DESTRUCTIVE_CHANGE', '/physical', objectId, message, 'Review the data impact, then pass --allow-destructive to emit it.'));
   };
+  const conflicts: Diagnostic[] = [];
+  const needs = new Map<string, Set<Needed>>();
+  const need = (table: string, key: Needed): void => void needs.set(table, (needs.get(table) ?? new Set<Needed>()).add(key));
+  /** A table that already has a TIMESTAMP_NTZ column has the feature. */
+  const needNtz = (table: string, type: string): void => {
+    if (isNtz(type) && !before.get(table)!.t.columns.some((c) => isNtz(c.physicalType))) need(table, 'delta.feature.timestampNtz');
+  };
+  const settings: string[] = [], props: string[] = [];
   const renames: string[] = [], dropFks: string[] = [], alters: string[] = [], creates: string[] = [];
   const fills: string[] = [], tightens: string[] = [], dropCons: string[] = [], addCons: string[] = [], destructive: string[] = [], addFks: string[] = [];
   const addKeys: string[] = [], renamedFks: string[] = [], renamedPks: string[] = [];
@@ -393,15 +414,6 @@ function alter(
           renames.push(`ALTER TABLE ${a.full} RENAME TO ${b.full};`);
           renamed.add(c.id);
         } else if (f.path === '/clusterBy') alters.push(`ALTER TABLE ${b.full} CLUSTER BY ${b.t.clusterBy?.length ? `(${cols(b.t, b.t.clusterBy)})` : 'NONE'};`);
-        else if (f.path === '/tableProperties') {
-          const kv = (x: Table): Map<string, string> => new Map((x.t.tableProperties ?? []).map((p) => [p.key, p.value]));
-          const [pa, pb] = [kv(a), kv(b)];
-          const unset = [...pa.keys()].filter((k) => !pb.has(k));
-          const set = [...pb].filter(([k, v]) => pa.get(k) !== v);
-          // Valid Databricks SQL that sqlglot 30.40 cannot parse, so no golden covers it.
-          if (unset.length) alters.push(`ALTER TABLE ${b.full} UNSET TBLPROPERTIES (${unset.map(lit).join(', ')});`);
-          if (set.length) alters.push(`ALTER TABLE ${b.full} SET TBLPROPERTIES (${set.map(([k, v]) => `${lit(k)} = ${lit(v)}`).join(', ')});`);
-        }
       }
     } else if (c.entity === 'physicalColumn') {
       // A column that moved between tables is dropped from the old one and added to the new one.
@@ -410,12 +422,14 @@ function alter(
       if ((c.kind === 'removed' || c.kind === 'moved') && surviving(oldParent)) {
         const name = column(a!, c.id).name;
         refuse(c.id, `Column ${name} of ${a!.full} would be dropped.`);
+        need(oldParent, 'delta.columnMapping.mode');
         destructive.push(`ALTER TABLE ${after.get(oldParent)!.full} DROP COLUMN ${q(name)};`);
       }
       if (!b || !surviving(c.parentId!)) continue;
       // Delta rejects NOT NULL in ADD COLUMN and existing rows read a new column as NULL: add it nullable, the team fills it, contract sets NOT NULL.
       if (c.kind === 'added' || c.kind === 'moved') {
         const y = column(b, c.id);
+        needNtz(b.t.id, y.physicalType);
         alters.push(`ALTER TABLE ${b.full} ADD COLUMN ${b.loose.get(c.id)};`);
         if (!y.nullable) {
           fills.push(setNotNull(b, y.name));
@@ -433,6 +447,8 @@ function alter(
         const name = clash ? tempName(y.name, names, model.settings.namingStandard) : y.name;
         names.add(name.toLowerCase());
         retyped.set(c.id, name);
+        need(b.t.id, 'delta.columnMapping.mode');
+        needNtz(b.t.id, y.physicalType);
         alters.push(`ALTER TABLE ${b.full} ADD COLUMN ${q(name)}${b.loose.get(c.id)!.slice(q(y.name).length)};`);
         destructive.push(`ALTER TABLE ${b.full} DROP COLUMN ${q(x.name)};`);
         if (clash) retypes.push(`ALTER TABLE ${b.full} RENAME COLUMN ${q(name)} TO ${q(y.name)};`);
@@ -445,8 +461,13 @@ function alter(
       if (x.name !== y.name) {
         renames.push(`ALTER TABLE ${b.full} RENAME COLUMN ${q(x.name)} TO ${q(y.name)};`);
         renamed.add(c.id);
+        need(b.t.id, 'delta.columnMapping.mode');
       }
-      if (x.physicalType !== y.physicalType) alters.push(`ALTER TABLE ${b.full} ALTER COLUMN ${q(y.name)} TYPE ${y.physicalType};`);
+      if (x.physicalType !== y.physicalType) {
+        alters.push(`ALTER TABLE ${b.full} ALTER COLUMN ${q(y.name)} TYPE ${y.physicalType};`);
+        need(b.t.id, 'delta.enableTypeWidening');
+        needNtz(b.t.id, y.physicalType);
+      }
       if (x.nullable && !y.nullable) {
         tightens.push(setNotNull(b, y.name));
         tightened.push({ table: b.t.name, column: y.name });
@@ -464,6 +485,39 @@ function alter(
   for (const b of tables) {
     const a = before.get(b.t.id);
     if (!a || !surviving(b.t.id)) continue;
+    const kv = (x: Table): Map<string, string> => new Map((x.t.tableProperties ?? []).map((p) => [p.key, p.value]));
+    const [pa, pb] = [kv(a), kv(b)];
+    const early: [string, string][] = [];
+    for (const key of Object.keys(NEEDED) as Needed[]) {
+      if (!needs.get(b.t.id)?.has(key)) continue;
+      // Delta ignores the case of its own property names.
+      const spelled = (m: Map<string, string>): string => [...m.keys()].find((k) => k.toLowerCase() === key.toLowerCase()) ?? key;
+      const [ka, kb] = [spelled(pa), spelled(pb)];
+      const [was, now] = [pa.get(ka), pb.get(kb)];
+      const works = (v: string | undefined): boolean => NEEDED[key].some((x) => x === v?.toLowerCase());
+      if (now !== undefined && !works(now))
+        conflicts.push(
+          diag(
+            'PHYS_PARAM_INVALID',
+            '/physical',
+            b.t.id,
+            `Table ${b.full} has the table property ${key} = ${now}, but this change needs it to be ${NEEDED[key][0]}.`,
+            `Remove ${key} from the table properties, or set it to ${NEEDED[key][0]}. Older readers may then no longer be able to read the table.`,
+          ),
+        );
+      else if (!works(was) || (now !== undefined && now !== was)) early.push([kb, now ?? NEEDED[key][0]]);
+      // Settled here: the comparison below neither repeats it nor unsets what this change still needs.
+      pa.delete(ka);
+      pb.delete(kb);
+    }
+    const setProps = (full: string, ps: [string, string][]): string => `ALTER TABLE ${full} SET TBLPROPERTIES (${ps.map(([k, v]) => `${lit(k)} = ${lit(v)}`).join(', ')});`;
+    // Under the old table name: these run before the renames.
+    if (early.length) settings.push(setProps(a.full, early));
+    const unset = [...pa.keys()].filter((k) => !pb.has(k));
+    const set = [...pb].filter(([k, v]) => pa.get(k) !== v);
+    // Valid Databricks SQL that sqlglot 30.40 cannot parse, so no golden covers it.
+    if (unset.length) props.push(`ALTER TABLE ${b.full} UNSET TBLPROPERTIES (${unset.map(lit).join(', ')});`);
+    if (set.length) props.push(setProps(b.full, set));
     if (a.comment !== b.comment) alters.push(`COMMENT ON TABLE ${b.full} IS ${lit(b.comment ?? '')};`);
     for (const c of b.t.columns)
       if (a.comments.has(c.id) && !retyped.has(c.id) && a.comments.get(c.id) !== b.comments.get(c.id)) alters.push(`ALTER TABLE ${b.full} ALTER COLUMN ${q(c.name)} COMMENT ${lit(b.comments.get(c.id) ?? '')};`);
@@ -477,15 +531,24 @@ function alter(
       addChecks.push(...b.checks.map((c) => addCon(b.full, c)));
     } else constraints(a.checks, b.checks, b.full, (c) => dropChecks.push(dropCon(a.full, c)), addChecks);
   }
+  if (settings.length)
+    settings.unshift(
+      [
+        '-- Databricks needs these table settings before it can rename, drop or change the type of a column, or add a',
+        '-- TIMESTAMP_NTZ column to an existing table. alter.contract.sql may need them too. They stay on, and older readers may',
+        '-- no longer be able to read these tables: check what else reads them before you run this file.',
+      ].join('\n'),
+    );
   if (unsure && dropChecks.length)
     dropChecks.unshift(
       '-- The earlier version does not say whether its CHECK constraints are deployed, so they are all dropped here and\n-- the current ones are added in alter.contract.sql. Save the CHECK constraints setting in the model to stop this.',
     );
   if (addChecks.length) addChecks.unshift('-- Adding a CHECK constraint fails if existing rows break the rule: fix those rows first, or compile with --no-checks.');
   return {
-    expand: [...dropChecks, ...renamedFks, ...renamedPks, ...renames, ...dropFks, ...alters, ...creates],
+    expand: [...settings, ...dropChecks, ...renamedFks, ...renamedPks, ...renames, ...dropFks, ...props, ...alters, ...creates],
     contract: [...fills, ...tightens, ...dropCons, ...loosens, ...addCons, ...destructive, ...retypes, ...addKeys, ...addChecks, ...addFks],
     refusals,
+    conflicts,
     ...describeFill({ columns: unfilled, tightened, ...takeovers(from, model, recreate, retyped) }),
   };
 }
