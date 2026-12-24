@@ -68,7 +68,7 @@ const tests: [string, () => Promise<void>][] = [
       const addObject = (name: string) =>
         stateAfter(fresh, (s) => names(s).includes(name), () => {
           const baseVersion = vscode.workspace.textDocuments.find((d) => d.uri.toString() === fresh.toString())!.version;
-          return api.send(fresh.toString(), { type: 'ops', baseVersion, ops: [{ op: 'addObject', name, layers: ['logical'], attributes: [{ name: 'Name', logicalType: 'string' }] }] as never });
+          return api.send(fresh.toString(), { type: 'ops', baseVersion, ops: [{ op: 'addObject', name, layers: ['logical'], attributes: [{ name: 'Name', logicalType: 'string', fields: { keyRole: 'primary' } }] }] as never });
         });
       for (const uri of examples) await stateAfter(uri, (s) => s.doc !== null, () => vscode.commands.executeCommand('vscode.openWith', uri, 'stc.modelEditor'), 30_000);
       await stateAfter(fresh, (s) => s.doc !== null, () => vscode.commands.executeCommand('stc.newModel', root(), 'Fresh'), 30_000);
