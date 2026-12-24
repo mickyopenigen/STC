@@ -420,12 +420,15 @@ export const CODES = {
   ALTER_NEEDS_BACKFILL: {
     severity: 'warning',
     gates: ['check'],
-    description: 'An alter-mode DDL compile adds NOT NULL columns to existing tables; alter.contract.sql sets them NOT NULL, so fill them after alter.expand.sql.',
-    fix: 'Fill the listed columns with your own UPDATE or MERGE between alter.expand.sql and alter.contract.sql, or set settings.diagnostics.ALTER_NEEDS_BACKFILL to off.',
+    description: 'An alter-mode DDL compile needs data work from you: alter.contract.sql drops data that new columns or tables take over, sets columns NOT NULL, or drops and recreates a table.',
+    fix: 'Fill what is listed with your own UPDATE, INSERT or MERGE between alter.expand.sql and alter.contract.sql, or set settings.diagnostics.ALTER_NEEDS_BACKFILL to off.',
     explain:
       'Alter mode writes two files. alter.expand.sql adds every new column as nullable, because Delta rejects NOT NULL in ADD COLUMN and existing rows read a new column as NULL. alter.contract.sql then sets NOT NULL on the columns the model has as NOT NULL. ' +
-      'Between the two, existing rows need values in those columns, and only your team knows the business rules for them, so STC never generates the fill. ' +
-      'Run alter.expand.sql, fill the listed columns (details.columns in --json) with your own UPDATE or MERGE, then run alter.contract.sql. Set the code to off once your deploy handles it, or to error to stop the compile.',
+      'It also drops the columns and tables that the new version replaces, so what is not copied by then is lost. Only your team knows the business rules for the data, so STC never generates the fill. ' +
+      'The warning lists, and the header of alter.contract.sql repeats: the columns and new tables that take over from something dropped, whether or not they may be empty (details.replacements in --json); the new NOT NULL columns (details.columns); ' +
+      'existing columns that become NOT NULL, which fails while a row has no value (details.tightened); and tables that are dropped and created again empty, whose rows you save first and load afterwards (details.recreated). ' +
+      'A dropped column that nothing replaces is not listed here: DDL_DESTRUCTIVE_CHANGE names it. ' +
+      'Run alter.expand.sql, fill what is listed with your own UPDATE, INSERT or MERGE, then run alter.contract.sql. Set the code to off once your deploy handles it, or to error to stop the compile.',
   },
   DQ_CHECK_INVALID: {
     severity: 'error',
@@ -473,7 +476,7 @@ export interface Diagnostic {
   file?: string;
   /** P1: from the pointer map. */
   range?: { start: Pos; end: Pos };
-  /** Code-specific data for tools, e.g. ALTER_NEEDS_BACKFILL `{ columns: [{ table, column }] }`. */
+  /** Code-specific data for tools, e.g. ALTER_NEEDS_BACKFILL `{ columns: [{ table, column }], replacements: [...] }`. */
   details?: Record<string, unknown>;
 }
 
