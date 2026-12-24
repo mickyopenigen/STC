@@ -451,7 +451,7 @@ const steps = {
   },
   'attr-repay': async () => {
     await openProps('Repayment');
-    const notes = [await addAttr('Repayment Id', 'bigint')];
+    const notes = [await addAttr('Repayment Id*', 'bigint')];
     const rej = await addAttr('Amount', 'decimal');
     const am = await attr('Repayment', 'Amount');
     const status = !rej && am?.logicalType === 'decimal' ? PASS : FAIL;

@@ -183,7 +183,7 @@
       },
       {
         "id": "attr-repay",
-        "t": "Repayment: add Repayment Id (bigint), Amount (decimal), Paid On (date)."
+        "t": "Repayment: add Repayment Id* (bigint, the primary key), Amount (decimal), Paid On (date)."
       },
       {
         "id": "obj-bk-fill",
