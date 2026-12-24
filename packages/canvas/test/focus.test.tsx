@@ -92,6 +92,13 @@ describe('focus mode', () => {
     expect(posted).toEqual([]);
   });
 
+  it('keeps the note and the depth control off the diagram, where they would cover a box (#301)', () => {
+    setup(withGhost(), 'logical', { ghosts });
+    fireEvent.click(header('Address'));
+    expect(document.querySelector('.stc-focus-note')!.closest('.stc-flow')).toBeNull();
+    expect(screen.getByLabelText('Connection depth').closest('.stc-flow')).toBeNull();
+  });
+
   it('physical: focuses tables over FK edges and highlights PK/FK columns', () => {
     const { node, marked, posted } = setup(exampleModel('customer'), 'physical');
     fireEvent.click(node('tbl_address'));
