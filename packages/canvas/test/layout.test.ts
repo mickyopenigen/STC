@@ -3,7 +3,7 @@ import type { ModelDoc } from '@stc/schema';
 import { buildGraph, GRID, NODE_W, nodeHeight, rowCount, type GhostNodeData, type ViewGraph } from '../src/view/graph.js';
 import { expectGolden } from '../../../tools/golden.js';
 import { landscapeGraph } from '../src/view/landscape.js';
-import { autoLayout, autoLayoutOps, moveOps } from '../src/view/layout.js';
+import { autoLayout, autoLayoutOps, clearSpot, moveOps } from '../src/view/layout.js';
 import { exampleModel, exampleModels, exampleRegistry } from './examples.js';
 
 function withDiagram(id: string, nodes: { ref: string; x: number; y: number }[] = []): ModelDoc {
@@ -11,6 +11,21 @@ function withDiagram(id: string, nodes: { ref: string; x: number; y: number }[] 
   doc.diagrams = [{ id: 'dgm_main', name: 'Main', nodes }];
   return doc;
 }
+
+describe('clearSpot (#301)', () => {
+  const [size, view] = [{ width: 300, height: 200 }, { width: 1000, height: 600 }];
+  it('takes the nearest place that covers no box', () => {
+    // A column of boxes with the drop on the first one's left dot.
+    const boxes = [0, 200, 400].map((y) => ({ x: 400, y, width: 100, height: 150 }));
+    expect(clearSpot({ x: 400, y: 20 }, size, view, boxes)).toEqual({ x: 520, y: 20 });
+    expect(clearSpot({ x: 40, y: 20 }, size, view, boxes)).toEqual({ x: 40, y: 20 });
+  });
+  it('covers as few boxes as it can when none is free, and stays inside a view that is too small', () => {
+    const boxes = [{ x: 0, y: 0, width: 1000, height: 600 }, { x: 0, y: 0, width: 500, height: 600 }];
+    expect(clearSpot({ x: 100, y: 100 }, size, view, boxes)).toEqual({ x: 520, y: 100 });
+    expect(clearSpot({ x: 90, y: 90 }, size, { width: 100, height: 100 }, [])).toEqual({ x: 0, y: 0 });
+  });
+});
 
 // A chain of 1:N parents and children with no 1:1 pairs, stored with children before parents by id, plus a loner.
 function synthetic(extra: string[] = []): ModelDoc {

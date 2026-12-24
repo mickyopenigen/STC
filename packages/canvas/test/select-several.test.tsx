@@ -63,6 +63,13 @@ describe('selecting several objects', () => {
     expect(posted).toEqual([]);
   });
 
+  it('says how many off the diagram, where it would cover a box (#301)', () => {
+    setup();
+    shift('obj_branch', 'obj_card');
+    expect(screen.getByText(/^2 selected/).closest('.stc-flow')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Change together' }).closest('.stc-flow')).toBeNull();
+  });
+
   it('works on an attribute row and on the ⋯ button, and a Shift+double-click opens nothing', () => {
     setup();
     fireEvent.click(node('obj_loan').querySelector('[data-attr]')!, { shiftKey: true });
