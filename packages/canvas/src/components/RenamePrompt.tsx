@@ -93,11 +93,11 @@ export function RenamePrompt({ rename, onAnswer, onCancel }: { rename: RenameQue
           : 'If the table is already deployed, only an alter script renames the column in it. '}
         Queries that use the old name stop working.
       </p>
-      <button type="button" onClick={() => onAnswer(true)}>
+      {/* The usual answer has the focus, so Enter gives it (#313); undo takes it back. */}
+      <button type="button" autoFocus onClick={() => onAnswer(true)}>
         Rename the {what} too
       </button>
-      {/* The answer that changes nothing deployed has the focus, so a stray Enter is harmless. */}
-      <button type="button" autoFocus onClick={() => onAnswer(false)}>
+      <button type="button" onClick={() => onAnswer(false)}>
         Keep the name {physical}
       </button>
       <button type="button" onClick={onCancel}>

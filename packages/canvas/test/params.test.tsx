@@ -151,6 +151,13 @@ describe('object params', () => {
     expect(screen.getByRole('group', { name: 'Surrogate key' }).textContent).toContain('a hash must cover the business key plus the version start');
   });
 
+  it('sets a surrogate key without a pattern being chosen first, in one batch (#313)', () => {
+    const p = panel(product, 'object', 'obj_account');
+    expect(product.objects.find((o) => o.id === 'obj_account')!.physicalization).toBeUndefined();
+    choose('Key kind', 'identity');
+    expect(p.op()).toEqual(setPhysicalization('obj_account', { pattern: '1:1', params: { surrogateKey: { strategy: 'identity' } } }));
+  });
+
   it('surrogate key column name, then Default unsets the whole surrogate key', () => {
     const p = panel(apply(scd2Loan, loanParams({ surrogateKey: { strategy: 'uuid' } })), 'object', 'obj_loan');
     type('Column name', 'loan_key');

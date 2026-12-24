@@ -34,7 +34,7 @@ alias stc="node $PWD/packages/cli/dist/bin.js"
 
 You will model customers and their loans, and end with two tables.
 
-1. Open the Command Palette (Ctrl+Shift+P, or Cmd+Shift+P on a Mac) and run **STC: New Model**. Type `Lending` as the model name. The file `lending.model.json` opens on the canvas.
+1. Open the Command Palette (Ctrl+Shift+P, or Cmd+Shift+P on a Mac) and run **STC: New Model**. In an empty folder you can also press **New Model** in the Explorer. The folder's name is suggested; type `Lending` as the model name. The file `lending.model.json` opens on the canvas.
 2. Check that **Logical** is chosen at the top. **Conceptual** is for sketching names only. See [the three layers](concepts/models-and-layers.md#the-three-layers).
 3. Press **Add object**, type `Customer` and press Enter. The new box waits for its first attribute.
 4. Type `Customer number*: string` and press Enter. The `*` makes it the key.

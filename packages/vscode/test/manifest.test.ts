@@ -6,7 +6,7 @@ import { describe, expect, it } from 'vitest';
 
 const pkgDir = join(import.meta.dirname, '..');
 const pkg = JSON.parse(readFileSync(join(pkgDir, 'package.json'), 'utf8'));
-const { commands, menus, viewsWelcome, walkthroughs, jsonValidation } = pkg.contributes;
+const { commands, menus, views, viewsWelcome, walkthroughs, jsonValidation } = pkg.contributes;
 
 const files = (dir: string, extension: string) =>
   Object.fromEntries(
@@ -38,7 +38,10 @@ describe('package.json contributions (#185)', () => {
     const [walkthrough] = walkthroughs;
     expect(walkthrough.title).toBe('Get started with STC');
     expect(walkthrough.steps.flatMap((s: { description: string }) => linked(s.description))).toEqual([...wanted, 'stc.openGuide']);
-    expect(viewsWelcome.flatMap((v: { contents: string }) => linked(v.contents))).toEqual(wanted);
+    // The same buttons with no folder open and in an empty folder (#313), where extension.ts sets the context.
+    for (const view of ['explorer', 'stc.start']) expect(linked(viewsWelcome.find((v: { view: string }) => v.view === view).contents)).toEqual(wanted);
+    expect(views.explorer).toEqual([expect.objectContaining({ id: 'stc.start', when: 'stc.emptyFolder' })]);
+    expect(pkg.activationEvents).toContain('onStartupFinished');
     expect(commands.map((c: { command: string }) => c.command)).toEqual(expect.arrayContaining([...wanted, 'stc.openGuide']));
     for (const s of walkthrough.steps) expect(existsSync(join(pkgDir, s.media.markdown)), s.media.markdown).toBe(true);
   });

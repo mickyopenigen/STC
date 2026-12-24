@@ -52,7 +52,7 @@ describe('renaming a pinned name', () => {
     expect(posted).toEqual([]);
     expect(prompt()!.textContent).toContain('Its table name is pinned as LN_MST. Rename the table to credit_agreement too?');
     expect(prompt()!.textContent).toContain('a create script makes a new, empty table; only an alter script renames it');
-    expect(document.activeElement?.textContent).toBe('Keep the name LN_MST');
+    expect(document.activeElement?.textContent).toBe('Rename the table too');
     answer('Rename the table too');
     expect(prompt()).toBeNull();
     expect(posted).toEqual([
@@ -87,9 +87,9 @@ describe('renaming a pinned name', () => {
     openPanel('obj_loan');
     panelName().focus();
     fireEvent.change(panelName(), { target: { value: 'Credit' } });
-    // Not prevented, a browser would press the newly focused Keep button with this same Enter.
+    // Not prevented, a browser would press the newly focused Rename button with this same Enter.
     expect(fireEvent.keyDown(panelName(), { key: 'Enter' })).toBe(false);
-    expect(document.activeElement?.textContent).toBe('Keep the name LN_MST');
+    expect(document.activeElement?.textContent).toBe('Rename the table too');
     fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
     expect(prompt()).toBeNull();
     expect(posted).toEqual([]);
@@ -129,12 +129,12 @@ const names = (d: ModelDoc) => d.physical.map((t) => [t.id, t.name, t.columns.ma
 describe('renaming a name that is not pinned', () => {
   const product = () => structuredClone(exampleModel('product'));
 
-  it('says old and new name, focuses Keep, and Rename posts the rename alone', () => {
+  it('says old and new name, focuses Rename (#313), which posts the rename alone', () => {
     const { posted, f2 } = setup(product());
     f2('obj_account', 'Account', 'Ledger account');
     expect(posted).toEqual([]);
     expect(prompt()!.textContent).toContain('Renaming Account to Ledger account. The table is renamed too: account → ledger_account.');
-    expect(document.activeElement?.textContent).toBe('Keep the name account');
+    expect(document.activeElement?.textContent).toBe('Rename the table too');
     answer('Rename the table too');
     expect(posted).toEqual([{ type: 'ops', baseVersion: 7, ops: [rename('obj_account', 'Ledger account')] }]);
   });
@@ -150,9 +150,21 @@ describe('renaming a name that is not pinned', () => {
     const list = [...prompt()!.querySelectorAll('li')].map((li) => li.textContent);
     expect(list).toContainEqual(expect.stringMatching(/^column \w+ → ledger_number in loan$/));
     expect(old).toContain(list[0]!.split(' ')[1]);
-    answer(document.activeElement!.textContent!);
+    answer(screen.getByRole('button', { name: /^Keep the name/ }).textContent!);
     expect(posted).toHaveLength(1);
     expect(physicalAfter(doc, posted[0]!)).toEqual(names(doc));
+  });
+
+  it('a button under the diagram renames the selected object, without a shortcut to know (#313)', () => {
+    const { posted, node } = setup(product());
+    expect(screen.queryByRole('button', { name: /^Rename / })).toBeNull();
+    fireEvent.click(node('obj_account'));
+    fireEvent.click(screen.getByRole('button', { name: 'Rename Account' }));
+    const input = screen.getByLabelText('Rename Account');
+    fireEvent.change(input, { target: { value: 'Ledger account' } });
+    fireEvent.submit((input as HTMLInputElement).form!);
+    fireEvent.click(document.activeElement!); // what Enter presses
+    expect(posted).toEqual([{ type: 'ops', baseVersion: 7, ops: [rename('obj_account', 'Ledger account')] }]);
   });
 
   it('another rename while one is waiting keeps the names of the first', () => {

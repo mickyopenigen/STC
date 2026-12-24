@@ -21,6 +21,8 @@ const RELATIONSHIP_PARAMS_EXAMPLE = { fkReferences: 'businessKey' };
 
 /** The keys shown in the Advanced section. */
 const ADVANCED_KEYS: ReadonlySet<string> = new Set(['physicalization', ...[...objectFields([]), ...attributeFields([])].filter((d) => d.advanced).map((d) => d.key)]);
+/** Physicalization settings shown at the top of an object's panel (#313), not in Advanced. */
+const ON_TOP = ['physicalization/history', 'physicalization/params/surrogateKey'] as const;
 
 /** Length applies only to string, precision and scale only to decimal (model schema); other types hide them. */
 const appliesTo = (key: string, t: LogicalType) => (key === 'length' ? t === 'string' : key === 'precision' || key === 'scale' ? t === 'decimal' : true);
@@ -42,8 +44,6 @@ export function parseField(kind: FieldKind, text: string): { value: unknown } | 
       return Number.isFinite(num) ? { value: num } : { error: 'Enter a number.' };
     case 'scalar':
       return { value: t === 'true' ? true : t === 'false' ? false : Number.isFinite(num) ? num : t };
-    case 'bool':
-      return { value: t === 'true' };
     case 'list':
       // Deduped: tags must be unique (core rejects duplicates), and a repeated synonym or ref says nothing more.
       return { value: [...new Set(t.split(',').map((s) => s.trim()).filter(Boolean))] };
@@ -58,7 +58,7 @@ export function parseField(kind: FieldKind, text: string): { value: unknown } | 
   }
 }
 
-/** One labelled field. Selects commit on change; text commits on blur or Enter, and only when the value changed. */
+/** One labelled field. Tick boxes and selects commit on change; text commits on blur or Enter, and only when the value changed. */
 export function Field({ def, value, onCommit }: { def: FieldDef; value: unknown; onCommit(value: unknown): void }) {
   const id = useId();
   const helpId = `${id}-help`;
@@ -72,8 +72,11 @@ export function Field({ def, value, onCommit }: { def: FieldDef; value: unknown;
     if (JSON.stringify(r.value) !== JSON.stringify(value)) onCommit(r.value);
   };
   let input;
-  if (def.kind === 'bool' || typeof def.kind === 'object') {
-    const options: Options = def.kind === 'bool' ? [['true', 'Yes'], ['false', 'No']] : def.kind.options;
+  if (def.kind === 'bool') {
+    // Unticked is unset, never a stored false.
+    input = <input id={id} type="checkbox" aria-describedby={def.help && helpId} checked={value === true} disabled={def.disabled} onChange={(e) => onCommit(e.target.checked || undefined)} />;
+  } else if (typeof def.kind === 'object') {
+    const { options } = def.kind;
     input = (
       <select id={id} aria-describedby={def.help && helpId} value={shown} onChange={(e) => commit(e.target.value)}>
         {!def.required && <option value="">{def.unsetLabel ?? '(not set)'}</option>}
@@ -124,10 +127,10 @@ export function Field({ def, value, onCommit }: { def: FieldDef; value: unknown;
   return (
     <div className="stc-field">
       <span>
-        <label htmlFor={id}>{def.label}</label>
+        {def.kind === 'bool' && input} <label htmlFor={id}>{def.label}</label>
         {def.help && <Tip text={def.help} />}
       </span>
-      {input}
+      {def.kind !== 'bool' && input}
       {def.action && (
         <button type="button" onClick={def.action.run}>
           {def.action.label}
@@ -359,8 +362,25 @@ function AttributePicker({ m, object, value, ignored, onChange }: { m: ParamMeta
   );
 }
 
+/** The surrogate key, beside the key it stands in for (#313). Setting one on an object without a pattern also writes the pattern it has now, in the same batch. */
+function SurrogateKey({ doc, object, ignored, emit }: { doc: ModelDoc; object: ModelObject; ignored: boolean; emit(ops: ModelOpBatch): void }) {
+  const { params: old, ...phys } = object.physicalization ?? { pattern: patternOf(object, doc.objects) };
+  const sk = (old as Params | undefined)?.surrogateKey as { strategy: string; name?: string } | undefined;
+  const m = objectParams.surrogateKey;
+  const set = (v: unknown) => {
+    const params = orUnset(put(old, 'surrogateKey', v));
+    emit(edit.setPhysicalization(object.id, { ...phys, ...(params ? { params } : {}) } as ObjectPhysicalization));
+  };
+  return (
+    <Group m={m} ignored={ignored}>
+      <Field def={sub(m, 'strategy', { options: Object.entries(KEY_KINDS) }, { unsetLabel: DEFAULT })} value={sk?.strategy} onCommit={(v) => set(v === undefined ? undefined : { ...sk, strategy: v })} />
+      {sk && sk.strategy !== 'none' && <Field def={sub(m, 'name', 'text')} value={sk.name} onCommit={(v) => set(put(sk, 'name', v))} />}
+    </Group>
+  );
+}
+
 /**
- * Object params. Only those the pattern uses are offered (the rest would draw PHYS_PARAM_IGNORED); one that is set
+ * Object params but the surrogate key. Only those the pattern uses are offered (the rest would draw PHYS_PARAM_IGNORED); one that is set
  * anyway stays shown with that warning. `via`: the supertype's subtype.* pattern that realizes this object, if any.
  */
 function ObjectParamsForm({ object, via, onChange }: { object: ModelObject; via: string | undefined; onChange(p: Params | undefined): void }) {
@@ -368,11 +388,10 @@ function ObjectParamsForm({ object, via, onChange }: { object: ModelObject; via:
   const params = (object.physicalization?.params ?? {}) as Params;
   // Mirrors core's PHYS_PARAM_IGNORED checks (one-to-one.ts, subtype.ts); test/params.test.tsx checks them against core.
   const uses = (k: string) =>
-    via === 'subtype.rollup' ? k === 'columns' : k === 'scd2' ? object.physicalization?.history === 'scd2' : k === 'discriminatorColumn' ? pattern === 'subtype.rollup' : k !== 'surrogateKey' || via !== 'subtype.split';
+    via === 'subtype.rollup' ? k === 'columns' : k === 'scd2' ? object.physicalization?.history === 'scd2' : k === 'discriminatorColumn' ? pattern === 'subtype.rollup' : true;
   const show = (k: string) => uses(k) || params[k] !== undefined;
   const set = (k: string) => (v: unknown) => onChange(orUnset(put(params, k, v)));
   const m = objectParams;
-  const sk = params.surrogateKey as { strategy: string; name?: string } | undefined;
   const attrs: Options = object.attributes.map((a) => [a.id, a.name] as const);
   return (
     <>
@@ -381,16 +400,6 @@ function ObjectParamsForm({ object, via, onChange }: { object: ModelObject; via:
           <Field def={{ key: 'tableName', label: m.tableName.title, kind: 'text', help: m.tableName.description, guide: m.tableName.guide }} value={params.tableName} onCommit={set('tableName')} />
           {!uses('tableName') && <Ignored m={m.tableName} />}
         </>
-      )}
-      {show('surrogateKey') && (
-        <Group m={m.surrogateKey} ignored={!uses('surrogateKey')}>
-          <Field
-            def={sub(m.surrogateKey, 'strategy', { options: Object.entries(KEY_KINDS) }, { unsetLabel: DEFAULT })}
-            value={sk?.strategy}
-            onCommit={(v) => set('surrogateKey')(v === undefined ? undefined : { ...sk, strategy: v })}
-          />
-          {sk && sk.strategy !== 'none' && <Field def={sub(m.surrogateKey, 'name', 'text')} value={sk.name} onCommit={(v) => set('surrogateKey')(put(sk, 'name', v))} />}
-        </Group>
       )}
       {show('scd2') && (
         <Group m={m.scd2} ignored={!uses('scd2')}>
@@ -674,7 +683,12 @@ export function PropertiesPanel({ doc, selection, select, emit, addCodeList, dia
 
   /** The one Advanced section of a panel. A problem inside is never left folded away or hidden: `problem`, or an error at one of its fields under `path`. */
   const advancedSection = (path: string, children: ReactNode, problem = false) => {
-    const shown = problem || diagnostics.some((d) => d.severity === 'error' && d.path.startsWith(`${path}/`) && ADVANCED_KEYS.has(d.path.slice(path.length + 1).split('/')[0]!));
+    const shown =
+      problem ||
+      diagnostics.some((d) => {
+        const at = d.path.slice(path.length + 1);
+        return d.severity === 'error' && d.path.startsWith(`${path}/`) && ADVANCED_KEYS.has(at.split('/')[0]!) && !ON_TOP.some((p) => at.startsWith(p));
+      });
     if (layer === 'conceptual' && !shown) return null;
     return (
       <details className="stc-advanced" open={advanced || shown} onToggle={(e) => setAdvanced(e.currentTarget.open)}>
@@ -692,6 +706,9 @@ export function PropertiesPanel({ doc, selection, select, emit, addCodeList, dia
       if (layers.length) emit(edit.setLayers(object.id, layers as [Layer, ...Layer[]]));
     };
     const phys = object.physicalization;
+    /** Conceptual leaves out how tables are stored (#206), except to show an error there. */
+    const onTop = (p: (typeof ON_TOP)[number]) =>
+      layer !== 'conceptual' || diagnostics.some((d) => d.severity === 'error' && d.path.startsWith(`/objects/${doc.objects.indexOf(object)}/${p}`));
     /**
      * D70: the root of the kind tree decides how every level is stored. Subtype patterns are offered only on a root
      * that has kinds; any kind, at any level, gets only 1:1 (#147, SPEC Subtypes). `via`: the root's subtype.* pattern
@@ -739,6 +756,12 @@ export function PropertiesPanel({ doc, selection, select, emit, addCodeList, dia
           <p className="stc-field">
             Key: {object.attributes.filter((a) => a.keyRole === 'primary').map((a) => a.name).join(', ') || '(none: set Key to Primary on an attribute)'}
           </p>
+          {/* A stored kind shares its parent's key; one set there anyway stays shown with the warning. */}
+          {(!via || phys?.params?.surrogateKey !== undefined) && onTop(ON_TOP[1]) && <SurrogateKey doc={doc} object={object} ignored={via !== undefined} emit={emit} />}
+          {/* D68: anywhere but on a rolled-up kind, whose supertype decides; one set there anyway stays shown so it can be turned off. */}
+          {(via !== 'subtype.rollup' || hasHistory(phys)) && onTop(ON_TOP[0]) && (
+            <Field def={moreFields.find((d) => d.key === 'history')!} value={phys?.history} onCommit={(v) => emit(edit.setHistory(doc, [object.id], v as ObjectPhysicalization['history']))} />
+          )}
           <ol className="stc-panel-list">
             {object.attributes.map((a) => (
               <li key={a.id}>
@@ -784,7 +807,7 @@ export function PropertiesPanel({ doc, selection, select, emit, addCodeList, dia
             </div>
           )}
         </section>
-        <Fields defs={moreFields.filter((d) => !d.advanced)} values={object} onCommit={setField} />
+        <Fields defs={moreFields.filter((d) => !d.advanced && d.key !== 'history')} values={object} onCommit={setField} />
         <TagSuggestions doc={doc} object={object} diagnostics={diagnostics} onAdd={(t) => emit(edit.setField('object', object.id, 'tags', [...(object.tags ?? []), t]))} />
         {notice?.id === object.id && (!notice.split || doc.objects.some((o) => o.id === notice.split && storesKinds(o))) && (
           <p className="stc-muted" role="status">
@@ -802,12 +825,7 @@ export function PropertiesPanel({ doc, selection, select, emit, addCodeList, dia
         {advancedSection(
           `/objects/${doc.objects.indexOf(object)}`,
           <>
-            {/* D68: Keep history anywhere but on a rolled-up kind, whose supertype decides; one set there anyway stays shown so it can be turned off. */}
-            <Fields
-              defs={moreFields.filter((d) => d.advanced && (d.key !== 'history' || via !== 'subtype.rollup' || hasHistory(phys)))}
-              values={{ ...object, history: phys?.history }}
-              onCommit={(k, v) => (k === 'history' ? emit(edit.setHistory(doc, [object.id], v as ObjectPhysicalization['history'])) : setField(k, v))}
-            />
+            <Fields defs={moreFields.filter((d) => d.advanced)} values={object} onCommit={setField} />
             <PhysicalizationEditor target={object.id} value={phys} patterns={patterns} patternRequired defaultPattern={byDefault === '1:1' ? undefined : byDefault} fixedPattern={via && '1:1'}
               example={OBJECT_PARAMS_EXAMPLE}
               // Only for another pattern, which can bring the root's history to a kind: params may be unchecked JSON.
@@ -858,10 +876,14 @@ export function PropertiesPanel({ doc, selection, select, emit, addCodeList, dia
       addCodeList(ref, ops);
     };
     // A button, not a choice in the list: arrow keys commit each choice they pass, which would create lists by accident.
+    // Required is the stored `nullable` the other way round. Unset, a key attribute is required and any other is not.
+    const inKey = attribute.keyRole === 'primary';
+    const required = !(attribute.nullable ?? !inKey);
     const fields = attributeFields(vvls)
       .filter((d) => appliesTo(d.key, attribute.logicalType))
-      .map((d) => (d.key === 'vvlRef' ? { ...d, action: { label: 'New code list…', run: newList } } : d));
-    const setField = (k: string, v: unknown) => emit(k === 'logicalType' ? edit.setType(attribute, v as LogicalType) : edit.setField('attribute', attribute.id, k, v));
+      .map((d) => (d.key === 'vvlRef' ? { ...d, action: { label: 'New code list…', run: newList } } : d.key === 'nullable' && inKey && required ? { ...d, disabled: true, help: 'Part of the key, so always required.' } : d));
+    const setField = (k: string, v: unknown) =>
+      emit(k === 'logicalType' ? edit.setType(attribute, v as LogicalType) : edit.setField('attribute', attribute.id, k, k === 'nullable' && v && !inKey ? false : k === 'nullable' ? undefined : v));
     return (
       <aside key={attribute.id} className="stc-panel" aria-label={`Properties of attribute ${attribute.name}`}>
         <Breadcrumb object={owner} kind="attribute" name={attribute.name} select={select} />
@@ -875,7 +897,7 @@ export function PropertiesPanel({ doc, selection, select, emit, addCodeList, dia
         >
           Delete attribute
         </button>
-        <Fields defs={fields.filter((d) => !d.advanced)} values={attribute} onCommit={setField} />
+        <Fields defs={fields.filter((d) => !d.advanced)} values={{ ...attribute, nullable: required }} onCommit={setField} />
         {advancedSection(
           `/objects/${doc.objects.indexOf(owner)}/attributes/${owner.attributes.indexOf(attribute)}`,
           <Fields defs={fields.filter((d) => d.advanced)} values={attribute} onCommit={setField} />,

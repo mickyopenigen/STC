@@ -167,7 +167,7 @@ describe('problem words', () => {
 
   it('says which panel field to change when Physicalize is refused', () => {
     expect(refusal(edited((m) => (noKeys(m, 'obj_account'), delete obj(m, 'obj_account').physicalization)))).toContain(
-      '"Account loans" points to Account, which has no key. On Account, set Key to Primary on an attribute, or set Surrogate key › Key kind under Physicalization.',
+      '"Account loans" points to Account, which has no key. On Account, set Key to Primary on an attribute, or set Surrogate key › Key kind.',
     );
     expect(
       refusal(edited((m) => (noKeys(m, 'obj_loan'), (obj(m, 'obj_loan').physicalization = { pattern: '1:1', history: 'scd2', params: { surrogateKey: { strategy: 'none' } } })))),

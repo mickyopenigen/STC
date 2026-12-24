@@ -70,6 +70,36 @@ export function withNewNode(existing: readonly DiagramNode[], graph: ViewGraph, 
   return merged(existing, new Map([...graph.nodes.map((n) => [n.id, n.position] as const), [ref, spot]]));
 }
 
+type Viewport = Pos & { zoom: number };
+
+/** The view that shows every box in `view`, zoomed in to at most `max`. */
+export function fitBoxes(boxes: readonly Box[], view: Size, max: number): Viewport {
+  const all = span(boxes.flatMap((b) => [b, { x: b.x + b.width, y: b.y + b.height }]));
+  const zoom = Math.max(0.1, Math.min(max, (view.width - 2 * GRID) / all.width, (view.height - 2 * GRID) / all.height));
+  return { x: view.width / 2 - (all.x + all.width / 2) * zoom, y: view.height / 2 - (all.y + all.height / 2) * zoom, zoom };
+}
+
+/**
+ * The view after the diagram shrank from `before` to `view`: when every box was in sight they all stay so, else it
+ * moves just enough that the box `anchor` is. Undefined when nothing has to move.
+ */
+export function keepInView(boxes: ReadonlyMap<string, Box>, anchor: string, now: Viewport, before: Size, view: Size): Viewport | undefined {
+  const onScreen = (b: Box): Box => ({ x: b.x * now.zoom + now.x, y: b.y * now.zoom + now.y, width: b.width * now.zoom, height: b.height * now.zoom });
+  const allIn = (s: Size) => [...boxes.values()].map(onScreen).every((b) => b.x >= 0 && b.y >= 0 && b.x + b.width <= s.width && b.y + b.height <= s.height);
+  if (allIn(view)) return undefined;
+  if (allIn(before)) return fitBoxes([...boxes.values()], view, now.zoom);
+  const box = boxes.get(anchor);
+  if (!box) return undefined;
+  const b = onScreen(box);
+  // A box larger than the view shows its start.
+  const shift = (at: number, length: number, room: number) => {
+    const by = at + length > room ? room - GRID - at - length : 0;
+    return at + by < 0 ? GRID - at : by;
+  };
+  const [x, y] = [shift(b.x, b.width, view.width), shift(b.y, b.height, view.height)];
+  return x || y ? { ...now, x: now.x + x, y: now.y + y } : undefined;
+}
+
 /** The place in `view` nearest to `at` where something of `size` covers no box or its dots; where none is free, the one that covers the fewest. */
 export function clearSpot(at: Pos, size: Size, view: Size, boxes: readonly Box[]): Pos {
   const taken = boxes.map((b) => grow(b, GRID / 2));

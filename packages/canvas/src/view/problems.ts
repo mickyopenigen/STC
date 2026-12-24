@@ -77,7 +77,7 @@ export function where(doc: ModelDoc, pointer: string): string {
     if (/^\d+$/.test(k)) {
       const name = (node as { name?: unknown } | undefined)?.name;
       if (typeof name === 'string' && !inParams) out.push(name);
-    } else if (!UNNAMED.has(k) && !(k === 'physicalization' && keys.includes('history'))) out.push(label(k)); // Keep history sits outside Physicalization
+    } else if (!UNNAMED.has(k) && !(k === 'physicalization' && (keys.includes('history') || keys.includes('surrogateKey')))) out.push(label(k)); // these two sit outside Physicalization
   }
   return out.join(' › ') || 'Model';
 }
@@ -130,7 +130,7 @@ function relationshipText(doc: ModelDoc, d: Diagnostic, r: Relationship): string
   };
   if (d.code === 'PHYS_PARAM_INVALID' && /^\/relationships\/\d+$/.test(d.path)) {
     const parent = only((o) => !o.attributes.some((a) => a.keyRole === 'primary'));
-    return parent && `${name} points to ${parent}, which has no key. On ${parent}, set Key to Primary on an attribute, or set ${KEY_KIND} under Physicalization.`;
+    return parent && `${name} points to ${parent}, which has no key. On ${parent}, set Key to Primary on an attribute, or set ${KEY_KIND}.`;
   }
   if (d.code === 'SCD2_FK_BUSINESS_KEY') {
     const parent = only((o) => o.physicalization?.history === 'scd2');
@@ -210,7 +210,7 @@ export function plainText(doc: ModelDoc, d: Diagnostic): string | undefined {
   if (d.code === 'PHYS_PARAM_INVALID' && d.path === `/objects/${doc.objects.indexOf(o)}` && patternOf(root, doc.objects) === 'subtype.split')
     return o.physicalization?.history === 'scd2'
       ? `${o.name} keeps history, so each of its kinds links to it by its key, and it has none. Set Key to Primary on an attribute, or set Keep history to No.`
-      : `Each kind of ${o.name} links to it by its key, and it has none. Set Key to Primary on an attribute, or set ${KEY_KIND} under Physicalization.`;
+      : `Each kind of ${o.name} links to it by its key, and it has none. Set Key to Primary on an attribute, or set ${KEY_KIND}.`;
   if (d.path.endsWith('surrogateKey/strategy')) {
     // No Hash here: without a business key there is nothing for the hash to cover (D81).
     if (d.code === 'PHYS_PARAM_INVALID') return `${o.name} keeps history but has no key, so its versions cannot be told apart. Set Key to Primary on an attribute, or set ${KEY_KIND} to ${KEY_KINDS.identity} or ${KEY_KINDS.uuid}.`;

@@ -1,16 +1,14 @@
 # Add a surrogate key
 
-Open the object, then **Advanced**, then **Physicalization**. Set **Pattern** to **1:1**, then set **Key kind** to **Number**, **UUID** or **Hash**. The table gets an `_sk` column as its primary key, and foreign keys to it switch to that column. Your load [fills the column](#fill-the-column).
+Open the object. Under **Surrogate key**, set **Key kind** to **Number**, **UUID** or **Hash**. The table gets an `_sk` column as its primary key, and foreign keys to it switch to that column. Your load [fills the column](#fill-the-column).
 
 You do not need this for an object that [keeps history](../concepts/history.md). It gets a surrogate key by itself.
 
 ## On the canvas
 
 1. Double-click the object.
-2. Open **Advanced**, then **Physicalization**.
-3. Set **Pattern** to **1:1**. The other options appear.
-4. Under **Surrogate key**, choose a **Key kind**. Fill in **Column name** if you do not want the default, such as `account_sk`.
-5. Choose **Physical** to see the new column and the foreign keys that now use it.
+2. Under **Surrogate key**, next to the object's key, choose a **Key kind**. Fill in **Column name** if you do not want the default, such as `account_sk`.
+3. Choose **Physical** to see the new column and the foreign keys that now use it.
 
 ## In a terminal
 

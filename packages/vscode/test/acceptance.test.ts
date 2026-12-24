@@ -216,8 +216,13 @@ describe('P1 acceptance criteria (canvas + host against examples/retail-lending)
     }
     await settle();
     expect(screen.queryByRole('complementary')).toBeNull();
-    expect(sent.filter((m) => m.type === 'ops')).toEqual([]);
-    expect([doc.text, doc.edits]).toEqual([before, 0]);
+    // Moving a table saves where its box is (#313: in a new diagram, without asking) and nothing else.
+    const ops = sent.flatMap((m) => (m.type === 'ops' ? m.ops : []));
+    expect(ops.length).toBeGreaterThan(0);
+    expect(ops.filter((op) => op.op !== 'addDiagram' && op.op !== 'setLayout')).toEqual([]);
+    const [now, was] = [JSON.parse(doc.text), JSON.parse(before)];
+    expect(now.diagrams.map((d: { name: string }) => d.name)).toEqual(['Main']);
+    expect({ ...now, diagrams: was.diagrams }).toEqual(was);
   });
 
   it('AC5: dragging a node by less than the grid size produces no file change', async () => {
