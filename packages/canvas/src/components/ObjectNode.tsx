@@ -1,7 +1,8 @@
-import { memo, useContext } from 'react';
-import { Handle, Position, type Node, type NodeProps } from '@xyflow/react';
+import { memo, useContext, useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react';
+import { Handle, Position, useInternalNode, useUpdateNodeInternals, type Node, type NodeProps } from '@xyflow/react';
 import type { AttrRow, ObjectNodeData, Stub } from '../view/graph.js';
-import { AddAttributeContext, SelectContext, ShowObjectContext, ShowVvlContext } from './context.js';
+import { AddAttributeForm } from './AddAttributeForm.js';
+import { BoxEditsContext, SelectContext, ShowObjectContext, ShowVvlContext } from './context.js';
 import type { ProblemCounts } from '../view/problems.js';
 import { ProblemBadge } from './Problems.js';
 
@@ -63,28 +64,75 @@ export function vvlTitle(a: AttrRow): string {
   return `Allowed values (${a.vvl}): ${codes}${more > 0 ? ` and ${more} more` : ''}`;
 }
 
+/** Pixels the pointer travels before a press on a row becomes a drag. */
+const DRAG_START = 4;
+
 /**
  * Attribute rows. With `onSelect` each row is a button that selects that attribute (local objects only), and with
- * `onVvl` its VVL pill is a button beside it (not inside: buttons do not nest) that opens the VVL panel.
+ * `onVvl` its VVL pill is a button beside it (not inside: buttons do not nest) that opens the VVL panel. With `onMove`
+ * a row can be dragged, or moved with Alt+Up and Alt+Down, to another place in the list (#308).
  */
 export function AttrList({
   rows,
   selectedId,
   onSelect,
   onVvl,
+  onMove,
   connectable = false,
 }: {
   rows: readonly AttrRow[];
   selectedId?: string;
   onSelect?(id: string): void;
   onVvl?(vvlRef: string): void;
+  onMove?(id: string, index: number): void;
   connectable?: boolean;
 }) {
+  const list = useRef<HTMLUListElement>(null);
+  const press = useRef<{ id: string; y: number } | null>(null);
+  // The row being dragged, and the row it would land before (rows.length: after the last).
+  const [drag, setDrag] = useState<{ id: string; slot: number } | null>(null);
+  const endDrag = () => {
+    press.current = null;
+    setDrag(null);
+  };
+  const slotAt = (y: number) => {
+    const slot = [...list.current!.children].findIndex((li) => {
+      const r = li.getBoundingClientRect();
+      return y < r.top + r.height / 2;
+    });
+    return slot < 0 ? rows.length : slot;
+  };
+  const dropClass = (i: number) => (drag?.slot === i ? 'stc-drop-before' : drag?.slot === rows.length && i === rows.length - 1 ? 'stc-drop-after' : undefined);
+  const moveProps = (a: AttrRow, i: number) => ({
+    'aria-keyshortcuts': 'Alt+ArrowUp Alt+ArrowDown',
+    onPointerDown: (e: PointerEvent<HTMLButtonElement>) => {
+      if (e.button !== 0) return;
+      press.current = { id: a.id, y: e.clientY };
+      e.currentTarget.setPointerCapture(e.pointerId);
+    },
+    onPointerMove: (e: PointerEvent<HTMLButtonElement>) => {
+      if (press.current && (drag || Math.abs(e.clientY - press.current.y) >= DRAG_START)) setDrag({ id: a.id, slot: slotAt(e.clientY) });
+    },
+    onPointerUp: () => {
+      // The index counts without the moved row itself.
+      if (drag) onMove!(a.id, drag.slot > i ? drag.slot - 1 : drag.slot);
+      endDrag();
+    },
+    onLostPointerCapture: endDrag,
+    onKeyDown: (e: KeyboardEvent<HTMLButtonElement>) => {
+      const step = e.altKey && (e.key === 'ArrowUp' ? -1 : e.key === 'ArrowDown' ? 1 : 0);
+      if (step) onMove!(a.id, i + step);
+      else if (drag && e.key === 'Escape') endDrag();
+      else return;
+      e.preventDefault();
+      e.stopPropagation(); // React Flow moves the whole box on arrow keys
+    },
+  });
   return (
-    <ul className="stc-rows">
-      {rows.map((a) => {
+    <ul className="stc-rows" ref={list}>
+      {rows.map((a, i) => {
         // Key rows are emphasised in focus mode (theme.css).
-        const cls = a.key ? 'stc-row stc-row-iskey' : 'stc-row';
+        const cls = `stc-row${a.key ? ' stc-row-iskey' : ''}${onMove ? ' nodrag' : ''}${drag?.id === a.id ? ' stc-row-dragged' : ''}`;
         const cells = (
           <>
             <span className="stc-row-key">{a.key && <KeyIcon kind={a.key} />}</span>
@@ -115,13 +163,14 @@ export function AttrList({
           </button>
         );
         return onSelect ? (
-          <li key={a.id}>
+          <li key={a.id} className={dropClass(i)}>
             <button
               type="button"
               className={cls}
               title={a.name}
               data-attr={a.id}
               aria-pressed={selectedId === a.id}
+              {...(onMove ? moveProps(a, i) : {})}
               onClick={(e) => {
                 e.stopPropagation(); // keep the node click from selecting the object instead
                 onSelect(a.id);
@@ -142,10 +191,25 @@ export function AttrList({
   );
 }
 
-export const ObjectNode = memo(function ObjectNode({ data, isConnectable }: NodeProps<Node<ObjectNodeData>>) {
+/** The row for a new attribute. Its own component, so only an open row follows React Flow's measuring: a box is hidden, and cannot take the focus, until it is measured. */
+function AddRow({ id, name }: { id: string; name: string }) {
+  const box = useContext(BoxEditsContext);
+  const ready = useInternalNode(id)?.measured.width !== undefined;
+  return <AddAttributeForm objectId={id} emit={box.add} row={{ objectName: name, ready, onClose: (refocus) => box.closeRow(id, refocus) }} />;
+}
+
+export const ObjectNode = memo(function ObjectNode({ id, data, isConnectable }: NodeProps<Node<ObjectNodeData>>) {
   const select = useContext(SelectContext);
   const showVvl = useContext(ShowVvlContext);
-  const addAttribute = useContext(AddAttributeContext);
+  const box = useContext(BoxEditsContext);
+  // Canvas hands the selected box back with its size, so React Flow does not see that its rows (and their handles) changed places.
+  const updateInternals = useUpdateNodeInternals();
+  const order = data.attributes?.map((a) => `${a.id}${a.key ? '*' : ''}`).join();
+  const drawn = useRef(order);
+  useEffect(() => {
+    if (drawn.current !== order) updateInternals(id);
+    drawn.current = order;
+  }, [id, order, updateInternals]);
   return (
     <div className="stc-node" role="group" aria-label={`Object ${data.name}`}>
       <Anchors connectable={isConnectable} />
@@ -162,24 +226,29 @@ export const ObjectNode = memo(function ObjectNode({ data, isConnectable }: Node
         <AttrList
           rows={data.attributes}
           {...(data.selectedAttr ? { selectedId: data.selectedAttr } : {})}
-          onSelect={(id) => select({ kind: 'attribute', id }, 'open')}
+          onSelect={(id) => select({ kind: 'attribute', id })}
           onVvl={showVvl}
+          {...(isConnectable ? { onMove: box.move } : {})}
           connectable={isConnectable}
         />
       )}
-      {data.attributes && isConnectable && (
-        <button
-          type="button"
-          className="stc-node-add"
-          aria-label={`Add attribute to ${data.name}`}
-          onClick={(e) => {
-            e.stopPropagation(); // not a click on the object
-            addAttribute(data.id);
-          }}
-        >
-          + Add attribute
-        </button>
-      )}
+      {data.attributes &&
+        isConnectable &&
+        (data.adding ? (
+          <AddRow id={data.id} name={data.name} />
+        ) : (
+          <button
+            type="button"
+            className="stc-node-add"
+            aria-label={`Add attribute to ${data.name}`}
+            onClick={(e) => {
+              e.stopPropagation(); // not a click on the object
+              box.openRow(data.id);
+            }}
+          >
+            + Add attribute
+          </button>
+        ))}
       <Stubs stubs={data.stubs} />
     </div>
   );

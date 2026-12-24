@@ -127,16 +127,22 @@ describe('layer switch (#119)', () => {
 describe('properties panel (#216)', () => {
   const panel = (name: string) => screen.queryByRole('complementary', { name: `Properties of ${name}` });
   const visible = (el: Element) => !el.closest('details:not([open])');
-  const ops = (posted: CanvasToHost[]) => posted.flatMap((m) => (m.type === 'ops' ? m.ops : []));
 
-  it('a single click opens it, and every later click opens the clicked object, also after closing', () => {
-    const { container } = setup(exampleModel('customer'));
+  it('a single click only selects; a double-click, Enter or ⋯ opens it (#308)', () => {
+    const { container, marked, node } = setup(exampleModel('customer'));
     fireEvent.click(header('Customer'));
-    expect(panel('object Customer')).toBeTruthy();
-    fireEvent.click(header('Address'));
+    expect(marked('stc-focus')).toContain('obj_customer');
+    fireEvent.click(screen.getByText('Email', { selector: '.stc-row-name' }).closest('button')!);
+    expect(dialog()).toBeNull();
+    fireEvent.doubleClick(header('Address'));
     expect(panel('object Address')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Close properties' }));
     expect(dialog()).toBeNull();
+    fireEvent.keyDown(node('obj_address'), { key: 'Enter' });
+    expect(panel('object Address')).toBeTruthy();
+    fireEvent.click(header('Customer')); // an open panel follows the selection
+    expect(panel('object Customer')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Close properties' }));
     fireEvent.click(container.querySelector('button[aria-label="Properties of Customer"]')!);
     expect(panel('object Customer')).toBeTruthy();
     fireEvent.click(container.querySelector('.react-flow__pane')!);
@@ -145,19 +151,20 @@ describe('properties panel (#216)', () => {
 
   it('sits beside the diagram, not over it', () => {
     setup(exampleModel('customer'));
-    fireEvent.click(header('Customer'));
+    fireEvent.doubleClick(header('Customer'));
     expect(dialog()!.previousElementSibling!.className).toContain('stc-flow');
   });
 
   it('a single click leaves focus alone, so A and F2 still act on the node', () => {
-    const { node, posted } = setup(exampleModel('customer'));
+    const { node } = setup(exampleModel('customer'));
     node('obj_customer').focus();
     fireEvent.click(header('Customer'));
     expect(document.activeElement).toBe(node('obj_customer'));
-    fireEvent.keyDown(document.activeElement!, { key: 'a' });
-    expect(ops(posted)).toEqual([{ op: 'addAttribute', objectId: 'obj_customer', name: 'New attribute', logicalType: 'string' }]);
     fireEvent.keyDown(document.activeElement!, { key: 'F2' });
     expect(screen.getByLabelText('Rename Customer')).toBeTruthy();
+    fireEvent.keyDown(screen.getByLabelText('Rename Customer'), { key: 'Escape' });
+    fireEvent.keyDown(node('obj_customer'), { key: 'a' });
+    expect(screen.getByLabelText('New attribute of Customer: name')).toBeTruthy();
   });
 
   it('Enter opens it with focus inside, suppresses shortcuts, and Escape returns focus to the node', () => {
@@ -174,7 +181,7 @@ describe('properties panel (#216)', () => {
 
   it('shows Name, then the add-attribute box, with the advanced fields folded away', () => {
     setup(exampleModel('customer'));
-    fireEvent.click(header('Customer'));
+    fireEvent.doubleClick(header('Customer'));
     const controls = [...dialog()!.querySelectorAll('input, select, textarea')].filter(visible);
     expect(controls.slice(0, 3)).toEqual([screen.getByLabelText('Name'), screen.getByLabelText('New attribute name'), screen.getByLabelText('New attribute type')]);
     for (const label of ['Grain', 'Volume estimate', 'Keep history', 'Implements (object IDs)', 'Rules (JSON)', 'Pattern']) expect(visible(screen.getByLabelText(label)), label).toBe(false);
@@ -182,9 +189,9 @@ describe('properties panel (#216)', () => {
     for (const label of ['Description', 'Is a kind of', 'Tags']) expect(visible(screen.getByLabelText(label)), label).toBe(true);
   });
 
-  it('an attribute row opens the attribute; the breadcrumb leads back, also from a relationship opened from an object', () => {
+  it('a double-click on an attribute row opens the attribute; the breadcrumb leads back, also from a relationship opened from an object', () => {
     setup(exampleModel('customer'));
-    fireEvent.click(screen.getByText('Email', { selector: '.stc-row-name' }).closest('button')!);
+    fireEvent.doubleClick(screen.getByText('Email', { selector: '.stc-row-name' }).closest('button')!);
     expect(panel('attribute Email')).toBeTruthy();
     expect(screen.getByRole('navigation', { name: 'Breadcrumb' }).textContent).toBe('Customer > attribute Email');
     fireEvent.click(screen.getByRole('button', { name: 'Back to Customer' }));
@@ -198,7 +205,7 @@ describe('properties panel (#216)', () => {
 
   it('a half-typed new attribute does not carry over to the next object', () => {
     setup(exampleModel('customer'));
-    fireEvent.click(header('Customer'));
+    fireEvent.doubleClick(header('Customer'));
     fireEvent.change(screen.getByLabelText('New attribute name'), { target: { value: 'Segm' } });
     fireEvent.click(header('Address'));
     expect((screen.getByLabelText('New attribute name') as HTMLInputElement).value).toBe('');
@@ -206,14 +213,15 @@ describe('properties panel (#216)', () => {
 });
 
 describe('+ Add attribute in a node (#216)', () => {
-  it('emits the same op as A, and Enter on it does not open the panel', () => {
+  it('opens the row A opens, and Enter on it does not open the panel', () => {
     const { node, posted } = setup(withGhost(), 'logical', { ghosts });
     const add = node('obj_address').querySelector<HTMLElement>('.stc-node-add')!;
     expect(add.getAttribute('aria-label')).toBe('Add attribute to Address');
     expect(fireEvent.keyDown(add, { key: 'Enter' })).toBe(true); // not prevented: the browser presses the button
     expect(dialog()).toBeNull();
     fireEvent.click(add);
-    expect(posted).toEqual([{ type: 'ops', baseVersion: 1, ops: [{ op: 'addAttribute', objectId: 'obj_address', name: 'New attribute', logicalType: 'string' }] }]);
+    expect(screen.getByLabelText('New attribute of Address: name')).toBeTruthy();
+    expect(posted).toEqual([]); // nothing is added before it has a name (#272)
     expect(node('product:obj_account').querySelector('.stc-node-add')).toBeNull(); // imported: read-only
   });
 

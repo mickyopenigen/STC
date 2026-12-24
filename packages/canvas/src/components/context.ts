@@ -1,5 +1,5 @@
 import { createContext, useContext } from 'react';
-import type { ModelDoc, RegistryDoc } from '@stc/schema';
+import type { ModelDoc, ModelOpBatch, RegistryDoc } from '@stc/schema';
 import type { HostPort } from '../protocol.js';
 import type { GuideTopic } from '../view/guide.js';
 
@@ -16,8 +16,8 @@ export const CanvasEnvContext = createContext<CanvasEnv | null>(null);
 /** `via`: the object whose panel linked here, for the way back. */
 export type Selection = { kind: 'object' | 'attribute' | 'relationship'; id: string; via?: string } | null;
 
-/** Stable selection setter for nodes, kept apart from CanvasEnv so selecting does not re-render every node. `how` also opens the properties panel, and `focus` moves focus into it. */
-export const SelectContext = createContext<(s: Selection, how?: 'open' | 'focus') => void>(() => {});
+/** Stable selection setter for nodes, kept apart from CanvasEnv so selecting does not re-render every node. `focus` also opens the properties panel and moves focus into it. */
+export const SelectContext = createContext<(s: Selection, how?: 'focus') => void>(() => {});
 
 /** Selects a node (e.g. the table an FK tag references) and centres it. Stable, like SelectContext. */
 export const RevealContext = createContext<(nodeId: string) => void>(() => {});
@@ -25,8 +25,17 @@ export const RevealContext = createContext<(nodeId: string) => void>(() => {});
 /** Shows an object that is off this diagram (a relationship stub's far end): switches to a diagram that has it. Stable. */
 export const ShowObjectContext = createContext<(objectId: string) => void>(() => {});
 
-/** Adds an attribute to a local object and starts renaming it. Stable, like SelectContext. */
-export const AddAttributeContext = createContext<(objectId: string) => void>(() => {});
+/** Edits made on a box itself (#308). Stable, like SelectContext. */
+export interface BoxEdits {
+  /** Opens, or closes, the row for a new attribute at the bottom of a box; `refocus` puts the focus back on the box. */
+  openRow(objectId: string): void;
+  closeRow(objectId: string, refocus: boolean): void;
+  /** Posts new attributes; false when the host refused them. */
+  add(ops: ModelOpBatch): Promise<boolean>;
+  /** Moves an attribute to `index` in its object; out of range only says that it is already first or last. */
+  move(attributeId: string, index: number): void;
+}
+export const BoxEditsContext = createContext<BoxEdits>({ openRow() {}, closeRow() {}, add: async () => false, move() {} });
 
 /** Opens the VVL panel at a vvlRef (local id or `<modelId>:<vvlId>`). Stable, like SelectContext. */
 export const ShowVvlContext = createContext<(vvlRef: string) => void>(() => {});

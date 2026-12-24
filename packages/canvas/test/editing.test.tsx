@@ -37,9 +37,8 @@ const withDiagrams = (id: string): ModelDoc => {
 };
 
 describe('shortcuts', () => {
-  it('A adds an attribute, Delete removes, F2 renames: one batch each, at the state version', () => {
+  it('Delete removes, F2 renames: one batch each, at the state version', () => {
     const { node, ops } = setup(exampleModel('customer'));
-    fireEvent.keyDown(node('obj_customer'), { key: 'a' });
     fireEvent.keyDown(node('obj_customer'), { key: 'Delete' });
     fireEvent.keyDown(node('obj_customer'), { key: 'F2' });
     const input = screen.getByLabelText('Rename Customer') as HTMLInputElement;
@@ -47,7 +46,6 @@ describe('shortcuts', () => {
     fireEvent.submit(input.form!);
     fireEvent.click(screen.getByRole('button', { name: 'Rename the table too' }));
     expect(ops()).toEqual([
-      { type: 'ops', baseVersion: 7, ops: [{ op: 'addAttribute', objectId: 'obj_customer', name: 'New attribute', logicalType: 'string' }] },
       {
         type: 'ops',
         baseVersion: 7,
@@ -229,42 +227,6 @@ describe('Add object', () => {
     if (!r.ok) throw new Error(JSON.stringify(r.errors));
     rerender(<Canvas state={stateOf(JSON.parse(r.text) as ModelDoc, 8)} {...props} />);
     expect(node('obj_other').classList.contains('selected')).toBe(false);
-  });
-});
-
-describe('A shortcut (#119)', () => {
-  it('a second A gets a unique name, then the rename bar opens on the new row', () => {
-    const doc = exampleModel('customer');
-    const posted: CanvasToHost[] = [];
-    const props = { layer: 'logical' as const, onLayerChange: () => {}, host: { post: (m: CanvasToHost) => void posted.push(m) } };
-    const stateOf = (d: ModelDoc, version: number): StateMessage => ({ type: 'state', version, doc: d, diagnostics: [], registry: exampleRegistry, physicalStale: false });
-    const { container, rerender } = render(<Canvas state={stateOf(doc, 7)} {...props} />);
-    const press = () => fireEvent.keyDown(container.querySelector<HTMLElement>('.react-flow__node[data-id="obj_customer"]')!, { key: 'a' });
-    let text = serialize(doc, modelKind);
-    for (const [i, name] of ['New attribute', 'New attribute 2'].entries()) {
-      press();
-      const batch = (posted.at(-1) as { ops: ModelOp[] }).ops;
-      expect(batch).toEqual([{ op: 'addAttribute', objectId: 'obj_customer', name, logicalType: 'string' }]);
-      const r = applyText('model', text, batch);
-      if (!r.ok) throw new Error(JSON.stringify(r.errors));
-      text = r.text;
-      rerender(<Canvas state={stateOf(JSON.parse(text) as ModelDoc, 8 + i)} {...props} />);
-      const input = screen.getByLabelText(`Rename ${name}`) as HTMLInputElement;
-      expect(input.value).toBe(name);
-      if (i === 0) fireEvent.keyDown(input, { key: 'Escape' }); // keeps the default name
-      else {
-        // The bar names a new attribute, so it takes the shorthand of the panel's box (#215).
-        const sent = posted.length;
-        fireEvent.change(input, { target: { value: 'Nickname: text' } });
-        fireEvent.submit(input.form!);
-        expect(screen.getByText(/^"text" is not a type\./)).toBeTruthy();
-        expect(posted).toHaveLength(sent);
-        fireEvent.change(input, { target: { value: 'Nickname*: string(40)' } });
-        fireEvent.submit(input.form!);
-      }
-    }
-    const added = (JSON.parse(text) as ModelDoc).objects.find((o) => o.id === 'obj_customer')!.attributes.find((a) => a.name === 'New attribute 2')!;
-    expect(posted.at(-1)).toEqual({ type: 'ops', baseVersion: 9, ops: [{ op: 'updateAttribute', id: added.id, set: { name: 'Nickname', logicalType: 'string', length: 40, keyRole: 'primary' } }] });
   });
 });
 

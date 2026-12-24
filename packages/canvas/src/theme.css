@@ -204,7 +204,7 @@ body { background: var(--stc-bg); color: var(--stc-fg); font-family: var(--stc-f
 
 /* Properties dock beside the diagram, never over it; below it when there is no width to share (#216). */
 .stc-dock { position: relative; z-index: 6; flex: none; display: flex; flex-direction: column; width: 360px; box-sizing: border-box; background: var(--stc-node-bg); color: var(--stc-fg); border-left: 1px solid var(--stc-border); }
-/* The first click of a double-click opens the panel and can shift the diagram: the second must not press what is now under it. */
+/* The first click of a double-click on ⋯ opens the panel and can shift the diagram: the second must not press what is now under it. */
 .stc-body:has(> .stc-dock) > * { animation: stc-dock-arm 0.4s; }
 @keyframes stc-dock-arm { from, to { pointer-events: none; } }
 .stc-dock:focus-visible { outline: 2px solid var(--stc-accent); outline-offset: -2px; }
@@ -217,6 +217,17 @@ body { background: var(--stc-bg); color: var(--stc-fg); font-family: var(--stc-f
 .stc-add-attribute > input { flex: 1; min-width: 60px; }
 .stc-add-attribute > textarea { flex: 1 1 100%; box-sizing: border-box; field-sizing: content; max-height: 12lh; resize: none; }
 .stc-add-attribute > p, .stc-add-attribute > .stc-field-error, .stc-add-attribute > .stc-field-error > p { flex-basis: 100%; margin: 0; }
+/* The same form as a row on a box, one line high. */
+.stc-add-row { margin: 0; padding: 2px 8px; }
+.stc-node:has(> .stc-add-row) { min-width: 270px; }
+.stc-add-row > .stc-field-error { contain: inline-size; }
+.stc-add-row > textarea { flex: 1 1 110px; min-width: 0; }
+.stc-add-row > input { flex: 0 0 48px; min-width: 0; }
+.stc-add-row > textarea, .stc-add-row > select, .stc-add-row > input { box-sizing: border-box; padding: 1px 4px; font: inherit; color: var(--stc-fg); background: var(--stc-bg); border: 1px solid var(--stc-border); }
+/* Dragging an attribute row, and the line where it lands. */
+.stc-row-dragged { opacity: 0.5; cursor: grabbing; }
+.stc-drop-before { box-shadow: 0 -2px 0 var(--stc-accent); }
+.stc-drop-after { box-shadow: 0 2px 0 var(--stc-accent); }
 @media (max-width: 700px) {
   .stc-body:has(> .stc-dock) { flex-direction: column; }
   .stc-dock { width: auto; height: 50%; border-left: 0; border-top: 1px solid var(--stc-border); }

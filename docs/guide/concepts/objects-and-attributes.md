@@ -6,7 +6,7 @@ An object (entity) is a thing you keep data about, such as a Loan. Its attribute
 
 Press **Add object**, type the name and press Enter. Use the singular, everyday name: `Loan`, not `loans` or `tbl_loan`. STC makes the table name from it.
 
-Click the object's name bar to open its properties. In a terminal:
+Double-click the object to open its properties. You can also select it and press Enter, or press its **⋯** button. A single click only selects it. In a terminal:
 
 <!-- run: sample -->
 ```console
@@ -21,7 +21,11 @@ The warning means what it says: a table needs at least one column. The object is
 
 ## Add attributes
 
-Press **+ Add attribute** on the box and type the name. You can give the type and the key in the same line:
+A new object is ready for its first attribute. On any other, press **+ Add attribute** on the box, or select the box and press A.
+
+Type the name, press Tab to choose a type, and press Enter. The next row opens, so you can keep typing. Press Escape when you are done.
+
+You can also give the type and the key with the name:
 
 | You type | You get |
 | --- | --- |
@@ -30,7 +34,7 @@ Press **+ Add attribute** on the box and type the name. You can give the type an
 | `Reference: string(35)` | Text of up to 35 characters |
 | `Repayment number*: integer` | A whole number that is the key |
 
-Press Shift+Enter to start another line, and Enter to add them all. In a terminal:
+To add several at once, paste a list with one attribute on each line, or press Shift+Enter between them. Then press Enter. In a terminal:
 
 ```console
 $ stc add attribute product/product.model.json "Paid on" --object obj_repayment --logical-type date
@@ -46,6 +50,10 @@ obj_repayment  Repayment  [logical]
 ```
 
 You do not need to add foreign key columns. A [relationship](relationships.md) adds them.
+
+## Change the order
+
+Drag an attribute up or down on the box. With the keyboard, move to the attribute with Tab and press Alt+Up or Alt+Down.
 
 ## Types
 
@@ -66,7 +74,7 @@ To use another type for one column, set a [column override](../reference/object-
 
 ## What the attribute fields do
 
-Click an attribute to open it.
+Double-click an attribute to open it.
 
 - **Nullable**: "No" makes the column `NOT NULL`. The canvas shows a `*` after the name.
 - **Key**: see [Keys](keys.md).
