@@ -1,7 +1,7 @@
 // Properties and physicalization side panel for the selected object, attribute or relationship. It reads
 // the model from props and emits one op batch per commit; it never changes the model itself.
 import { useId, useMemo, useRef, useState, type ReactNode } from 'react';
-import { fkMappings, identifyingBlocked, keepIdentifying, kindEffect, patternOf, rootOf, setIdentifying, type FkMapping } from '@stc/core/query';
+import { fkMappings, identifyingBlocked, patternOf, rootOf, setIdentifying, type FkMapping } from '@stc/core/query';
 import type { Layer, LogicalType, ModelDoc, ModelObject, ModelOpBatch, ObjectPhysicalization, Relationship, RelationshipPhysicalization } from '@stc/schema';
 import type { Diagnostic } from '@stc/core';
 import * as edit from '../edit/ops.js';
@@ -156,7 +156,7 @@ function Fields({ defs, values, onCommit }: { defs: FieldDef[]; values: object; 
  * Local objects that `id` may name as supertype: not itself, nor one whose supertype chain already reaches it
  * (that would be a cycle). Core's SUPERTYPE_INVALID still has the final say.
  */
-function supertypeOptions(doc: ModelDoc, id: string): Options {
+export function supertypeOptions(doc: ModelDoc, id: string): Options {
   const byId = new Map(doc.objects.map((o) => [o.id, o]));
   const reaches = (from: string | undefined): boolean => {
     for (const seen = new Set<string>(); from !== undefined && !seen.has(from); from = byId.get(from)?.supertype) {
@@ -169,7 +169,7 @@ function supertypeOptions(doc: ModelDoc, id: string): Options {
 }
 
 const KINDS_HELP = "How this object and its kinds become tables: a table per kind (subtype.split, the default), one table for all kinds (subtype.rollup), or separate tables that are not linked to each other (1:1).";
-const storedAs = (pattern: string) => (pattern === 'subtype.rollup' ? 'one table for all kinds' : 'a table per kind');
+export const storedAs = (pattern: string) => (pattern === 'subtype.rollup' ? 'one table for all kinds' : 'a table per kind');
 /** History on (D68, #160). */
 const hasHistory = (p: ObjectPhysicalization | undefined): boolean => p?.history === 'scd2';
 
@@ -619,10 +619,6 @@ function TagSuggestions({ doc, object, diagnostics, onAdd }: { doc: ModelDoc; ob
   );
 }
 
-/** Unset, or 1:1 when params or history must stay (core's own quick fix sets 1:1). */
-const toOneToOne = (id: string, phys: ObjectPhysicalization): ModelOpBatch =>
-  edit.setPhysicalization(id, Object.keys(phys).length > 1 ? { ...phys, pattern: '1:1' } : null);
-
 /** Where the shown element sits, e.g. "Loan > attribute Due date"; the object's name goes back to it. */
 function Breadcrumb({ object, kind, name, select }: { object: ModelObject; kind: string; name: string; select(s: Selection): void }) {
   return (
@@ -707,32 +703,13 @@ export function PropertiesPanel({ doc, selection, select, emit, diagnostics = []
     // Under split a kind's table links to its direct parent's (D70), which is not the root below the first level.
     const parent = via === 'subtype.split' && object.supertype !== root.id ? doc.objects.find((o) => o.id === object.supertype) : undefined;
     // A parent that starts to keep history stays in its children's keys (#296), in the same batch.
-    const emitKeeping = (ops: ModelOpBatch) => emit([...ops, ...keepIdentifying(doc, ops)] as ModelOpBatch);
-    /**
-     * One gesture (#152, D70): naming X as supertype makes X's tree root store its kinds; core's kindEffect gives the
-     * pattern changes that go in the same batch, as in `stc set`.
-     * The root of the tree it leaves stops storing kinds, in the same batch, once it has none left (#224): core ignores
-     * a subtype.* pattern without kinds, with a warning. A pattern with params that this gesture did not set is the user's own and stays.
-     */
+    const emitKeeping = (ops: ModelOpBatch) => emit(edit.keeping(doc, ops));
     const setField = (k: string, v: unknown) => {
-      if (k === 'supertype') setNotice(null);
-      const after = doc.objects.map((o) => (o === object ? { ...o, supertype: v as string | undefined } : o));
-      const was = root.physicalization;
-      const orphaned =
-        k === 'supertype' && isKind && was?.pattern.startsWith('subtype.') && (!was.params || gave.current.get(root.id) === was.pattern) &&
-        !after.some((o) => o.id !== root.id && o.layers.includes('logical') && rootOf(o, after) === root);
-      const ops = [...edit.setField('object', object.id, k, v), ...(orphaned ? toOneToOne(root.id, was!) : [])];
-      const { ops: stored, root: top, pattern } = k === 'supertype' && v ? kindEffect(doc, object.id, v as string) : { ops: [] };
-      if (top && pattern) {
-        setNotice({ id: object.id, split: top.id, text: `${top.name} now stores its kinds as ${storedAs(pattern)}. Change it in ${top.name}'s settings.` });
-        if (stored.some((op) => 'target' in op && op.target === top.id)) gave.current.set(top.id, pattern);
-      }
-      (k === 'supertype' ? emitKeeping : emit)([...ops, ...stored] as ModelOpBatch);
-    };
-    const setHistory = (history: ObjectPhysicalization['history']) => {
-      const next: ObjectPhysicalization = { ...phys, pattern: phys?.pattern ?? byDefault, history };
-      if (history === undefined) delete next.history;
-      emitKeeping(edit.setPhysicalization(object.id, next));
+      if (k !== 'supertype') return emit(edit.setField('object', object.id, k, v));
+      const { ops, stored } = edit.setSupertype(doc, [object.id], v as string | undefined, gave.current);
+      setNotice(stored ? { id: object.id, split: stored.root.id, text: `${stored.root.name} now stores its kinds as ${storedAs(stored.pattern)}. Change it in ${stored.root.name}'s settings.` } : null);
+      if (stored?.written) gave.current.set(stored.root.id, stored.pattern);
+      emit(ops);
     };
     return (
       <aside key={object.id} className="stc-panel" aria-label={`Properties of object ${object.name}`}>
@@ -822,7 +799,7 @@ export function PropertiesPanel({ doc, selection, select, emit, diagnostics = []
             <Fields
               defs={moreFields.filter((d) => d.advanced && (d.key !== 'history' || via !== 'subtype.rollup' || hasHistory(phys)))}
               values={{ ...object, history: phys?.history }}
-              onCommit={(k, v) => (k === 'history' ? setHistory(v as ObjectPhysicalization['history']) : setField(k, v))}
+              onCommit={(k, v) => (k === 'history' ? emit(edit.setHistory(doc, [object.id], v as ObjectPhysicalization['history'])) : setField(k, v))}
             />
             <PhysicalizationEditor target={object.id} value={phys} patterns={patterns} patternRequired defaultPattern={byDefault === '1:1' ? undefined : byDefault} fixedPattern={via && '1:1'}
               example={OBJECT_PARAMS_EXAMPLE}
@@ -845,7 +822,7 @@ export function PropertiesPanel({ doc, selection, select, emit, diagnostics = []
                   {problemText(doc, ownPattern)}{' '}
                   <button
                     type="button"
-                    onClick={() => emit(isKind ? toOneToOne(object.id, phys) : (ownPattern.fixes![0]!.ops as ModelOpBatch))}
+                    onClick={() => emit(isKind ? edit.toOneToOne(object.id, phys) : (ownPattern.fixes![0]!.ops as ModelOpBatch))}
                   >
                     {via ? `Reset to stored with ${root.name}` : 'Reset to its own table'}
                   </button>

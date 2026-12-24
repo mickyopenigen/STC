@@ -2,8 +2,8 @@
 // view/layout.ts. These only read the
 // model to name targets; core validates and applies. There are deliberately no builders for physical
 // elements (D23): nothing here takes a tbl_/col_ id or writes the `physical` section.
-import { fkMappings, physicalName, uniqueId } from '@stc/core/query';
-import type { Attribute, Diagram, DiagramNode, Layer, LogicalType, ModelDoc, ModelOp, ModelOpBatch, ObjectPhysicalization, Relationship, RelationshipPhysicalization, Vvl } from '@stc/schema';
+import { fkMappings, keepIdentifying, kindEffect, patternOf, physicalName, rootOf, uniqueId } from '@stc/core/query';
+import type { Attribute, Diagram, DiagramNode, Layer, LogicalType, ModelDoc, ModelObject, ModelOp, ModelOpBatch, ObjectPhysicalization, Relationship, RelationshipPhysicalization, Vvl } from '@stc/schema';
 
 export type ElementKind = 'object' | 'attribute' | 'relationship';
 
@@ -214,6 +214,63 @@ export function editDiagram(d: Pick<Diagram, 'id' | 'name' | 'tags'>, name: stri
 export const setPhysicalization = (target: string, physicalization: ObjectPhysicalization | RelationshipPhysicalization | null): ModelOpBatch => [
   { op: 'setPhysicalization', target, physicalization },
 ];
+
+/** Unset, or 1:1 when params or history must stay (core's own quick fix sets 1:1). */
+export const toOneToOne = (id: string, phys: ObjectPhysicalization): ModelOpBatch =>
+  setPhysicalization(id, Object.keys(phys).length > 1 ? { ...phys, pattern: '1:1' } : null);
+
+/** `ops`, and what keeps the links in their child's key there when a parent starts to keep history (#296), as one batch. */
+export const keeping = (doc: ModelDoc, ops: ModelOpBatch): ModelOpBatch => [...ops, ...keepIdentifying(doc, ops)] as ModelOpBatch;
+
+/**
+ * Makes the objects kinds of `supertype`, or of nothing, in one batch (#152, D70, #309). The root of the supertype's tree
+ * stores its kinds: `stored` says which and how when this gives it its first. Core's kindEffect gives those pattern changes, as in `stc set`.
+ * The root of a tree the objects leave stops storing kinds, in the same batch, once it has none left (#224): core ignores
+ * a subtype.* pattern without kinds, with a warning. A pattern with params that is not in `gave` (root id to the pattern
+ * this gesture set) is the user's own and stays.
+ */
+export function setSupertype(doc: ModelDoc, ids: readonly string[], supertype: string | undefined, gave?: ReadonlyMap<string, string>): { ops: ModelOpBatch; stored?: { root: ModelObject; pattern: string; written: boolean } } {
+  const moved = doc.objects.filter((o) => ids.includes(o.id) && o.supertype !== supertype);
+  const after = doc.objects.map((o) => (moved.includes(o) ? { ...o, supertype } : o));
+  const orphaned = [...new Set(moved.map((o) => rootOf(o, doc.objects)))].filter((root) => {
+    const was = root.physicalization;
+    return (
+      was?.pattern.startsWith('subtype.') && (!was.params || gave?.get(root.id) === was.pattern) &&
+      moved.some((o) => o !== root && rootOf(o, doc.objects) === root) &&
+      !after.some((o) => o.id !== root.id && o.layers.includes('logical') && rootOf(o, after).id === root.id)
+    );
+  });
+  const ops: ModelOp[] = [...moved.flatMap((o) => setField('object', o.id, 'supertype', supertype)), ...orphaned.flatMap((root) => toOneToOne(root.id, root.physicalization!))];
+  const effects = supertype ? moved.map((o) => kindEffect(doc, o.id, supertype)) : [];
+  // Each effect is worked out on its own; the first one decides how a root stores its first kinds.
+  const targetOf = (op: ModelOp) => (op.op === 'setPhysicalization' ? op.target : undefined);
+  const targets = new Set(ops.map(targetOf));
+  for (const op of effects.flatMap((e) => e.ops)) {
+    if (targets.has(targetOf(op))) continue;
+    targets.add(targetOf(op));
+    ops.push(op);
+  }
+  const { root, pattern } = effects[0] ?? {};
+  return { ops: keeping(doc, ops as ModelOpBatch), ...(root && pattern ? { stored: { root, pattern, written: targets.has(root.id) } } : {}) };
+}
+
+/** The root whose one table the object is stored in, if it is a kind in one: that root's history setting decides for it (D68). */
+export function rolledInto(doc: ModelDoc, o: ModelObject): ModelObject | undefined {
+  const root = rootOf(o, doc.objects);
+  return root !== o && patternOf(root, doc.objects) === 'subtype.rollup' ? root : undefined;
+}
+
+/** Turns history on or off for the objects that have it otherwise, in one batch. */
+export function setHistory(doc: ModelDoc, ids: readonly string[], history: ObjectPhysicalization['history']): ModelOpBatch {
+  const ops = doc.objects
+    .filter((o) => ids.includes(o.id) && o.physicalization?.history !== history)
+    .flatMap((o) => {
+      const next: ObjectPhysicalization = { ...o.physicalization, pattern: patternOf(o, doc.objects), history };
+      if (history === undefined) delete next.history;
+      return setPhysicalization(o.id, next);
+    });
+  return keeping(doc, ops as ModelOpBatch);
+}
 
 /**
  * Pasted lines as one batch: "CODE - Label" (spaces around the dash), CODE<tab>Label, or a code alone. A tab wins
