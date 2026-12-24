@@ -194,7 +194,7 @@ describe('ddl-databricks alter mode', () => {
       Object.assign(attr(m, 'att_product_type'), { name: 'Loan type' });
     });
     const [expand, contract] = statements(alter(m).artifacts);
-    expect(expand![0]).toBe('ALTER TABLE `main`.`product`.`loan` DROP CONSTRAINT `loan_product_type_ck`;');
+    expect(expand![1]).toBe('ALTER TABLE `main`.`product`.`loan` DROP CONSTRAINT `loan_product_type_ck`;');
     expect(expand!.some((l) => l.includes('RENAME COLUMN `product_type` TO `loan_type`'))).toBe(true);
     expect(contract!.filter((l) => l.includes('CHECK'))).toEqual([
       "ALTER TABLE `main`.`product`.`loan_contract` ADD CONSTRAINT `loan_contract_loan_type_ck` CHECK (`loan_type` IN ('PERSONAL_LOAN', 'MORTGAGE', 'CAR_LOAN', 'OVERDRAFT'));",
@@ -205,8 +205,8 @@ describe('ddl-databricks alter mode', () => {
     const from = next((m) => void Object.assign(attr(m, 'att_principal'), { min: 0 }));
     const m = next((m) => void Object.assign(attr(m, 'att_principal'), { min: 0, precision: 30 }));
     const [expand, contract] = statements(alter(m, { from }).artifacts);
-    expect(expand![0]).toContain('DROP CONSTRAINT `loan_principal_ck`');
-    expect(expand![1]).toContain('ALTER COLUMN `principal` TYPE DECIMAL(30,');
+    expect(expand![1]).toContain('DROP CONSTRAINT `loan_principal_ck`');
+    expect(expand![2]).toContain('ALTER COLUMN `principal` TYPE DECIMAL(30,');
     expect(contract).toEqual([expect.stringContaining('ADD CONSTRAINT `loan_principal_ck` CHECK (`principal` >= 0)')]);
   });
 
@@ -300,8 +300,9 @@ describe('ddl-databricks alter mode', () => {
     ]);
     const r = alter(narrow(), { allowDestructive: true });
     expect(r.refusals.map((d) => [d.code, d.details])).toEqual([['ALTER_NEEDS_BACKFILL', { columns: [{ table: 'account', column: 'opened_on_new' }], replacements: [{ table: 'account', column: 'opened_on_new', replaces: [{ table: 'account', column: 'opened_on' }] }] }]]);
-    const [expand, contract] = r.artifacts.map((a) => a.content.split('\n').filter((l) => l.startsWith('ALTER')));
-    const t = 'ALTER TABLE `main`.`product`.`account`';
+    const lines = (artifacts: Artifact[]) => artifacts.map((a) => a.content.split('\n').filter((l) => l.startsWith('ALTER') && !l.includes('SET TBLPROPERTIES')));
+    const [expand, contract] = lines(r.artifacts);
+    const t ='ALTER TABLE `main`.`product`.`account`';
     expect(expand).toEqual([`${t} ADD COLUMN \`opened_on_new\` STRING;`]);
     expect(contract).toEqual([`${t} DROP COLUMN \`opened_on\`;`, `${t} RENAME COLUMN \`opened_on_new\` TO \`opened_on\`;`, `${t} ALTER COLUMN \`opened_on\` SET NOT NULL;`]);
 
@@ -314,13 +315,13 @@ describe('ddl-databricks alter mode', () => {
       { allowDestructive: true },
     );
     expect(tight.refusals.map((d) => d.details)).toEqual([{ columns: [], replacements: [{ table: 'loan', column: 'maturity_new2', replaces: [{ table: 'loan', column: 'maturity_date' }] }] }]);
-    expect(tight.artifacts.map((a) => a.content.split('\n').filter((l) => l.startsWith('ALTER')))).toEqual([
+    expect(lines(tight.artifacts)).toEqual([
       ['ALTER TABLE `main`.`product`.`loan` ADD COLUMN `maturity_new2` STRING;'],
       ['ALTER TABLE `main`.`product`.`loan` DROP COLUMN `maturity_date`;', 'ALTER TABLE `main`.`product`.`loan` RENAME COLUMN `maturity_new2` TO `maturity_date`;'],
     ]);
     // A rename with a free target name needs no temporary name: the old column keeps its own until contract.
     const renamed = alter(narrow('Opened text'), { allowDestructive: true });
-    expect(renamed.artifacts.map((a) => a.content.split('\n').filter((l) => l.startsWith('ALTER')))).toEqual([
+    expect(lines(renamed.artifacts)).toEqual([
       [`${t} ADD COLUMN \`opened_text\` STRING;`],
       [`${t} DROP COLUMN \`opened_on\`;`, `${t} ALTER COLUMN \`opened_text\` SET NOT NULL;`],
     ]);
@@ -490,6 +491,14 @@ describe('ddl-databricks alter mode when a key column or its table changes (#286
     let keys: Key[] = [];
     const cols = new Map<string, Map<string, { type: string; nullable: boolean }>>();
     const dropped: string[] = [];
+    const props = new Map<string, Map<string, string>>();
+    const setProps = (table: string, list: string): void => {
+      const own = props.get(table) ?? new Map<string, string>();
+      for (const [, k, v] of list.toLowerCase().matchAll(/'([^']*)' = '([^']*)'/g)) own.set(k!, v!);
+      props.set(table, own);
+    };
+    /** What a default table lacks (seen on a workspace, #293). */
+    const needs = (l: string, table: string, key: string, value: string): void => expect(props.get(table)?.get(key.toLowerCase()), `${l}: ${key}`).toBe(value);
     const uses = (k: Key, table: string, column?: string): boolean =>
       (k.table === table && (!column || k.own.includes(column))) || (k.parent === table && (!column || k.theirs.includes(column)));
     const add = (table: string, name: string, body: string): void => {
@@ -508,6 +517,8 @@ describe('ddl-databricks alter mode when a key column or its table changes (#286
       if (/^COMMENT ON|CONSTRAINT \w+_ck\b|^ALTER TABLE \w+ ALTER COLUMN \w+ COMMENT /.test(l)) continue;
       if ((m = /^CREATE TABLE (\w+) \(\n([^]*?)\n\)/.exec(l))) {
         const body = m[2]!.split(',\n').map((x) => x.trim());
+        setProps(m[1]!, /^TBLPROPERTIES .*$/m.exec(l)?.[0] ?? '');
+        if (/TIMESTAMP_NTZ/.test(m[2]!)) setProps(m[1]!, "'delta.feature.timestampNtz' = 'supported'");
         cols.set(m[1]!, new Map(body.filter((x) => !x.startsWith('CONSTRAINT')).map((x) => [x.split(' ')[0]!, { type: x.split(' ')[1]!, nullable: !x.includes(' NOT NULL') }])));
         const pk = /^CONSTRAINT (\w+) (.*)$/.exec(body.at(-1)!)!;
         add(m[1]!, pk[1]!, pk[2]!);
@@ -515,13 +526,19 @@ describe('ddl-databricks alter mode when a key column or its table changes (#286
       }
       if ((m = /^DROP TABLE (\w+)$/.exec(l))) {
         expect(cols.delete(m[1]!), l).toBe(true);
+        props.delete(m[1]!);
         keys = keys.filter((k) => !uses(k, m![1]!));
         continue;
       }
       const [, table, rest] = /^ALTER TABLE (\w+) (.*)$/.exec(l)! as unknown as [string, string, string];
       const own = cols.get(table)!;
       expect(own, `${l}: the table exists`).toBeDefined();
-      if ((m = /^DROP CONSTRAINT (\w+)$/.exec(rest))) {
+      if (/^(DROP|RENAME) COLUMN/.test(rest)) needs(l, table, 'delta.columnMapping.mode', 'name');
+      if (/^ALTER COLUMN \w+ TYPE/.test(rest)) needs(l, table, 'delta.enableTypeWidening', 'true');
+      if (/ TIMESTAMP_NTZ\b/.test(rest)) needs(l, table, 'delta.feature.timestampNtz', 'supported');
+      if (rest.startsWith('SET TBLPROPERTIES')) setProps(table, rest);
+      else if ((m = /^ALTER COLUMN (\w+) TYPE (\S+)$/.exec(rest))) own.get(m[1]!)!.type = m[2]!;
+      else if ((m = /^DROP CONSTRAINT (\w+)$/.exec(rest))) {
         const key = keys.find((k) => k.table === table && k.name === m![1]);
         expect(key, `${l}: the constraint exists`).toBeDefined();
         if (!key!.parent) expect(keys.filter((k) => k.parent === table), l).toEqual([]);
@@ -546,6 +563,8 @@ describe('ddl-databricks alter mode when a key column or its table changes (#286
         expect(keys.filter((k) => uses(k, table)), l).toEqual([]);
         cols.set(m[1]!, own);
         cols.delete(table);
+        props.set(m[1]!, props.get(table)!);
+        props.delete(table);
       } else throw new Error(`unexpected statement: ${l}`);
     }
     const tables = Object.fromEntries([...cols].map(([t, c]) => [t, Object.fromEntries(c)]));
@@ -702,6 +721,110 @@ describe('ddl-databricks alter mode when a key column or its table changes (#286
     const turned = fill(all(change('rel_account_loans', { from: 'obj_loan', to: 'obj_account' }), table('obj_account', { partitionBy: ['att_opened_on'] })));
     expect(turned.warning!.details).toEqual({ columns: [], recreated: [{ table: 'account', replaces: [{ table: 'loan', column: 'account_number' }] }] });
     expect(turned.header.at(-1)).toBe('--     table account (also takes over from loan.account_number)');
+  });
+
+  // The table properties Delta needs (D83); replay() checks that each is on before the statement that needs it.
+  const settings = (artifacts: Artifact[]): string[] => run(artifacts).filter((l) => l.includes('TBLPROPERTIES'));
+  const [MAPPING, WIDENING, NTZ] = ["'delta.columnMapping.mode' = 'name'", "'delta.enableTypeWidening' = 'true'", "'delta.feature.timestampNtz' = 'supported'"];
+  const loan = (m: ModelDoc) => m.objects.find((o) => o.id === 'obj_loan')!;
+  const add = (logicalType: 'timestamp' | 'string', id = 'att_new') => (m: ModelDoc): void => void loan(m).attributes.push({ id, name: id, logicalType });
+  const having = (...tableProperties: { key: string; value: string }[]) => change('obj_loan', { physicalization: { pattern: '1:1', params: { tableProperties } } });
+  const mapping = (value: string) => having({ key: 'delta.columnMapping.mode', value });
+  const widen = change('att_interest_rate', { precision: 30 });
+  const quote = (m: ModelDoc): void =>
+    void m.objects.push({ id: 'obj_quote', name: 'Quote', layers: ['conceptual', 'logical'], attributes: [{ id: 'att_quote_id', name: 'Quote ID', logicalType: 'string', keyRole: 'primary', nullable: false }, { id: 'att_quoted_at', name: 'Quoted at', logicalType: 'timestamp' }] });
+
+  it.each<[string, (m: ModelDoc) => void, string[], string?]>([
+    ['a renamed column', rename('att_principal', 'Amount borrowed'), [MAPPING]],
+    ['only a dropped column', drop('att_maturity_date'), [MAPPING], 'settings-drop'],
+    ['a column that changes type', change('att_maturity_date', { logicalType: 'string' }), [MAPPING]],
+    ['a widened column', widen, [WIDENING]],
+    ['a new timestamp column', add('timestamp'), [NTZ]],
+    ['a date widened to a timestamp', change('att_maturity_date', { logicalType: 'timestamp' }), [WIDENING, NTZ]],
+    ['a column re-created as a timestamp', change('att_product_type', { logicalType: 'timestamp', vvlRef: undefined }), [MAPPING, NTZ]],
+    ['all of them on a table that is renamed too', all(table('obj_loan', { tableName: 'loan_contract' }), rename('att_principal', 'Amount borrowed'), widen, drop('att_maturity_date'), add('timestamp')), [MAPPING, WIDENING, NTZ], 'settings-all'],
+    ['a new column of another type', add('string'), []],
+    ['a table that is only renamed', table('obj_loan', { tableName: 'loan_contract' }), []],
+    ['a table that is dropped and recreated', all(table('obj_loan', { partitionBy: ['att_product_type'] }), drop('att_maturity_date'), add('timestamp')), []],
+    ['a new table with a timestamp', quote, []],
+  ])('turns on only the table settings needed for %s', (_, edit, expected, dir) => {
+    const { artifacts } = replay(build(product), build(product, edit));
+    expect(settings(artifacts)).toEqual(expected.length ? [`ALTER TABLE loan SET TBLPROPERTIES (${expected.join(', ')})`] : []);
+    expect(artifacts[0]!.content.includes('older readers')).toBe(expected.length > 0);
+    // First of all, so a table that refuses them still has its keys.
+    if (expected.length) expect(run(artifacts)[0]).toBe(settings(artifacts)[0]);
+    if (dir) golden(dir, artifacts);
+  });
+
+  it('a table that already has a TIMESTAMP_NTZ column needs no setting for another', () => {
+    const from = build(product, add('timestamp'));
+    expect(settings(replay(from, build(from, add('timestamp', 'att_more'))).artifacts)).toEqual([]);
+  });
+
+  it('leaves a setting the model has, sets one the model adds only once, and never unsets one the change needs', () => {
+    const gone = drop('att_maturity_date');
+    const between = (a: (m: ModelDoc) => void, b: (m: ModelDoc) => void): string[] => settings(replay(build(product, a), build(product, all(b, gone))).artifacts);
+    const [byName, none, off, set] = [mapping('name'), having(), mapping('none'), `ALTER TABLE loan SET TBLPROPERTIES (${MAPPING})`];
+    const shouted = having({ key: 'DELTA.COLUMNMAPPING.MODE', value: 'NAME' });
+    expect(between(byName, byName)).toEqual([]);
+    expect(between(shouted, shouted)).toEqual([]);
+    expect(between(none, byName)).toEqual([set]);
+    expect(between(byName, none)).toEqual([]);
+    expect(between(off, none)).toEqual([set]);
+    // The model's other properties keep their own statement.
+    expect(between(byName, having({ key: 'delta.enableChangeDataFeed', value: 'true' }))).toEqual(["ALTER TABLE loan SET TBLPROPERTIES ('delta.enableChangeDataFeed' = 'true')"]);
+    // `id` mapping renames and drops as well, and cannot become `name`.
+    const byId = build(product, mapping('id'));
+    expect(settings(compile(byId, build(byId, gone)))).toEqual([]);
+    // The next alter sees no difference, though the live table now has a setting the model does not mention.
+    expect(run(compile(build(product, gone), build(product, gone)))).toEqual([]);
+  });
+
+  it('refuses a change that a table property in the model rules out, also with allowDestructive (D83)', () => {
+    const check = (edit: (m: ModelDoc) => void) => ddlDatabricks.check!(build(product, edit), view, { mode: 'alter', from: build(product), allowDestructive: true, checks: true });
+    expect(check(all(mapping('none'), drop('att_maturity_date')))).toEqual([
+      {
+        code: 'PHYS_PARAM_INVALID',
+        severity: 'error',
+        path: '/physical',
+        objectId: 'tbl_loan',
+        message: 'Table `main`.`product`.`loan` has the table property delta.columnMapping.mode = none, but this change needs it to be name.',
+        hint: 'Remove delta.columnMapping.mode from the table properties, or set it to name. Older readers may then no longer be able to read the table.',
+      },
+    ]);
+    expect(check(all(having({ key: 'delta.enableTypeWidening', value: 'false' }), widen)).map((d) => d.code)).toEqual(['PHYS_PARAM_INVALID']);
+    expect(check(mapping('none'))).toEqual([]);
+  });
+
+  it.each<[string, (m: ModelDoc) => void]>([
+    ['as the only change', () => {}],
+    ['together with a rename', rename('att_principal', 'Amount borrowed')],
+  ])('refuses column mapping switched to id, or from id to name, on an existing table, %s (D83)', (_, edit) => {
+    const to = build(product, all(mapping('id'), edit));
+    const check = (from: ModelDoc) => ddlDatabricks.check!(to, view, { mode: 'alter', from, allowDestructive: true, checks: true });
+    const refused = {
+      code: 'PHYS_PARAM_INVALID',
+      severity: 'error',
+      path: '/physical',
+      objectId: 'tbl_loan',
+      message: 'Table `main`.`product`.`loan` has the table property delta.columnMapping.mode = id, but Databricks cannot switch an existing table to id.',
+      hint: 'Set delta.columnMapping.mode to name, or remove it from the table properties.',
+    };
+    expect(check(build(product))).toEqual([refused]);
+    expect(check(build(product, mapping('name')))).toEqual([refused]);
+    const byName = build(product, all(having({ key: 'delta.columnmapping.mode', value: 'NAME' }), edit));
+    expect(ddlDatabricks.check!(byName, view, { mode: 'alter', from: build(product, mapping('ID')), allowDestructive: true, checks: true })).toEqual([
+      {
+        ...refused,
+        message: 'Table `main`.`product`.`loan` has the table property delta.columnMapping.mode = NAME, but Databricks cannot switch an existing table from id to name.',
+        hint: 'Set delta.columnMapping.mode back to id, which also allows renames and drops.',
+      },
+    ]);
+    // Fine when it was already id, and for a table that is created or recreated.
+    expect(check(build(product, mapping('id')))).toEqual([]);
+    const unpartitioned = build(product, table('obj_loan', { partitionBy: ['att_product_type'] }));
+    expect(check(unpartitioned).map((d) => d.code)).toEqual(['ALTER_NEEDS_BACKFILL']);
+    expect(check({ ...product, physical: product.physical.filter((t) => t.id !== 'tbl_loan') })).toEqual([]);
   });
 
   it('a re-created column that is in no key leaves the keys alone', () => {
