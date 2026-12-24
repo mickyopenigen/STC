@@ -1,7 +1,7 @@
 // The Import and Compile Databricks DDL commands' work, free of VS Code so it is testable: the same pure steps as
 // `stc import ddl` (create mode) and `stc compile ddl-databricks --mode create` (golden rule 3: no shelling out).
 import { applyText, load, modelKind, physicalizeText, validateText, type Diagnostic, type RegistryView } from '@stc/core';
-import { ddlDatabricks, ddlSettings, parseDatabricksDdl, planImport, reportImport, type Artifact, type ImportReportItem } from '@stc/generators';
+import { ddlDatabricks, ddlForSelection, ddlSettings, parseDatabricksDdl, planImport, reportImport, type Artifact, type ImportReportItem } from '@stc/generators';
 import type { ModelDoc, ModelOp } from '@stc/schema';
 
 type Result<T> = ({ ok: true } & T) | { ok: false; errors: Diagnostic[] };
@@ -32,8 +32,11 @@ export function importDdl(sql: string): Result<{ modelId: string; text: string; 
   return { ok: true, modelId: plan.modelId, text: phys.text, unmapped: plan.unmapped, residuals, report: lines };
 }
 
-/** Create-mode Databricks DDL (deploy.sql and tables/*.sql) for a valid model with a current physical layer. */
-export function compileDdl(text: string, registry: RegistryView | undefined): Result<{ artifacts: Artifact[] }> {
+/**
+ * Create-mode Databricks DDL for a valid model with a current physical layer: deploy.sql and tables/*.sql, or with
+ * `selected` (object or table IDs) one script for only those, and no artifact when they have no table.
+ */
+export function compileDdl(text: string, registry: RegistryView | undefined, selected: readonly string[] = []): Result<{ artifacts: Artifact[] }> {
   const errors = validateText('model', text, { gate: 'validate', registry }).filter((d) => d.severity === 'error');
   if (errors.length) return { ok: false, errors };
   const model = (load(text, modelKind) as { doc: ModelDoc }).doc;
@@ -41,7 +44,9 @@ export function compileDdl(text: string, registry: RegistryView | undefined): Re
   const options = { mode: 'create' } as const;
   const refused = (ddlDatabricks.check?.(model, registry, options) ?? []).filter((d) => d.severity === 'error');
   if (refused.length) return { ok: false, errors: refused };
-  return { ok: true, artifacts: ddlDatabricks.compile(model, registry, options) };
+  if (!selected.length) return { ok: true, artifacts: ddlDatabricks.compile(model, registry, options) };
+  const script = ddlForSelection(model, registry, selected);
+  return { ok: true, artifacts: script ? [script] : [] };
 }
 
 type DdlSettings = ReturnType<typeof ddlSettings>;

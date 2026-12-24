@@ -3,7 +3,7 @@ import { CODES, createRegistryView, load, modelKind, physicalize, registryKind }
 import type { ModelDoc } from '@stc/schema';
 import { describe, expect, it } from 'vitest';
 import { expectGolden } from '../../../tools/golden.js';
-import { ddlDatabricks, type Artifact } from '../src/index.js';
+import { ddlDatabricks, ddlForSelection, type Artifact } from '../src/index.js';
 
 const models = new URL('../../../examples/retail-lending/models/', import.meta.url);
 const reg = load(readFileSync(new URL('registry.json', models), 'utf8'), registryKind);
@@ -57,6 +57,71 @@ describe('ddl-databricks create mode', () => {
       ['REF_CROSS_UNCHECKED', 'error', '/objects/1/attributes/1/vvlRef'],
     ]);
     expect(ddlDatabricks.check!(docs.get('customer')!, undefined, { checks: false }).map((d) => d.path)).toEqual(['/physical/3/foreignKeys/1/references/table']);
+  });
+});
+
+describe('SQL for the selected objects (#310)', () => {
+  const party = (name: string): ModelDoc => {
+    const r = load(readFileSync(new URL(`../../core/test/__golden__/physical.${name}.party.json`, import.meta.url), 'utf8'), modelKind);
+    if (!r.ok) throw new Error(JSON.stringify(r.errors));
+    return r.doc;
+  };
+  const sql = (m: ModelDoc, ...ids: string[]): string => ddlForSelection(m, view, ids)!.content;
+  const created = (s: string): string[] => [...s.matchAll(/^CREATE TABLE \S+\.`(\w+)`/gm)].map((x) => x[1]!);
+  const fks = (s: string): string[] => [...s.matchAll(/^(-- )?ALTER TABLE .* ADD CONSTRAINT `(\w+)` FOREIGN KEY/gm)].map((x) => (x[1] ?? '') + x[2]);
+  const id = (m: ModelDoc, name: string): string => m.objects.find((o) => o.name === name)!.id;
+
+  it('comments out a foreign key to a table that was not selected, in its place and with the reason', () => {
+    const m = docs.get('product')!;
+    golden('selection-one', [ddlForSelection(m, view, ['obj_loan'])!]);
+    expect(created(sql(m, 'obj_loan'))).toEqual(['loan']);
+    expect(fks(sql(m, 'obj_loan'))).toEqual(['-- loan_account_number_fk']);
+  });
+
+  it('the commented-out key is the one the whole model has, and removing the dashes gives it back', () => {
+    const m = docs.get('product')!;
+    const line = sql(m, 'obj_loan').split('\n').find((l) => l.startsWith('-- ALTER TABLE'))!;
+    expect(ddlDatabricks.compile(m, view, {})[0]!.content.split('\n')).toContain(line.slice(3));
+  });
+
+  it('with every object selected, no key is commented out and the statements are those of deploy.sql', () => {
+    const m = docs.get('product')!;
+    const body = (s: string): string => s.slice(s.indexOf('CREATE TABLE'));
+    expect(body(sql(m, 'obj_loan', 'obj_account'))).toBe(body(ddlDatabricks.compile(m, view, {})[0]!.content));
+  });
+
+  it('brings a link table along only when everything it links is selected, and says which were left out', () => {
+    const m = docs.get('customer')!;
+    golden('selection-links', [ddlForSelection(m, view, ['obj_customer', 'obj_address'])!]);
+    expect(created(sql(m, 'obj_customer', 'obj_address'))).toEqual(['address', 'customer', 'customer_address']);
+    expect(created(sql(m, 'obj_customer'))).toEqual(['customer']);
+    expect(sql(m, 'obj_customer')).toContain('--   customer_address links ');
+  });
+
+  it('takes exactly the selected tables on the Physical layer; a key into another model is commented out', () => {
+    const m = docs.get('customer')!;
+    const holds = m.physical.find((t) => t.foreignKeys?.some((f) => f.references.table.includes(':')))!;
+    golden('selection-physical', [ddlForSelection(m, view, [holds.id])!]);
+    const two = m.physical.filter((t) => t.generatedBy.pattern !== 'bridge').map((t) => t.id);
+    expect(created(sql(m, ...two))).toEqual(['address', 'customer']);
+  });
+
+  it('gives the shared table for a kind stored in it, and says what else that table stores', () => {
+    const m = party('subtype.rollup.history');
+    golden('selection-rollup', [ddlForSelection(m, view, [id(m, 'Person')])!]);
+    expect(created(sql(m, id(m, 'Person'), id(m, 'Organization')))).toEqual(['party']);
+  });
+
+  it('gives a kind with its own table only that table, with the key to its parent commented out', () => {
+    const m = party('subtype.split.tree');
+    golden('selection-split', [ddlForSelection(m, view, [id(m, 'Person')])!]);
+  });
+
+  it('is undefined when nothing selected has a table, and names an object without one next to others', () => {
+    const m = structuredClone(docs.get('product')!);
+    m.objects.push({ ...m.objects[0]!, id: 'obj_idea', name: 'Idea\nDROP TABLE x', attributes: [] });
+    expect(ddlForSelection(m, view, ['obj_idea', 'customer:obj_customer'])).toBeUndefined();
+    expect(sql(m, 'obj_account', 'obj_idea')).toContain('\n-- Selected, but without a table: Idea DROP TABLE x.\n');
   });
 });
 

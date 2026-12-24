@@ -36,6 +36,9 @@ const OTHERS_DEBOUNCE_MS = 500;
 
 let problems: vscode.DiagnosticCollection;
 let output: vscode.OutputChannel;
+/** Remembers the folder each model's SQL was last written to. */
+let memory: vscode.Memento;
+const sqlFolderKey = (model: vscode.Uri): string => `sqlFolder:${model.toString()}`;
 /** What Problems shows per document URI, with the core diagnostic behind each entry (for quick fixes and hovers). */
 const reported = new Map<string, [vscode.Diagnostic, Diagnostic][]>();
 
@@ -44,6 +47,8 @@ const reported = new Map<string, [vscode.Diagnostic, Diagnostic][]>();
  * what the host posts to each canvas and can post as a canvas would, since tests cannot reach into the webview.
  */
 export interface TestApi {
+  /** Stands in for choosing a folder for a model's SQL in the dialog. */
+  setSqlFolder(model: vscode.Uri, folder: vscode.Uri): Thenable<void>;
   onPost(listener: (uri: string, message: HostToCanvas) => void): vscode.Disposable;
   send(uri: string, message: CanvasToHost): Promise<void>;
 }
@@ -195,6 +200,8 @@ function receive(document: vscode.TextDocument, session: Session, m: CanvasToHos
   if (m.type === 'goToSource') return goToSource(document, m.location);
   // `?? null`: a message without a topic is refused, not taken as "open the front page".
   if (m.type === 'openGuide') return vscode.commands.executeCommand('stc.openGuide', m.topic ?? null);
+  // An edit made just before the click must be in the SQL.
+  if (m.type === 'generateSql') return session.idle().then(() => (m.ids.length ? showSelectionSql(document, m.ids) : compileDdlCommand(document.uri, true)));
   return session.receive(m);
 }
 
@@ -443,28 +450,51 @@ async function chooseDdlSettings(doc: vscode.TextDocument): Promise<boolean> {
   }
 }
 
-/** Writes the model's Databricks DDL (deploy.sql and tables/*.sql) into a chosen folder and opens deploy.sql. */
-async function compileDdlCommand(modelUri?: vscode.Uri): Promise<void> {
+/** The model's SQL files, for all of it or for the `selected` IDs; undefined, with the reason shown, when the model has errors. */
+async function compileOrExplain(doc: vscode.TextDocument, selected?: readonly string[]) {
+  const text = doc.getText();
+  const r = compileDdl(text, (await registryFor(doc.uri))?.view, selected);
+  if (r.ok) return r.artifacts;
+  setProblems(doc.uri, text, withHints(r.errors));
+  void vscode.window.showErrorMessage(`Fix the model first: ${errorText(text, r.errors)} (see the Problems panel).`);
+  return undefined;
+}
+
+/** Opens the SQL for the selected objects or tables in a new unsaved tab, so it never replaces deploy.sql. */
+async function showSelectionSql(doc: vscode.TextDocument, ids: readonly string[]): Promise<void> {
+  const artifacts = await compileOrExplain(doc, ids);
+  if (!artifacts) return;
+  if (!artifacts[0]) return void vscode.window.showWarningMessage('What you selected has no table in this model, so there is no SQL for it.');
+  await vscode.window.showTextDocument(await vscode.workspace.openTextDocument({ language: 'sql', content: artifacts[0].content }));
+}
+
+/**
+ * Writes the model's Databricks DDL (deploy.sql and tables/*.sql) into a chosen folder and opens deploy.sql. With
+ * `again` (the canvas button) it asks nothing while the folder it last wrote this model's SQL to still exists.
+ */
+async function compileDdlCommand(modelUri?: vscode.Uri, again = false): Promise<void> {
   modelUri ??= activeModelUri();
   if (!modelUri) return void vscode.window.showWarningMessage('Open a *.model.json file first.');
   const doc = await vscode.workspace.openTextDocument(modelUri);
-  if (!(await chooseDdlSettings(doc))) return;
-  const text = doc.getText();
-  const r = compileDdl(text, (await registryFor(modelUri))?.view);
-  if (!r.ok) {
-    setProblems(modelUri, text, withHints(r.errors));
-    return void vscode.window.showErrorMessage(`Fix the model first: ${errorText(text, r.errors)} (see the Problems panel).`);
-  }
-  const [out] =
-    (await vscode.window.showOpenDialog({
+  const saved = memory.get<string>(sqlFolderKey(modelUri));
+  const folder = saved === undefined ? undefined : vscode.Uri.parse(saved);
+  const last = folder && (await vscode.workspace.fs.stat(folder).then(() => folder, () => undefined));
+  let out = again ? last : undefined;
+  if (!out && !(await chooseDdlSettings(doc))) return;
+  const artifacts = await compileOrExplain(doc);
+  if (!artifacts) return;
+  out ??= (
+    await vscode.window.showOpenDialog({
       title: 'Choose a folder for the SQL files',
       openLabel: 'Save SQL here',
-      defaultUri: vscode.Uri.joinPath(modelUri, '..'),
+      defaultUri: last ?? vscode.Uri.joinPath(modelUri, '..'),
       canSelectFiles: false,
       canSelectFolders: true,
-    })) ?? [];
+    })
+  )?.[0];
   if (!out) return;
-  for (const a of r.artifacts) await vscode.workspace.fs.writeFile(vscode.Uri.joinPath(out, a.path), new TextEncoder().encode(a.content));
+  await memory.update(sqlFolderKey(modelUri), out.toString());
+  for (const a of artifacts) await vscode.workspace.fs.writeFile(vscode.Uri.joinPath(out, a.path), new TextEncoder().encode(a.content));
   await vscode.window.showTextDocument(vscode.Uri.joinPath(out, 'deploy.sql'));
 }
 
@@ -510,6 +540,7 @@ async function registerSchemaUrls(extensionUri: vscode.Uri): Promise<void> {
 export function activate(context: vscode.ExtensionContext): TestApi | undefined {
   problems = vscode.languages.createDiagnosticCollection('stc');
   output = vscode.window.createOutputChannel('STC');
+  memory = context.workspaceState;
   context.subscriptions.push(
     problems,
     output,
@@ -526,12 +557,13 @@ export function activate(context: vscode.ExtensionContext): TestApi | undefined 
     vscode.commands.registerCommand('stc.importDdl', importDdlCommand),
     vscode.commands.registerCommand('stc.openSample', (parent?: unknown) => openSample(vscode.Uri.joinPath(context.extensionUri, 'dist/sample'), parent)),
     vscode.commands.registerCommand('stc.openGuide', (topic?: unknown) => openGuide(vscode.Uri.joinPath(context.extensionUri, 'dist/guide'), topic)),
-    vscode.commands.registerCommand('stc.compileDdl', compileDdlCommand),
+    vscode.commands.registerCommand('stc.compileDdl', (uri?: vscode.Uri) => compileDdlCommand(uri)),
     vscode.commands.registerCommand('stc.reopenAsText', () => vscode.commands.executeCommand('workbench.action.reopenTextEditor')),
   );
   registerSchemaUrls(context.extensionUri).catch((e: unknown) => output.appendLine(`Could not register the STC JSON schemas in settings: ${String(e)}`));
   if (process.env.STC_EXTENSION_TEST !== '1') return undefined;
   return {
+    setSqlFolder: (model, folder) => memory.update(sqlFolderKey(model), folder.toString()),
     onPost: (listener) => (testPosts.add(listener), new vscode.Disposable(() => testPosts.delete(listener))),
     send: async (uri, message) => {
       const document = vscode.workspace.textDocuments.find((d) => d.uri.toString() === uri);
