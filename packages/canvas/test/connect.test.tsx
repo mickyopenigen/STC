@@ -193,6 +193,19 @@ describe('drop resolution (#116)', () => {
       expect(popover()).not.toBeNull();
     });
 
+    it('opens clear of the boxes, so the dots under the drop take the next drag (#301)', () => {
+      const real = HTMLElement.prototype.getBoundingClientRect;
+      HTMLElement.prototype.getBoundingClientRect = function () {
+        return this.matches('.stc-flow') ? new DOMRect(0, 0, 1000, 800) : this.matches('.react-flow__node') ? new DOMRect(0, 0, 240, 800) : real.call(this);
+      };
+      try {
+        dragTo('logical', 'obj_account', inNode('obj_loan', '.stc-row-name')); // dropped at 50,50
+      } finally {
+        HTMLElement.prototype.getBoundingClientRect = real;
+      }
+      expect(popover()!.style.left).toContain('260px');
+    });
+
     it('Swap direction trades the objects, keeps the counts and moves a required FK', () => {
       const posted = dragTo('logical', 'obj_loan', inNode('obj_account', '.stc-row-name'));
       fireEvent.click(screen.getByRole('button', { name: 'Swap direction' }));

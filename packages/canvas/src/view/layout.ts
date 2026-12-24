@@ -70,6 +70,20 @@ export function withNewNode(existing: readonly DiagramNode[], graph: ViewGraph, 
   return merged(existing, new Map([...graph.nodes.map((n) => [n.id, n.position] as const), [ref, spot]]));
 }
 
+/** The place in `view` nearest to `at` where something of `size` covers no box or its dots; where none is free, the one that covers the fewest. */
+export function clearSpot(at: Pos, size: Size, view: Size, boxes: readonly Box[]): Pos {
+  const taken = boxes.map((b) => grow(b, GRID / 2));
+  const max = { x: Math.max(0, view.width - size.width), y: Math.max(0, view.height - size.height) };
+  let best = { x: Math.min(at.x, max.x), y: Math.min(at.y, max.y), covers: Infinity, far: 0 };
+  for (let x = 0; x <= max.x; x += GRID)
+    for (let y = 0; y <= max.y; y += GRID) {
+      const covers = taken.filter((b) => overlaps(b, { x, y, ...size })).length;
+      const far = Math.hypot(x - at.x, y - at.y);
+      if (covers < best.covers || (covers === best.covers && far < best.far)) best = { x, y, covers, far };
+    }
+  return { x: best.x, y: best.y };
+}
+
 const elk = new ELK();
 // Fixed options (randomSeed included) so the same graph always lays out the same.
 const OPTIONS = {
