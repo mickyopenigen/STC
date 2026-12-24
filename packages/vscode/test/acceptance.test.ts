@@ -114,6 +114,8 @@ describe('P1 acceptance criteria (canvas + host against examples/retail-lending)
     ]);
     fireEvent.keyDown(node('obj_customer'), { key: 'a' });
     expect(await ops(() => addInRow('Customer', 'Segment: integer'))).toEqual([{ op: 'addAttribute', objectId: 'obj_customer', name: 'Segment', logicalType: 'integer' }]);
+    // The view is still moving to fit Branch, and jsdom's small window leaves Customer out until it arrives.
+    await waitFor(() => expect(node('obj_customer')).not.toBeNull());
     fireEvent.keyDown(node('obj_customer'), { key: 'F2' });
     fireEvent.change(field('Rename Customer'), { target: { value: 'Client' } });
     fireEvent.submit(field('Rename Customer').form!);
@@ -239,6 +241,7 @@ describe('P1 acceptance criteria (canvas + host against examples/retail-lending)
     fireEvent.doubleClick(header('Address'));
     await action(() => fireEvent.click(button('Delete object')));
     snapshots.push(doc.text);
+    await waitFor(() => expect(node('obj_customer')).not.toBeNull()); // as in AC2
     fireEvent.keyDown(node('obj_customer'), { key: 'a' });
     await action(() => addInRow('Customer', 'Segment'));
     snapshots.push(doc.text);
