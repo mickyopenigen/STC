@@ -240,13 +240,20 @@ body { background: var(--stc-bg); color: var(--stc-fg); font-family: var(--stc-f
 .stc-panel h4 { font-size: 12px; margin: 8px 0 2px; color: var(--stc-muted); }
 .stc-vvl-paste { display: block; width: 100%; box-sizing: border-box; margin-top: 2px; }
 .stc-field textarea.stc-vvl-paste { min-height: 3lh; }
-form.stc-field > button { align-self: flex-start; }
+.stc-field > button { align-self: flex-start; }
 .stc-vvl-attach select { flex: 1; min-width: 0; }
 .stc-vvl-attach button:disabled { opacity: 0.5; }
-.stc-vvl .stc-inline-form input, .stc-vvl-values input { width: 100%; min-width: 0; box-sizing: border-box; }
+.stc-vvl .stc-inline-form input, .stc-vvl-values :is(input, textarea) { width: 100%; min-width: 0; box-sizing: border-box; }
+.stc-vvl-add { flex-wrap: wrap; }
+.stc-vvl-add > input { flex: 1 1 40%; }
+.stc-vvl-values textarea { display: block; field-sizing: content; min-height: 1lh; max-height: 8lh; resize: none; }
 .stc-vvl .stc-inline-form button { flex: none; }
 .stc-vvl-values { border-collapse: collapse; width: 100%; }
 .stc-vvl-values th, .stc-vvl-values td { text-align: left; padding: 2px 4px; border-bottom: 1px solid var(--stc-border); }
+/* A value's description is a second row under its code and label. */
+.stc-vvl-values tr:has(+ .stc-vvl-more) > td { border-bottom: 0; }
+.stc-vvl-more { color: var(--stc-muted); }
+.stc-vvl-more :is(textarea, button) { color: var(--stc-fg); }
 .stc-deprecated code { text-decoration: line-through; }
 
 .stc-cluster { width: 100%; height: 100%; border: 1px solid var(--stc-border); border-radius: 6px; }

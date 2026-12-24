@@ -24,6 +24,8 @@ export interface FieldDef {
   guide?: GuideTopic | undefined;
   /** A JSON field's worked example, shown as its placeholder (#119). */
   example?: unknown;
+  /** A button under the field. */
+  action?: { label: string; run(): void };
 }
 
 /** The surrogate key kinds, by stored strategy. Named for what the column holds: the load fills it, not STC or the database (D80). */
