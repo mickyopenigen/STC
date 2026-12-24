@@ -346,7 +346,7 @@ async function askModelUri(defaultUri: vscode.Uri): Promise<vscode.Uri | undefin
 async function newModel(target?: unknown, name?: unknown): Promise<void> {
   const folder =
     target instanceof vscode.Uri ? target : activeModelUri() ? vscode.Uri.joinPath(activeModelUri()!, '..') : vscode.workspace.workspaceFolders?.[0]?.uri;
-  if (typeof name !== 'string') name = await vscode.window.showInputBox({ prompt: 'Model name', validateInput: (v) => (slugify(v) ? undefined : 'Enter a name.') });
+  if (typeof name !== 'string') name = await vscode.window.showInputBox({ prompt: 'Model name', value: folder && basename(folder.path), validateInput: (v) => (slugify(v) ? undefined : 'Enter a name.') });
   if (typeof name !== 'string' || !slugify(name)) return;
   const id = slugify(name);
   const uri = folder
@@ -543,6 +543,28 @@ async function registerSchemaUrls(extensionUri: vscode.Uri): Promise<void> {
   if (missing.length) await json.update('schemas', [...kept, ...missing], vscode.ConfigurationTarget.Global);
 }
 
+/** Shows the STC view with its New Model button (package.json `stc.start`) while the open folder has nothing in it but dotfiles (#313). */
+async function noteEmptyFolder(): Promise<boolean> {
+  const folders = vscode.workspace.workspaceFolders ?? [];
+  const names = await Promise.all(folders.map((f) => vscode.workspace.fs.readDirectory(f.uri).then((all) => all.map(([name]) => name), () => ['unreadable'])));
+  const empty = folders.length > 0 && names.flat().every((n) => n.startsWith('.'));
+  await vscode.commands.executeCommand('setContext', 'stc.emptyFolder', empty);
+  return empty;
+}
+
+/** The extension starts with every window, to see an empty folder. Settings are only written once a model is there to need them. */
+async function schemasOnceUsed(context: vscode.ExtensionContext): Promise<void> {
+  const isOurs = (d: vscode.TextDocument) => /(\.(model|dq)|[/\\]registry)\.json$/.test(d.uri.path);
+  let done = false;
+  const register = () => {
+    if (done) return;
+    done = true;
+    registerSchemaUrls(context.extensionUri).catch((e: unknown) => output.appendLine(`Could not register the STC JSON schemas in settings: ${String(e)}`));
+  };
+  context.subscriptions.push(vscode.workspace.onDidOpenTextDocument((d) => isOurs(d) && register()));
+  if (vscode.workspace.textDocuments.some(isOurs) || (await vscode.workspace.findFiles('**/*.model.json', undefined, 1)).length) register();
+}
+
 export function activate(context: vscode.ExtensionContext): TestApi | undefined {
   problems = vscode.languages.createDiagnosticCollection('stc');
   output = vscode.window.createOutputChannel('STC');
@@ -565,8 +587,17 @@ export function activate(context: vscode.ExtensionContext): TestApi | undefined 
     vscode.commands.registerCommand('stc.openGuide', (topic?: unknown) => openGuide(vscode.Uri.joinPath(context.extensionUri, 'dist/guide'), topic)),
     vscode.commands.registerCommand('stc.compileDdl', (uri?: vscode.Uri) => compileDdlCommand(uri)),
     vscode.commands.registerCommand('stc.reopenAsText', () => vscode.commands.executeCommand('workbench.action.reopenTextEditor')),
+    // No rows: its buttons are the viewsWelcome text.
+    vscode.window.registerTreeDataProvider('stc.start', { getChildren: () => [], getTreeItem: (x: vscode.TreeItem) => x }),
+    vscode.workspace.onDidChangeWorkspaceFolders(noteEmptyFolder),
+    ...(vscode.workspace.workspaceFolders ?? []).flatMap((f) => {
+      const top = vscode.workspace.createFileSystemWatcher(new vscode.RelativePattern(f, '*'), false, true, false);
+      return [top, top.onDidCreate(noteEmptyFolder), top.onDidDelete(noteEmptyFolder)];
+    }),
   );
-  registerSchemaUrls(context.extensionUri).catch((e: unknown) => output.appendLine(`Could not register the STC JSON schemas in settings: ${String(e)}`));
+  void schemasOnceUsed(context);
+  // VS Code starts an extension's Explorer section folded up, which would hide the button: open it, leaving the focus alone.
+  void noteEmptyFolder().then((empty) => empty && vscode.commands.executeCommand('stc.start.focus', { preserveFocus: true }));
   if (process.env.STC_EXTENSION_TEST !== '1') return undefined;
   return {
     setSqlFolder: (model, folder) => memory.update(sqlFolderKey(model), folder.toString()),

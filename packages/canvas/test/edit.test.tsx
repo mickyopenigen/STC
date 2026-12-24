@@ -205,12 +205,55 @@ describe('canvas actions emit one op batch each', () => {
     expect([...(field('Key') as HTMLSelectElement).options].map((o) => o.text)).toEqual(['(none)', 'Primary (business key)', 'Alternate']);
     fireEvent.change(field('Key'), { target: { value: 'alternate' } });
     expect(batch()).toEqual([{ op: 'updateAttribute', id: 'att_birth_date', set: { keyRole: 'alternate' } }]);
-    fireEvent.change(field('Nullable'), { target: { value: 'false' } });
+    fireEvent.click(field('Required'));
     expect(batch()).toEqual([{ op: 'updateAttribute', id: 'att_birth_date', set: { nullable: false } }]);
     fireEvent.change(field('Code list'), { target: { value: 'vvl_country' } });
     expect(batch()).toEqual([{ op: 'assignVvl', attributeId: 'att_birth_date', vvlRef: 'vvl_country' }]);
     type('Applicable when (JSON)', '{"op":"isNull","arg":{"attr":"att_birth_date"}}');
     expect(batch()).toEqual([{ op: 'updateAttribute', id: 'att_birth_date', set: { applicableWhen: { op: 'isNull', arg: { attr: 'att_birth_date' } } } }]);
+  });
+
+  // #313: a tick box over the stored `nullable` and `unique`. Whatever is stored, unticking unsets it and showing it changes nothing.
+  it.each([
+    ['a plain attribute', {}, false, { set: { nullable: false } }],
+    ['one stored as not empty', { nullable: false }, true, { unset: ['nullable'] }],
+    ['one stored as may be empty', { nullable: true }, false, { set: { nullable: false } }],
+    ['a key attribute stored as may be empty', { keyRole: 'primary', nullable: true }, false, { unset: ['nullable'] }],
+  ] as const)('Required: %s', (_, fields, ticked, change) => {
+    const doc = structuredClone(exampleModel('customer'));
+    const a = doc.objects.flatMap((o) => o.attributes).find((x) => x.id === 'att_birth_date')!;
+    Object.assign(a, fields);
+    const { batch } = setup(doc);
+    fireEvent.doubleClick(screen.getByText('Birth date', { selector: '.stc-row-name' }).closest('button')!);
+    expect((field('Required') as HTMLInputElement).checked).toBe(ticked);
+    fireEvent.click(field('Required'));
+    expect(batch()).toEqual([{ op: 'updateAttribute', id: 'att_birth_date', ...change }]);
+  });
+
+  it('Required is ticked and fixed on a key attribute, and says why', () => {
+    const { posted } = setup();
+    fireEvent.doubleClick(screen.getByText('Customer number', { selector: '.stc-row-name' }).closest('button')!);
+    const box = field('Required') as HTMLInputElement;
+    expect([box.checked, box.disabled]).toEqual([true, true]);
+    expect(document.getElementById(box.getAttribute('aria-describedby')!)!.textContent).toBe('Part of the key, so always required.');
+    expect(posted).toEqual([]);
+  });
+
+  it('Unique: unticked is not set, also when false is stored', () => {
+    const doc = structuredClone(exampleModel('customer'));
+    const a = doc.objects.flatMap((o) => o.attributes).find((x) => x.id === 'att_birth_date')!;
+    a.unique = false;
+    const first = setup(doc);
+    fireEvent.doubleClick(screen.getByText('Birth date', { selector: '.stc-row-name' }).closest('button')!);
+    expect((field('Unique') as HTMLInputElement).checked).toBe(false);
+    fireEvent.click(field('Unique'));
+    expect(first.batch()).toEqual([{ op: 'updateAttribute', id: 'att_birth_date', set: { unique: true } }]);
+    cleanup();
+    a.unique = true;
+    const { batch } = setup(doc);
+    fireEvent.doubleClick(screen.getByText('Birth date', { selector: '.stc-row-name' }).closest('button')!);
+    fireEvent.click(field('Unique'));
+    expect(batch()).toEqual([{ op: 'updateAttribute', id: 'att_birth_date', unset: ['unique'] }]);
   });
 
   // #114: decimal needs precision and scale, other types forbid them, and only string allows length (model schema).

@@ -147,6 +147,8 @@ body { background: var(--stc-bg); color: var(--stc-fg); font-family: var(--stc-f
 /* A field an error is about: marked beside the text that says so, so colour is not needed to find it. */
 .stc-field.stc-field-invalid { border-left: 3px solid var(--stc-error-border); padding-left: 6px; }
 .stc-panel .stc-field-invalid :is(input, select, textarea)[aria-invalid='true'] { border: 2px solid var(--stc-error-border); }
+/* A tick box draws no border of its own. */
+.stc-panel .stc-field-invalid input[type='checkbox'][aria-invalid='true'] { box-shadow: 0 0 0 2px var(--stc-error-border); }
 .stc-panel p.stc-field-error { margin: 0; }
 .stc-panel-list { margin: 0; padding-left: 18px; }
 .stc-panel-list li { display: flex; gap: 4px; align-items: center; margin: 2px 0; }

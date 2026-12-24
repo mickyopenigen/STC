@@ -184,6 +184,28 @@ it('marks the field an error is about, readable without colour (#313)', () => {
   expect(marked[0]!.getAttribute('aria-describedby')!.split(' ').map((id) => document.getElementById(id)!.textContent).join(' ')).toContain('Error: Not a type.');
 });
 
+it.each([
+  ['Key kind', '/objects/0/physicalization/params/surrogateKey/strategy'],
+  ['Keep history', '/objects/0/physicalization/history'],
+])('marks an error on %s under Key and history, with Advanced still closed (#313)', (label, path) => {
+  setup([d('error', path, { message: 'Not allowed here.' })]);
+  fireEvent.click(screen.getByRole('button', { name: /Not allowed here/ }));
+  const panel = screen.getByRole('dialog', { name: 'Properties' });
+  const marked = [...panel.querySelectorAll('[aria-invalid="true"]')];
+  expect(marked).toEqual([screen.getByLabelText(label)]);
+  expect(screen.getByRole('region', { name: 'Key and history' }).contains(marked[0]!)).toBe(true);
+  expect(marked[0]!.getAttribute('aria-describedby')!.split(' ').map((id) => document.getElementById(id)!.textContent)).toContain('Error: Not allowed here.');
+  expect(panel.querySelector<HTMLDetailsElement>('.stc-advanced')!.open).toBe(false);
+});
+
+it('marks a tick box too (#313)', () => {
+  setup([d('error', '/objects/0/attributes/1/nullable', { message: 'Not allowed here.' })]);
+  fireEvent.click(screen.getByRole('button', { name: /Not allowed here/ }));
+  const box = screen.getByLabelText('Required');
+  expect([box.getAttribute('type'), box.getAttribute('aria-invalid')]).toEqual(['checkbox', 'true']);
+  expect(box.getAttribute('aria-describedby')!.split(' ').map((id) => document.getElementById(id)!.textContent)).toContain('Error: Not allowed here.');
+});
+
 // #207: names, not ids, pointers or decision numbers.
 describe('problem words', () => {
   const FIXTURES = join(import.meta.dirname, '../../core/test/fixtures/errors');
@@ -234,7 +256,7 @@ describe('problem words', () => {
 
   it('says which panel field to change when Physicalize is refused', () => {
     expect(refusal(edited((m) => (noKeys(m, 'obj_account'), delete obj(m, 'obj_account').physicalization)))).toContain(
-      '"Account loans" points to Account, which has no key. On Account, set Key to Primary on an attribute, or set Surrogate key › Key kind under Physicalization.',
+      '"Account loans" points to Account, which has no key. On Account, set Key to Primary on an attribute, or set Surrogate key › Key kind.',
     );
     expect(
       refusal(edited((m) => (noKeys(m, 'obj_loan'), (obj(m, 'obj_loan').physicalization = { pattern: '1:1', history: 'scd2', params: { surrogateKey: { strategy: 'none' } } })))),

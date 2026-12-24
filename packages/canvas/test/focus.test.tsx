@@ -186,12 +186,12 @@ describe('properties panel (#216)', () => {
     expect(marked('stc-focus')).toContain('obj_customer'); // still selected
   });
 
-  it('shows Name, then the add-attribute box, with the advanced fields folded away', () => {
+  it('shows Name, then the key and history, then the add-attribute box, with the advanced fields folded away', () => {
     setup(exampleModel('customer'));
     fireEvent.doubleClick(header('Customer'));
     const controls = [...dialog()!.querySelectorAll('input, select, textarea')].filter(visible);
-    expect(controls.slice(0, 3)).toEqual([screen.getByLabelText('Name'), screen.getByLabelText('New attribute name'), screen.getByLabelText('New attribute type')]);
-    for (const label of ['Grain', 'Volume estimate', 'Keep history', 'Implements (object IDs)', 'Rules (JSON)', 'Pattern']) expect(visible(screen.getByLabelText(label)), label).toBe(false);
+    expect(controls.slice(0, 5)).toEqual(['Name', 'Key kind', 'Keep history', 'New attribute name', 'New attribute type'].map((l) => screen.getByLabelText(l)));
+    for (const label of ['Grain', 'Volume estimate', 'Implements (object IDs)', 'Rules (JSON)', 'Pattern']) expect(visible(screen.getByLabelText(label)), label).toBe(false);
     expect(screen.getByText('Advanced').tagName).toBe('SUMMARY'); // a native, keyboard-operable toggle
     for (const label of ['Description', 'Is a kind of', 'Tags']) expect(visible(screen.getByLabelText(label)), label).toBe(true);
   });

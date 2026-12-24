@@ -3,7 +3,7 @@ import type { ModelDoc } from '@stc/schema';
 import { buildGraph, GRID, NODE_W, nodeHeight, rowCount, type GhostNodeData, type ViewGraph } from '../src/view/graph.js';
 import { expectGolden } from '../../../tools/golden.js';
 import { landscapeGraph } from '../src/view/landscape.js';
-import { autoLayout, autoLayoutOps, clearSpot, moveOps } from '../src/view/layout.js';
+import { autoLayout, autoLayoutOps, clearSpot, fitBoxes, keepInView, moveOps } from '../src/view/layout.js';
 import { exampleModel, exampleModels, exampleRegistry } from './examples.js';
 
 function withDiagram(id: string, nodes: { ref: string; x: number; y: number }[] = []): ModelDoc {
@@ -11,6 +11,37 @@ function withDiagram(id: string, nodes: { ref: string; x: number; y: number }[] 
   doc.diagrams = [{ id: 'dgm_main', name: 'Main', nodes }];
   return doc;
 }
+
+describe('keepInView (#313)', () => {
+  const box = (x: number, y: number) => ({ x, y, width: 200, height: 100 });
+  const [wide, narrow] = [{ width: 1200, height: 600 }, { width: 800, height: 600 }];
+  const at = (b: ReturnType<typeof box>, v: { x: number; y: number; zoom: number }) => ({ left: b.x * v.zoom + v.x, right: (b.x + b.width) * v.zoom + v.x, top: b.y * v.zoom + v.y, bottom: (b.y + b.height) * v.zoom + v.y });
+  const now = { x: 0, y: 0, zoom: 1 };
+
+  it('fits every box beside the panel when all were in sight, without zooming in', () => {
+    const boxes = new Map([['a', box(20, 20)], ['b', box(900, 300)]]);
+    const v = keepInView(boxes, 'a', now, wide, narrow)!;
+    expect(v.zoom).toBeLessThan(1);
+    for (const b of boxes.values()) {
+      const s = at(b, v);
+      expect(s.left >= 0 && s.top >= 0 && s.right <= narrow.width && s.bottom <= narrow.height).toBe(true);
+    }
+    expect(fitBoxes([box(0, 0)], wide, 1)).toEqual({ x: 500, y: 250, zoom: 1 });
+  });
+
+  it('changes nothing when nothing ends up behind the panel', () => {
+    expect(keepInView(new Map([['a', box(20, 20)]]), 'a', now, wide, narrow)).toBeUndefined();
+  });
+
+  it('with boxes already out of sight, moves just enough to show the one being edited, on any side', () => {
+    const with_ = (b: ReturnType<typeof box>) => keepInView(new Map([['a', b], ['far', box(5000, 0)]]), 'a', now, wide, narrow);
+    expect(with_(box(700, 20))).toEqual({ x: -120, y: 0, zoom: 1 });
+    expect(with_(box(-50, -30))).toEqual({ x: 70, y: 50, zoom: 1 });
+    expect(with_(box(300, 20))).toBeUndefined();
+    // Larger than the view: its start shows.
+    expect(keepInView(new Map([['a', { ...box(100, 0), width: 2000 }], ['far', box(5000, 0)]]), 'a', now, wide, narrow)).toEqual({ x: -80, y: 0, zoom: 1 });
+  });
+});
 
 describe('clearSpot (#301)', () => {
   const [size, view] = [{ width: 300, height: 200 }, { width: 1000, height: 600 }];

@@ -1,6 +1,6 @@
 # History
 
-To keep every version of a row, open the object, then **Advanced**, and set **Keep history** to **Keep every version (SCD2)**. When a customer moves, the table then gets a new row and the old one stays. To set it for several objects at once, hold Shift and click each one, then press **Change together**. To join such a table, filter to one version: usually `is_current`.
+To keep every version of a row, open the object and, under **Key and history**, set **Keep history** to **Keep every version (SCD2)**. When a customer moves, the table then gets a new row and the old one stays. To set it for several objects at once, hold Shift and click each one, then press **Change together**. To join such a table, filter to one version: usually `is_current`.
 
 ## What changes in the table
 

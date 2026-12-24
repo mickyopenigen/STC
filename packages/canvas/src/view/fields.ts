@@ -26,6 +26,8 @@ export interface FieldDef {
   example?: unknown;
   /** A button under the field. */
   action?: { label: string; run(): void };
+  /** A tick box that cannot be changed now; the help says why. */
+  disabled?: boolean;
 }
 
 /** The surrogate key kinds, by stored strategy. Named for what the column holds: the load fills it, not STC or the database (D80). */
@@ -45,8 +47,7 @@ export const objectFields = (supertypes: Options): FieldDef[] => [
     label: 'Keep history',
     kind: { options: [['scd2', 'Keep every version (SCD2)']] },
     unsetLabel: 'No',
-    advanced: true,
-    help: '"Keep every version" stores a new row each time a record changes, instead of overwriting the old one. It adds columns for when each version started, when it ended and which one is current, and by default a surrogate key that tells the versions apart. Your load fills these columns.',
+    help: '"Keep every version" stores a new row each time a record changes, instead of overwriting the old one. It adds the columns for this; your load fills them.',
     guide: 'object.history',
   },
   { key: 'realizes', label: 'Implements (object IDs)', kind: 'list', advanced: true },
@@ -80,7 +81,7 @@ export const attributeFields = (vvls: Options): FieldDef[] => [
   { key: 'length', label: 'Length', kind: 'number' },
   { key: 'precision', label: 'Precision', kind: 'number' },
   { key: 'scale', label: 'Scale', kind: 'number' },
-  { key: 'nullable', label: 'Nullable', kind: 'bool' },
+  { key: 'nullable', label: 'Required', kind: 'bool' },
   {
     key: 'keyRole',
     label: 'Key',
@@ -155,8 +156,8 @@ export const objectParams = withHelp('object', schemaObjectParams, {
     { attr: 'The attribute whose column you want to change.', physicalName: 'Default: made from the attribute name.', physicalType: "The database's own type, for example DECIMAL(18,2). Default: chosen from the attribute's type." },
   ],
   surrogateKey: [
-    'Adds a key column that other tables can point to. STC creates the column; your load fills it. Default: the model setting. If that is not set, only tables that keep history get one.',
-    { strategy: 'What your load puts in the key column. None means no such column. If the object keeps history, a hash must cover the business key plus the version start, or its versions share a key.', name: 'Default: the object name followed by _sk.' },
+    'An extra key column that other tables can point to. STC creates the column; your load fills it.',
+    { strategy: 'What your load puts in it. Without a model setting, only tables that keep history get one. If the object keeps history, a hash must cover the business key plus the version start, or its versions share a key.', name: 'Default: the object name followed by _sk.' },
   ],
   auditColumns: ['Extra columns for bookkeeping, such as a load time. Default: the model setting, or none.', AUDIT_FIELDS],
   scd2: [

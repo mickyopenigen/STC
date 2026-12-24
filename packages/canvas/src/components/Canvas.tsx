@@ -7,7 +7,7 @@ import { addDiagram, addObject, connect, editDiagram, moveAttribute, nameLink, n
 import type { HostPort, RenamedMessage, StateMessage } from '../protocol.js';
 import { buildGraph, connectEnd, GRID, modelTags, neighbourhood, pickDiagram, VIEW_LAYERS, type ViewEdge, type ViewLayer } from '../view/graph.js';
 import { opensProblems, plainText, problemCounts, problemTarget, where, withNames, type ProblemCounts, type ProblemTarget } from '../view/problems.js';
-import { autoLayoutNodes, clearSpot, movedNodes, nodeBoxes, onView, shownNodes, withNewNode } from '../view/layout.js';
+import { autoLayoutNodes, clearSpot, fitBoxes, keepInView, movedNodes, nodeBoxes, onView, shownNodes, withNewNode } from '../view/layout.js';
 import { routeEdges } from '../view/route.js';
 import { BoxEditsContext, CanvasEnvContext, RevealContext, ShowObjectContext, SelectContext, ShowVvlContext, selectObjects, type BoxEdits, type CanvasEnv, type CanvasSelection } from './context.js';
 import { FIELD_LABELS } from '../view/fields.js';
@@ -246,6 +246,9 @@ function NameForm(props: {
   );
 }
 
+/** Two frames on, React Flow has measured the diagram beside a panel that just opened or closed; sooner, it would use the old size. */
+const onceMeasured = (run: () => void) => requestAnimationFrame(() => requestAnimationFrame(run));
+
 /** The box a Shift gesture is on; none for the row being typed in and for the handles that links start from. */
 const boxAt = (target: EventTarget): string | undefined => {
   const el = target as Element;
@@ -318,7 +321,7 @@ export function Canvas({ state, layer, onLayerChange, host, rejected, landscapeR
   const [cancels, setCancels] = useState(0);
   // A batch that adds a second link between two objects, or one to itself, waiting for the user's yes.
   const [linking, setLinking] = useState<ModelOp[] | null>(null);
-  // Positions for a diagram the user is naming: from "New diagram", or a drag or auto-layout on a model without one.
+  // Positions for a diagram the user is naming: from "New diagram", or a drag or auto-layout among all objects.
   const [seed, setSeed] = useState<DiagramNode[] | null>(null);
   // Without a diagram, where the boxes stood when an object was added, so adding one moves none of the others. Never saved.
   const [draft, setDraft] = useState<DiagramNode[]>([]);
@@ -543,15 +546,14 @@ export function Canvas({ state, layer, onLayerChange, host, rejected, landscapeR
   // What the panel edits: the selected object (the last of several), or a selected relationship's source object.
   const anchor = selectedIds.at(-1) ?? (selection?.kind === 'relationship' ? graph?.edges.find((e) => e.id === selection.id)?.source : undefined);
   const docked = open && editable && anchor !== undefined;
-  // Opening the panel narrows the diagram: shift it just enough that the box being edited is not cut off.
-  // Only when it opens, not as the selection moves.
+  // Opening the panel narrows the diagram: keep in sight what was (#313). Only when it opens, not as the selection moves.
   useEffect(() => {
-    const box = docked && document.querySelector(`.react-flow__node[data-id="${anchor}"]`)?.getBoundingClientRect();
     const view = document.querySelector('.stc-flow')?.getBoundingClientRect();
-    if (!box || !view || !flow) return;
-    const over = { x: Math.max(0, box.right + GRID - view.right), y: Math.max(0, box.bottom + GRID - view.bottom) };
-    const v = flow.getViewport();
-    if (over.x || over.y) void flow.setViewport({ ...v, x: v.x - over.x, y: v.y - over.y });
+    const panel = docked && dock.current?.getBoundingClientRect();
+    if (!panel || !view?.width || !flow || !graph) return;
+    const before = { width: Math.max(view.right, panel.right) - view.left, height: Math.max(view.bottom, panel.bottom) - view.top };
+    const next = keepInView(nodeBoxes(graph, sizes.current), anchor!, flow.getViewport(), before, view);
+    if (next) void flow.setViewport(next);
   }, [docked]);
   const env = useMemo<CanvasEnv | null>(() => (doc ? { doc, host, ...(registry ? { registry } : {}) } : null), [doc, host, registry]);
 
@@ -576,11 +578,15 @@ export function Canvas({ state, layer, onLayerChange, host, rejected, landscapeR
   const localObject = (id: string | null | undefined) => (editable && id ? doc!.objects.find((o) => o.id === id) : undefined);
   const renamingObject = localObject(renaming);
   const renamingDiagram = layoutable && renaming && renaming === diagram?.id ? diagram : undefined;
-  /** Saves layout positions in the shown diagram, or offers to create one when the model has none. */
+  /** Saves layout positions in the shown diagram. A model's first diagram is made without asking (#313); the all-objects view offers to create one. */
   const place = (nodes: DiagramNode[] | null) => {
     if (!nodes) setDrag(null);
     else if (diagram) emit([{ op: 'setLayout', diagramId: diagram.id, nodes }]);
-    else setSeed(nodes);
+    else if (doc!.diagrams.length) setSeed(nodes);
+    else {
+      createdFrom.current = new Set();
+      emit(addDiagram('Main', nodes));
+    }
   };
   const closePanel = () => {
     setOpen(false);
@@ -591,6 +597,11 @@ export function Canvas({ state, layer, onLayerChange, host, rejected, landscapeR
   const showAll = () => {
     document.querySelector<HTMLElement>(`.react-flow__node[data-id="${selected}"]`)?.focus();
     select(null);
+    // Every box, also one React Flow has not drawn yet and so would leave out of its own fitView.
+    onceMeasured(() => {
+      const view = document.querySelector('.stc-flow')?.getBoundingClientRect();
+      if (view?.width && flow) void flow.setViewport(fitBoxes([...nodeBoxes(graph!, sizes.current).values()], view, 1), { duration: 200 });
+    });
   };
   /** Selects and opens the properties of a local object, or of the attribute row the event came from. */
   const openFor = (target: EventTarget, id: string) => {
@@ -676,7 +687,7 @@ export function Canvas({ state, layer, onLayerChange, host, rejected, landscapeR
     if (t.selection) choose(t.selection, editable ? 'focus' : undefined);
     const edge = graph?.edges.find((e) => e.id === t.element);
     const ids = edge ? [edge.source, edge.target] : t.element ? [t.element] : [];
-    if (ids.length) void flow?.fitView({ nodes: ids.map((id) => ({ id })), maxZoom: 1, duration: 200 });
+    if (ids.length) onceMeasured(() => void flow?.fitView({ nodes: ids.map((id) => ({ id })), maxZoom: 1, duration: 200 }));
   };
 
   const onNodesChange = (changes: Iterable<NodeChange>) => {
@@ -701,8 +712,7 @@ export function Canvas({ state, layer, onLayerChange, host, rejected, landscapeR
     setNotice(`Showing ${hit.data.name}.`);
     select({ kind: 'object', id: hit.id });
     if (localObject(hit.id)) setOpen(true);
-    // Two frames on, React Flow has measured the diagram beside the opened panel; sooner, the box is centred under it.
-    requestAnimationFrame(() => requestAnimationFrame(() => void flow?.fitView({ nodes: [{ id: hit.id }], maxZoom: 1, duration: 200 })));
+    onceMeasured(() => void flow?.fitView({ nodes: [{ id: hit.id }], maxZoom: 1, duration: 200 }));
     document.querySelector<HTMLElement>(`.react-flow__node[data-id="${hit.id}"]`)?.focus();
   };
 
@@ -922,9 +932,7 @@ export function Canvas({ state, layer, onLayerChange, host, rejected, landscapeR
         >
           {!diagram && (
             <span>
-              {doc!.diagrams.length
-                ? 'Positions are saved in a diagram, and the all-objects view is not one. Create one to keep this layout.'
-                : 'Positions are saved in a diagram, and this model has none yet. Create one to keep this layout.'}
+              Positions are saved in a diagram{doc!.diagrams.length ? ', and the all-objects view is not one' : ''}. Create one to keep this layout.
             </span>
           )}
         </NameForm>
@@ -1097,6 +1105,11 @@ export function Canvas({ state, layer, onLayerChange, host, rejected, landscapeR
                 </button>
               )}
             </span>
+          )}
+          {localObject(selected) && (
+            <button type="button" className="stc-link" title="Rename this object (F2)" onClick={() => setRenaming(selected)}>
+              Rename {localObject(selected)!.name}
+            </button>
           )}
           {selected && (
             <label title="How many hops of connections stay highlighted">

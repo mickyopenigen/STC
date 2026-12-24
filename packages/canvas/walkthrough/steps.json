@@ -39,17 +39,17 @@
       {
         "id": "drag-first",
         "t": "Drag one box to a new spot.",
-        "e": "Because the model has no diagram yet, a bar appears: “Positions are saved in a diagram, and this model has none yet…” with New diagram name (pre-filled “Main”), Create diagram and Cancel."
+        "e": "It stays there. The model has no diagram yet, so one named Main is saved without asking (#313)."
       },
       {
         "id": "move-kept",
-        "t": "Before creating the diagram, click Loan, then nudge it by a few pixels.",
-        "e": "Customer stays where you dropped it and the bar stays open: unsaved positions are shown until you create the diagram or press Cancel."
+        "t": "Click Loan, then nudge it by a few pixels.",
+        "e": "Customer stays where you dropped it."
       },
       {
         "id": "create-diagram",
-        "t": "Press Create diagram.",
-        "e": "A Diagram dropdown appears in the toolbar, showing “Main”."
+        "t": "Look at the toolbar.",
+        "e": "The Diagram dropdown shows “Main”."
       },
       {
         "id": "node-header",
@@ -216,7 +216,7 @@
       },
       {
         "id": "a-nullable",
-        "t": "Nullable: No.",
+        "t": "Tick Required.",
         "e": "The row on the box gets a * after the name."
       },
       {
@@ -251,7 +251,7 @@
       },
       {
         "id": "a-unique",
-        "t": "Unique: Yes on Loan Number."
+        "t": "Tick Unique on Loan Number."
       },
       {
         "id": "a-default",
@@ -438,7 +438,7 @@
     "items": [
       {
         "id": "o-phys-pattern",
-        "t": "Customer panel → Advanced → Physicalization → Pattern: 1:1. In Advanced, set Keep history to Keep every version (SCD2).",
+        "t": "Customer panel → Advanced → Physicalization → Pattern: 1:1. Under Key and history, set Keep history to Keep every version (SCD2).",
         "e": "Pattern options (none), 1:1. Keep history says Keep every version (SCD2).",
         "s": "“1:1” here means one table per object, which reads like a cardinality."
       },
@@ -572,7 +572,7 @@
       },
       {
         "id": "nav-f2",
-        "t": "Select Repayment, press F2.",
+        "t": "Select Repayment, press Rename Repayment under the diagram (or F2).",
         "e": "A “Rename Repayment” bar with Rename and Cancel."
       },
       {
@@ -718,7 +718,7 @@
       },
       {
         "id": "sub-history",
-        "t": "Account panel → Advanced → Keep history: Keep every version (SCD2). Then the same on Loan Account, and switch to Physical.",
+        "t": "Account panel → Keep history: Keep every version (SCD2). Then the same on Loan Account, and switch to Physical.",
         "e": "Both panels offer Keep history (No / Keep every version (SCD2)). Physical shows account and loan_account each with valid_from, valid_to and is_current; loan_account has its own loan_account_sk key."
       },
       {

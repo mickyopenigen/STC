@@ -189,11 +189,9 @@ const steps = {
   'drag-first': async () => {
     const from = await centre(header('Customer'));
     await drag(from, { x: from.x + 160, y: from.y + 140 });
-    const bar = page.locator('.stc-rename');
-    if (!(await bar.isVisible())) return FAIL('No diagram bar appeared after dragging Customer.');
-    const [text, value] = [await bar.innerText(), await bar.getByLabel('New diagram name').inputValue()];
-    const ok = text.includes('Positions are saved in a diagram, and this model has none yet') && value === 'Main';
-    return (ok ? PASS : DIFFERS)(`Bar: "${text.replace(/\s+/g, ' ')}", name pre-filled "${value}".`);
+    const asked = await page.locator('.stc-rename').isVisible();
+    const names = (await doc()).diagrams.map((d) => d.name).join();
+    return (!asked && names === 'Main' ? PASS : FAIL)(`Diagrams in the file: ${names || '(none)'}; asked for a name: ${asked}.`);
   },
   'move-kept': async () => {
     const before = await node('Customer').boundingBox();
@@ -202,13 +200,12 @@ const steps = {
     const l = await centre(header('Loan'));
     await drag(l, { x: l.x + 3, y: l.y + 3 });
     const after = await node('Customer').boundingBox();
-    const ok = before.x === after.x && before.y === after.y && (await page.locator('.stc-rename').isVisible());
+    const ok = before.x === after.x && before.y === after.y;
     return (ok ? PASS : FAIL)(`Customer at ${before.x},${before.y} before the click and nudge, ${after.x},${after.y} after (#140).`);
   },
   'create-diagram': async () => {
-    const rej = await act(() => page.getByRole('button', { name: 'Create diagram' }).click());
     const sel = toolbar().getByLabel('Diagram');
-    if (!(await sel.isVisible())) return FAIL(`No Diagram dropdown. ${rej}`);
+    if (!(await sel.isVisible())) return FAIL('No Diagram dropdown.');
     const shown = await sel.locator('option:checked').innerText();
     const d = (await doc()).diagrams;
     const cust = d[0]?.nodes.find((n) => n.ref === 'obj_customer');
@@ -502,7 +499,7 @@ const steps = {
     return (ok ? PASS : FAIL)(`Precision ${a.precision}, scale ${a.scale} on the ${a.logicalType}${rej ? `; rejected ${rej}` : ''}. Length/Precision/Scale visible: ${shown.join('/')} (Length only for string, Precision/Scale only for decimal).`);
   },
   'a-nullable': async () => {
-    const rej = await choose('Nullable', 'false');
+    const rej = await act(() => field('Required').check());
     const t = await row('Loan', 'Principal').innerText();
     return (t.includes('Principal *') ? PASS : FAIL)(`Row now "${t.replace(/\s+/g, ' ')}"${rej ? `; rejected ${rej}` : ''}.`);
   },
@@ -546,7 +543,7 @@ const steps = {
     return (v === '^LN-[0-9]{6}$' ? PASS : FAIL)(`pattern = ${JSON.stringify(v)} ${rej}`);
   },
   'a-unique': async () => {
-    const rej = await choose('Unique', 'true');
+    const rej = await act(() => field('Unique').check());
     const v = (await attr('Loan', 'Loan Number')).unique;
     return (v === true ? PASS : FAIL)(`unique = ${v} ${rej}`);
   },
@@ -1071,7 +1068,7 @@ const steps = {
   },
   'nav-f2': async () => {
     await header('Repayment').click();
-    await page.keyboard.press('F2');
+    await page.getByRole('button', { name: 'Rename Repayment', exact: true }).click();
     await settle();
     const bar = page.locator('.stc-rename');
     const t = (await bar.isVisible()) ? await bar.innerText() : '(none)';
@@ -1403,8 +1400,7 @@ const steps = {
   'fk-form': async () => {
     await layer('Logical');
     await openProps('Account');
-    // Key kind appears once Account has a pattern.
-    let rej = (await choose('Pattern', '1:1')) + (await choose('Key kind', 'identity'));
+    let rej = await choose('Key kind', 'identity');
     await pop().getByRole('button', { name: 'Account loans', exact: true }).click();
     const result = () => pop().getByText(/^Result: /).innerText();
     const before = await result();

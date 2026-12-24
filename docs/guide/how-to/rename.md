@@ -4,9 +4,9 @@ Renaming an object or attribute renames its table or column too, unless that nam
 
 ## On the canvas
 
-Select the object or attribute and press F2, or change **Name** in its properties. If the table or column would get another name, STC shows the old and the new name and asks what to do:
+Double-click the object or attribute and change **Name**. For an object you can also click it and press **Rename** under the diagram. F2 does the same. If the table or column would get another name, STC shows the old and the new name and asks what to do:
 
-- **Rename the table too** (or **Rename the column too**): the table gets the new name. If the old name was pinned, the pin is removed.
+- **Rename the table too** (or **Rename the column too**): the table gets the new name. If the old name was pinned, the pin is removed. Enter chooses this.
 - **Keep the name** and the old name: only the name in the model changes. The old name is pinned if it was not yet.
 - **Cancel**: nothing changes.
 

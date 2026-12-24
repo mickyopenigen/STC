@@ -11,6 +11,7 @@
     "vscode": "^1.95.0"
   },
   "activationEvents": [
+    "onStartupFinished",
     "workspaceContains:**/*.model.json",
     "onFileSystem:stc-schema"
   ],
@@ -109,9 +110,22 @@
         }
       ]
     },
+    "views": {
+      "explorer": [
+        {
+          "id": "stc.start",
+          "name": "STC",
+          "when": "stc.emptyFolder"
+        }
+      ]
+    },
     "viewsWelcome": [
       {
         "view": "explorer",
+        "contents": "Start a new data model and design it on a canvas.\n[New Model](command:stc.newModel)\nOr start from tables you already have, or from an example.\n[Import Databricks DDL](command:stc.importDdl)\n[Open the Sample](command:stc.openSample)"
+      },
+      {
+        "view": "stc.start",
         "contents": "Start a new data model and design it on a canvas.\n[New Model](command:stc.newModel)\nOr start from tables you already have, or from an example.\n[Import Databricks DDL](command:stc.importDdl)\n[Open the Sample](command:stc.openSample)"
       }
     ],

@@ -4,7 +4,7 @@ A diagram saves where the boxes are, and can show only part of a model. It never
 
 ## Keep the layout
 
-Drag a box. If the model has no diagram yet, a bar asks for a name. Keep **Main** or type another, and press **Create diagram**. From then on, positions are saved as you move things.
+Drag a box. Positions are saved as you move things. If the model has no diagram yet, STC makes one named **Main**. To give it another name, press **Edit diagram**.
 
 **Auto-layout** arranges every box and saves the result.
 

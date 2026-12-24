@@ -1,4 +1,4 @@
-// New diagram, Edit diagram, the offer to create a first diagram when a model has none (#74), and tag filters (#109).
+// New diagram, Edit diagram, the first diagram of a model that has none (#74, #313), and tag filters (#109).
 import { afterEach, describe, expect, it } from 'vitest';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { applyText, modelKind, serialize, type Diagnostic } from '@stc/core';
@@ -40,7 +40,13 @@ function setup(initial: ModelDoc) {
     fireEvent.submit(nameInput().form!);
     await act(async () => {});
   };
-  return { posted, doc: () => doc, node, nameInput, create };
+  /** Undo of the last batch: the host shows the file as it was. */
+  const undo = () => {
+    doc = initial;
+    version++;
+    act(show);
+  };
+  return { posted, doc: () => doc, node, nameInput, create, undo };
 }
 
 // A React Flow drag: mousedown, moves, mouseup on the node. d3-drag swallows the next click until a timer runs.
@@ -74,56 +80,73 @@ async function click(el: HTMLElement) {
 const picker = () => screen.getByLabelText('Diagram') as HTMLSelectElement;
 
 describe('a model without a diagram', () => {
-  it('auto-layout offers a new diagram seeded with the layout, then shows it', async () => {
+  it('auto-layout saves the layout as Main without asking (#313), then shows it', async () => {
     const customer = exampleModel('customer');
     expect(customer.diagrams).toEqual([]);
-    const { posted, doc, nameInput, create } = setup(customer);
+    const { posted, doc } = setup(customer);
     fireEvent.click(screen.getByText('Auto-layout'));
-    await screen.findByText(/this model has none yet/);
-    expect(posted).toEqual([]);
-    expect(nameInput().value).toBe('Main');
-    await create();
+    await screen.findByLabelText('Diagram');
     expect(posted).toEqual([[{ op: 'addDiagram', name: 'Main', nodes: await autoLayoutNodes([], buildGraph(customer, 'logical')) }]]);
     expect(doc().diagrams.map((d) => d.id)).toEqual(['dgm_main']);
     expect(picker().value).toBe('dgm_main');
     expect(screen.queryByLabelText('New diagram name')).toBeNull();
   });
 
-  it('a drag offers a new diagram with the dropped position; Cancel posts nothing; a sub-grid drag offers nothing', async () => {
+  it('a drag saves the dropped position as Main without asking; a sub-grid drag saves nothing', async () => {
     const customer = exampleModel('customer');
-    const { posted, node, create } = setup(customer);
+    const { posted, node } = setup(customer);
     const from = buildGraph(customer, 'logical').nodes.find((n) => n.id === 'obj_customer')!.position;
     await drag(node('obj_customer'), 9, -9);
-    expect(screen.queryByLabelText('New diagram name')).toBeNull();
+    expect(posted).toEqual([]);
     await drag(node('obj_customer'), 47, 61);
-    fireEvent.click(screen.getByText('Cancel'));
     expect(screen.queryByLabelText('New diagram name')).toBeNull();
-    await drag(node('obj_customer'), 47, 61);
-    await create('Overview');
     expect(posted).toHaveLength(1);
     const [op] = posted[0]!;
-    expect(op).toMatchObject({ op: 'addDiagram', name: 'Overview' });
+    expect(op).toMatchObject({ op: 'addDiagram', name: 'Main' });
     // React Flow measures the drag from its start threshold, so only check that the node moved down-right on the grid.
     const moved = op!.op === 'addDiagram' ? op.nodes!.find((n) => n.ref === 'obj_customer')! : { x: 0, y: 0 };
     expect(moved.x > from.x && moved.y > from.y && moved.x % 20 === 0 && moved.y % 20 === 0).toBe(true);
+    expect(picker().value).toBe('dgm_main');
+  });
+
+  it('undo of that first move puts the box back, and the next move makes Main again', async () => {
+    const customer = exampleModel('customer');
+    const { posted, doc, node, undo } = setup(customer);
+    const before = at(node('obj_address'));
+    await drag(node('obj_address'), 300, 0);
+    expect(at(node('obj_address')).x).toBeGreaterThan(before.x);
+    undo();
+    expect(doc().diagrams).toEqual([]);
+    expect(at(node('obj_address'))).toEqual(before);
+    await drag(node('obj_address'), 300, 0);
+    expect(posted[1]).toEqual(posted[0]);
+    expect(picker().value).toBe('dgm_main');
+  });
+
+  it('New diagram still asks for a name, also for the first one', async () => {
+    const { posted, nameInput, create } = setup(exampleModel('customer'));
+    fireEvent.click(screen.getByText('New diagram'));
+    expect(nameInput().value).toBe('Main');
+    expect(posted).toEqual([]);
+    await create('Overview');
+    expect(posted[0]![0]).toMatchObject({ op: 'addDiagram', name: 'Overview' });
     expect(picker().value).toBe('dgm_overview');
   });
 });
 
-describe('unsaved and saved moves stay put (#140)', () => {
-  it('without a diagram: a move survives a click and a sub-grid drag of another node, and is what gets saved', async () => {
-    const { posted, node, create } = setup(exampleModel('customer'));
+describe('saved moves stay put (#140)', () => {
+  it('without a diagram: a move survives a click and a sub-grid drag of another node', async () => {
+    const { posted, node } = setup(exampleModel('customer'));
     const before = at(node('obj_address'));
     await drag(node('obj_address'), 300, 0);
     const moved = at(node('obj_address'));
     expect(moved.x).toBeGreaterThan(before.x);
+    expect(posted[0]![0]).toMatchObject({ op: 'addDiagram', nodes: expect.arrayContaining([{ ref: 'obj_address', ...moved }]) });
     await click(node('obj_customer'));
     expect(at(node('obj_address'))).toEqual(moved);
     await drag(node('obj_customer'), 9, -9);
     expect(at(node('obj_address'))).toEqual(moved);
-    await create();
-    expect(posted[0]![0]).toMatchObject({ op: 'addDiagram', nodes: expect.arrayContaining([{ ref: 'obj_address', ...moved }]) });
-    expect(at(node('obj_address'))).toEqual(moved);
+    expect(posted).toHaveLength(1);
   });
 
   it('with a diagram: a saved move survives a click on another node', async () => {
@@ -134,17 +157,6 @@ describe('unsaved and saved moves stay put (#140)', () => {
     await click(node('obj_customer'));
     await drag(node('obj_customer'), 9, -9);
     expect(at(node('obj_address'))).toEqual(moved);
-  });
-
-  it('Auto-layout without a diagram shows its positions straight away; Cancel puts the nodes back', async () => {
-    const customer = exampleModel('customer');
-    const { node } = setup(customer);
-    const before = buildGraph(customer, 'logical').nodes.map((n) => ({ ref: n.id, ...n.position }));
-    fireEvent.click(screen.getByText('Auto-layout'));
-    await screen.findByText('Cancel');
-    for (const n of await autoLayoutNodes([], buildGraph(customer, 'logical'))) expect(at(node(n.ref))).toEqual({ x: n.x, y: n.y });
-    fireEvent.click(screen.getByText('Cancel'));
-    for (const n of before) expect(at(node(n.ref))).toEqual({ x: n.x, y: n.y });
   });
 });
 

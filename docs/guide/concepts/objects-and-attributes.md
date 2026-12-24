@@ -76,7 +76,8 @@ To use another type for one column, set a [column override](../reference/object-
 
 Double-click an attribute to open it.
 
-- **Nullable**: "No" makes the column `NOT NULL`. The canvas shows a `*` after the name.
+- **Required**: tick it to make the column `NOT NULL`. The canvas shows a `*` after the name. A key attribute is always required.
+- **Unique**: tick it when no two rows may have the same value.
 - **Key**: see [Keys](keys.md).
 - **Code list**: the values the attribute allows. See [Code lists](code-lists.md).
 - **Min** and **Max**: become a CHECK constraint in the DDL.
@@ -85,4 +86,4 @@ Double-click an attribute to open it.
 
 ## How one object becomes a table
 
-An object needs nothing else to get a table. To change how the table is made, open the object, then **Advanced**, then **Physicalization**, and choose a **Pattern**. `1:1` means one table for this object. It has nothing to do with one-to-one relationships. The options for keys, column names and clustering appear once a pattern is set.
+An object needs nothing else to get a table. To change how the table is made, open the object, then **Advanced**, then **Physicalization**, and choose a **Pattern**. `1:1` means one table for this object. It has nothing to do with one-to-one relationships. The options for names, columns and clustering appear once a pattern is set. The surrogate key and **Keep history** need no pattern: they are under **Key and history**.

@@ -80,7 +80,7 @@ describe('"Learn more" links', () => {
   it('are left out of the field help a screen reader reads with the control', () => {
     render(<GuideContext.Provider value={() => {}}>{panel(selections[0]!)}</GuideContext.Provider>);
     const described = document.getElementById(screen.getByLabelText('Keep history').getAttribute('aria-describedby')!)!;
-    expect(described.textContent).toMatch(/^"Keep every version".*Your load fills these columns\.$/);
+    expect(described.textContent).toMatch(/^"Keep every version".*your load fills them\.$/);
   });
 
   it('show in Problems and post the code, and are absent when the host cannot open the guide', () => {
