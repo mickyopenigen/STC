@@ -493,14 +493,15 @@ function alter(
       const spelled = (m: Map<string, string>): string => [...m.keys()].find((k) => k.toLowerCase() === key.toLowerCase()) ?? key;
       const [ka, kb] = [spelled(pa), spelled(pb)];
       const [was, now] = [pa.get(ka), pb.get(kb)];
-      if (key === 'delta.columnMapping.mode' && now?.toLowerCase() === 'id' && was?.toLowerCase() !== 'id') {
+      const [wasId, nowId] = [was, now].map((v) => v?.toLowerCase() === 'id');
+      if (key === 'delta.columnMapping.mode' && (nowId ? !wasId : wasId && now?.toLowerCase() === 'name')) {
         conflicts.push(
           diag(
             'PHYS_PARAM_INVALID',
             '/physical',
             b.t.id,
-            `Table ${b.full} has the table property ${key} = ${now}, but Databricks cannot switch an existing table to ${now}.`,
-            `Set ${key} to name, or remove it from the table properties.`,
+            `Table ${b.full} has the table property ${key} = ${now}, but Databricks cannot switch an existing table ${nowId ? 'to id' : 'from id to name'}.`,
+            nowId ? `Set ${key} to name, or remove it from the table properties.` : `Set ${key} back to id, which also allows renames and drops.`,
           ),
         );
         continue;

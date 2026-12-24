@@ -799,7 +799,7 @@ describe('ddl-databricks alter mode when a key column or its table changes (#286
   it.each<[string, (m: ModelDoc) => void]>([
     ['as the only change', () => {}],
     ['together with a rename', rename('att_principal', 'Amount borrowed')],
-  ])('refuses column mapping newly set to id on an existing table, %s (D83)', (_, edit) => {
+  ])('refuses column mapping switched to id, or from id to name, on an existing table, %s (D83)', (_, edit) => {
     const to = build(product, all(mapping('id'), edit));
     const check = (from: ModelDoc) => ddlDatabricks.check!(to, view, { mode: 'alter', from, allowDestructive: true, checks: true });
     const refused = {
@@ -812,6 +812,14 @@ describe('ddl-databricks alter mode when a key column or its table changes (#286
     };
     expect(check(build(product))).toEqual([refused]);
     expect(check(build(product, mapping('name')))).toEqual([refused]);
+    const byName = build(product, all(having({ key: 'delta.columnmapping.mode', value: 'NAME' }), edit));
+    expect(ddlDatabricks.check!(byName, view, { mode: 'alter', from: build(product, mapping('ID')), allowDestructive: true, checks: true })).toEqual([
+      {
+        ...refused,
+        message: 'Table `main`.`product`.`loan` has the table property delta.columnMapping.mode = NAME, but Databricks cannot switch an existing table from id to name.',
+        hint: 'Set delta.columnMapping.mode back to id, which also allows renames and drops.',
+      },
+    ]);
     // Fine when it was already id, and for a table that is created or recreated.
     expect(check(build(product, mapping('id')))).toEqual([]);
     const unpartitioned = build(product, table('obj_loan', { partitionBy: ['att_product_type'] }));

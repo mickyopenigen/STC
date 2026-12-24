@@ -1211,8 +1211,8 @@ ALTER TABLE `main`.`product`.`loan` SET TBLPROPERTIES ('delta.columnMapping.mode
 file. The settings stay on, and setting them again does no harm. They are in the expand file even when only the contract
 file needs them, for example for a drop. STC does not add them to the model. If the model's own `tableProperties` rule the
 change out (column mapping `none`, or type widening `false`), the compile exits 1 with `PHYS_PARAM_INVALID` and writes
-nothing, also with `--allow-destructive`. The same goes for column mapping newly set to `id`, whatever else changes:
-Databricks cannot switch an existing table to it.
+nothing, also with `--allow-destructive`. The same goes for column mapping newly set to `id`, or changed from `id` to
+`name`, whatever else changes: Databricks cannot switch an existing table either way.
 
 Keys that Databricks would drop on its own are dropped and added again: `RENAME COLUMN` takes the PK and FKs that use the
 column with it, and `DROP TABLE` the FKs that reference the table. Databricks does not document what a table rename does
