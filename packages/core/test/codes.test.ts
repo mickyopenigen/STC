@@ -120,7 +120,7 @@ describe('machine-applicable fixes', () => {
     }
   });
 
-  it.each(['PHYSICAL_DRIFT', 'REF_DANGLING', 'OP_STILL_REFERENCED', 'PHYS_PARAM_INVALID'])('the %s fixture offers a fix', (code) => {
+  it.each(['PHYSICAL_DRIFT', 'REF_DANGLING', 'OP_STILL_REFERENCED', 'PHYS_PARAM_INVALID', 'TABLE_NO_PRIMARY_KEY'])('the %s fixture offers a fix', (code) => {
     expect(diagnose(new URL(`${code}/`, dir)).some((d) => d.fixes?.length)).toBe(true);
   });
 

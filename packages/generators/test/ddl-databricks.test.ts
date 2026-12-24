@@ -796,6 +796,29 @@ describe('ddl-databricks alter mode when a key column or its table changes (#286
     expect(check(mapping('none'))).toEqual([]);
   });
 
+  it.each<[string, (m: ModelDoc) => void]>([
+    ['as the only change', () => {}],
+    ['together with a rename', rename('att_principal', 'Amount borrowed')],
+  ])('refuses column mapping newly set to id on an existing table, %s (D83)', (_, edit) => {
+    const to = build(product, all(mapping('id'), edit));
+    const check = (from: ModelDoc) => ddlDatabricks.check!(to, view, { mode: 'alter', from, allowDestructive: true, checks: true });
+    const refused = {
+      code: 'PHYS_PARAM_INVALID',
+      severity: 'error',
+      path: '/physical',
+      objectId: 'tbl_loan',
+      message: 'Table `main`.`product`.`loan` has the table property delta.columnMapping.mode = id, but Databricks cannot switch an existing table to id.',
+      hint: 'Set delta.columnMapping.mode to name, or remove it from the table properties.',
+    };
+    expect(check(build(product))).toEqual([refused]);
+    expect(check(build(product, mapping('name')))).toEqual([refused]);
+    // Fine when it was already id, and for a table that is created or recreated.
+    expect(check(build(product, mapping('id')))).toEqual([]);
+    const unpartitioned = build(product, table('obj_loan', { partitionBy: ['att_product_type'] }));
+    expect(check(unpartitioned).map((d) => d.code)).toEqual(['ALTER_NEEDS_BACKFILL']);
+    expect(check({ ...product, physical: product.physical.filter((t) => t.id !== 'tbl_loan') })).toEqual([]);
+  });
+
   it('a re-created column that is in no key leaves the keys alone', () => {
     const from = build(product);
     expect(run(compile(from, build(product, (m) => void (m.objects.flatMap((o) => o.attributes).find((a) => a.id === 'att_opened_on')!.logicalType = 'string')))).join('\n')).not.toContain('CONSTRAINT');

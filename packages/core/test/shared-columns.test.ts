@@ -257,15 +257,16 @@ describe('FK columns that would share a name (D75, #217)', () => {
     it('a parent set to 1:1, whose kinds have keys of their own: the same, and declaring the key as the foreign key still wins', () => {
       const keyed = (name: string, fkOf?: Attr['fkOf']): ModelDoc =>
         plus(attrs(tree({ pattern: '1:1' }), 'obj_mortgage', { id: 'att_mortgage_key', name, logicalType: 'string', keyRole: 'primary', nullable: false, ...(fkOf && { fkOf }) }), link('loan', 'mortgage'));
+      const sound = (m: ModelDoc): string[] => problems(m).filter((c) => c !== 'TABLE_NO_PRIMARY_KEY'); // the other kinds have no key
       const clash = keyed('Loan id');
-      expect(problems(clash)).toEqual([]);
+      expect(sound(clash)).toEqual([]);
       expect(fks(clash, 'mortgage')).toEqual(['rel_replaces(replaces_loan_id) -> loan(loan_id)']);
       const declared = keyed('Loan id', { relationship: 'rel_replaces', attr: 'att_loan_id' });
-      expect(problems(declared)).toEqual([]);
+      expect(sound(declared)).toEqual([]);
       expect(fks(declared, 'mortgage')).toEqual(['rel_replaces(loan_id) -> loan(loan_id)']);
       expect(table(declared, 'mortgage').columns.map((c) => c.name)).toEqual(['mortgage_note', 'loan_id']);
       const plain = keyed('Mortgage id');
-      expect(problems(plain)).toEqual([]);
+      expect(sound(plain)).toEqual([]);
       expect(fks(plain, 'mortgage')).toEqual(['rel_replaces(loan_id) -> loan(loan_id)']);
     });
 

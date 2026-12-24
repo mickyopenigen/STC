@@ -28,6 +28,8 @@ export interface AttrRow {
   name: string;
   type: string;
   key?: 'primary' | 'alternate';
+  /** The attribute is declared as a relationship's foreign key (fkOf). */
+  fk?: true;
   /** Name of the referenced VVL, or the raw ref when it is neither local nor resolved by the host. */
   vvl?: string;
   /** The attribute's vvlRef as written, to open the VVL panel at it. */
@@ -166,7 +168,7 @@ export const rowCount = (n: ViewNode): number =>
   n.data.kind === 'table' ? n.data.columns.length : n.data.attributes ? n.data.attributes.length + (n.data.kind === 'object' ? 1 : 0) : 0;
 /** Rendered width estimate: a table is as wide as its longest row (theme.css .stc-row, .stc-key-tag), which an FK tag makes long. */
 const tableWidth = (columns: readonly ColRow[]): number =>
-  Math.max(NODE_W, ...columns.map((c) => 46 + 7 * c.name.length + 7.2 * c.type.length + (c.pk ? 30 : 0) + (c.fkTo ? 50 + 6.6 * c.fkTo.text.length : 0)));
+  Math.max(NODE_W, ...columns.map((c) => 46 + 7 * c.name.length + 7.2 * c.type.length + (c.pk && c.fk ? 14 : 0) + (c.pk ? 30 : 0) + (c.fkTo ? 50 + 6.6 * c.fkTo.text.length : 0)));
 export const nodeWidth = (n: Pick<ViewNode, 'data'>): number => (n.data.kind === 'table' ? tableWidth(n.data.columns) : NODE_W);
 
 /**
@@ -249,6 +251,7 @@ function attrRows(o: ModelObject, vvls: ReadonlyMap<string, Vvl>): AttrRow[] {
       type: typeLabel(a),
       nullable: a.nullable ?? true,
       ...(a.keyRole ? { key: a.keyRole } : {}),
+      ...(a.fkOf ? { fk: true as const } : {}),
       ...(a.vvlRef !== undefined ? { vvl: v?.name ?? a.vvlRef, vvlRef: a.vvlRef } : {}),
       ...(v ? { vvlCodes: v.values.map((x) => x.code) } : {}),
     };

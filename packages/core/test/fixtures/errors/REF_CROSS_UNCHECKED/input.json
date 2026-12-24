@@ -13,8 +13,10 @@
       "attributes": [
         {
           "id": "att_customer_no",
+          "keyRole": "primary",
           "logicalType": "string",
-          "name": "Customer no"
+          "name": "Customer no",
+          "nullable": false
         }
       ],
       "id": "obj_customer",
@@ -31,7 +33,7 @@
         {
           "id": "col_customer__customer_no",
           "name": "customer_no",
-          "nullable": true,
+          "nullable": false,
           "physicalType": "STRING",
           "realizes": "att_customer_no"
         }
@@ -42,6 +44,9 @@
       },
       "id": "tbl_customer",
       "name": "obj_customer",
+      "primaryKey": [
+        "col_customer__customer_no"
+      ],
       "realizes": [
         "obj_customer"
       ]

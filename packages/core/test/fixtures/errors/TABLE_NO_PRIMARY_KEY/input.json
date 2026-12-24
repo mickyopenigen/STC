@@ -1,0 +1,52 @@
+{
+  "$schema": "https://schemas.stc.invalid/model.schema.v1.json",
+  "formatVersion": "1.0",
+  "model": {
+    "id": "lending",
+    "name": "Lending"
+  },
+  "settings": {},
+  "imports": [],
+  "vvls": [],
+  "objects": [
+    {
+      "attributes": [
+        {
+          "id": "att_contract_no",
+          "keyRole": "alternate",
+          "logicalType": "string",
+          "name": "Contract no"
+        }
+      ],
+      "id": "obj_term_loan",
+      "layers": [
+        "logical"
+      ],
+      "name": "Term loan"
+    }
+  ],
+  "relationships": [],
+  "physical": [
+    {
+      "columns": [
+        {
+          "id": "col_term_loan__contract_no",
+          "name": "contract_no",
+          "nullable": true,
+          "physicalType": "STRING",
+          "realizes": "att_contract_no"
+        }
+      ],
+      "generatedBy": {
+        "engineVersion": "0.0.0",
+        "pattern": "1:1"
+      },
+      "id": "tbl_term_loan",
+      "name": "term_loan",
+      "realizes": [
+        "obj_term_loan"
+      ]
+    }
+  ],
+  "diagrams": []
+}

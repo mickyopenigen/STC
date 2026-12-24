@@ -489,11 +489,23 @@ function alter(
     const [pa, pb] = [kv(a), kv(b)];
     const early: [string, string][] = [];
     for (const key of Object.keys(NEEDED) as Needed[]) {
-      if (!needs.get(b.t.id)?.has(key)) continue;
       // Delta ignores the case of its own property names.
       const spelled = (m: Map<string, string>): string => [...m.keys()].find((k) => k.toLowerCase() === key.toLowerCase()) ?? key;
       const [ka, kb] = [spelled(pa), spelled(pb)];
       const [was, now] = [pa.get(ka), pb.get(kb)];
+      if (key === 'delta.columnMapping.mode' && now?.toLowerCase() === 'id' && was?.toLowerCase() !== 'id') {
+        conflicts.push(
+          diag(
+            'PHYS_PARAM_INVALID',
+            '/physical',
+            b.t.id,
+            `Table ${b.full} has the table property ${key} = ${now}, but Databricks cannot switch an existing table to ${now}.`,
+            `Set ${key} to name, or remove it from the table properties.`,
+          ),
+        );
+        continue;
+      }
+      if (!needs.get(b.t.id)?.has(key)) continue;
       const works = (v: string | undefined): boolean => NEEDED[key].some((x) => x === v?.toLowerCase());
       if (now !== undefined && !works(now))
         conflicts.push(
