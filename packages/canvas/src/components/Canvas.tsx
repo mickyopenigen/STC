@@ -796,6 +796,7 @@ export function Canvas({ state, layer, onLayerChange, host, rejected, landscapeR
           <input
             ref={searchRef}
             type="search"
+            disabled={mode === 'names'}
             aria-label="Search objects"
             aria-keyshortcuts="/ Control+F"
             placeholder="Search objects (/)"
