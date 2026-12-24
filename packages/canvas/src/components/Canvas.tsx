@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react';
 import { Background, Controls, Panel, ReactFlow, useConnection, useOptionsStore, type ColorMode, type Connection, type Edge, type Node, type NodeChange, type OnConnectStartParams, type ReactFlowInstance } from '@xyflow/react';
 import type { Diagnostic } from '@stc/core';
 import { diagramView } from '@stc/core/query';
@@ -9,8 +9,9 @@ import { buildGraph, connectEnd, GRID, modelTags, neighbourhood, pickDiagram, VI
 import { opensProblems, plainText, problemCounts, problemTarget, where, withNames, type ProblemCounts, type ProblemTarget } from '../view/problems.js';
 import { autoLayoutNodes, clearSpot, movedNodes, nodeBoxes, onView, shownNodes, withNewNode } from '../view/layout.js';
 import { routeEdges } from '../view/route.js';
-import { BoxEditsContext, CanvasEnvContext, RevealContext, ShowObjectContext, SelectContext, ShowVvlContext, type BoxEdits, type CanvasEnv, type Selection } from './context.js';
+import { BoxEditsContext, CanvasEnvContext, RevealContext, ShowObjectContext, SelectContext, ShowVvlContext, selectObjects, type BoxEdits, type CanvasEnv, type CanvasSelection } from './context.js';
 import { FIELD_LABELS } from '../view/fields.js';
+import { ObjectsPanel } from './ObjectsPanel.js';
 import { PropertiesPanel } from './PropertiesPanel.js';
 import { LearnMore } from './LearnMore.js';
 import { ProblemsDrawer } from './Problems.js';
@@ -240,11 +241,21 @@ function NameForm(props: {
   );
 }
 
+/** The box a Shift gesture is on; none for the row being typed in and for the handles that links start from. */
+const boxAt = (target: EventTarget): string | undefined => {
+  const el = target as Element;
+  return el.closest('.stc-add-row, .react-flow__handle') ? undefined : el.closest<HTMLElement>('.react-flow__node')?.dataset.id;
+};
+/** A press with Shift only selects: it must not start dragging the box or one of its rows. */
+const holdStill = (e: MouseEvent) => {
+  if (e.shiftKey && boxAt(e.target)) e.stopPropagation();
+};
+
 /** The diagram picker's value for every object without a saved diagram: offered when each diagram filters by tag. */
 const ALL = '';
 
 const SHORTCUTS =
-  'Clicking an object or attribute selects it; an object also highlights its connections. Double-clicking opens its properties. Shortcuts on a selected object: Enter opens its properties (Escape closes them), A adds attributes, F2 renames, Delete removes. On a focused attribute, Alt+Up and Alt+Down move it. / or Ctrl+F searches.';
+  'Clicking an object or attribute selects it; an object also highlights its connections. Double-clicking opens its properties. Shift+click, or Shift+Enter on a focused object, adds an object to the selection or takes it out; with several selected, Enter opens the settings to change for all of them. Shortcuts on a selected object: Enter opens its properties (Escape closes them), A adds attributes, F2 renames, Delete removes. On a focused attribute, Alt+Up and Alt+Down move it. / or Ctrl+F searches.';
 
 /**
  * Renders host state for one layer and turns user actions into op batches for the host. Holds no model
@@ -267,7 +278,7 @@ export function Canvas({ state, layer, onLayerChange, host, rejected, landscapeR
     setVvlFocus({ ref });
   }, []);
   // What the properties panel shows; the highlighted node is the selected object or the selected attribute's object.
-  const [selection, select] = useState<Selection>(null);
+  const [selection, select] = useState<CanvasSelection>(null);
   // Whether the properties panel is open; it follows the selection and closes when the selection clears.
   const [open, setOpen] = useState(false);
   // Focus mode: hops from the selected node that stay at full opacity.
@@ -275,7 +286,7 @@ export function Canvas({ state, layer, onLayerChange, host, rejected, landscapeR
   const dock = useRef<HTMLDivElement>(null);
   // Set when the panel should take focus once shown.
   const focusDock = useRef(false);
-  const choose = useCallback((s: Selection, how?: 'focus') => {
+  const choose = useCallback((s: CanvasSelection, how?: 'focus') => {
     select(s);
     if (!how) return;
     setOpen(true);
@@ -461,14 +472,18 @@ export function Canvas({ state, layer, onLayerChange, host, rejected, landscapeR
     () => (selectedAttr ? (doc?.objects.find((o) => o.attributes.some((a) => a.id === selectedAttr))?.id ?? null) : selection?.kind === 'object' ? selection.id : null),
     [doc, selection, selectedAttr],
   );
+  // Every selected box, whether one or several (#309); `selected` is set only for one, so several fade nothing.
+  const selectedIds = useMemo<readonly string[]>(() => (selection?.kind === 'objects' ? selection.ids : selected ? [selected] : []), [selection, selected]);
+  const several = selectedIds.length > 1;
   // The box a new object goes beside: the selected one, or the last that was (a new object is selected when it arrives).
   const lastSelected = useRef<string>(undefined);
-  if (selected) lastSelected.current = selected;
+  if (selectedIds.length) lastSelected.current = selectedIds.at(-1);
   const focus = useMemo(() => (graph && selected ? neighbourhood(graph.edges, selected, depth) : null), [graph, selected, depth]);
   // A selection that is not on this layer (switched layers, or the element went away) would dim every node: drop it.
   useEffect(() => {
-    if (graph && selected && !graph.nodes.some((n) => n.id === selected)) select(null);
-  }, [graph, selected]);
+    const left = selectedIds.filter((id) => graph?.nodes.some((n) => n.id === id));
+    if (graph && left.length < selectedIds.length) select(selectObjects(left));
+  }, [graph, selectedIds]);
   // Badge counts ride in node/edge data only where non-zero, so nodes without problems keep their data and skip re-rendering.
   const counts = useMemo(() => (doc && state ? problemCounts(doc, state.diagnostics) : new Map<string, ProblemCounts>()), [doc, state]);
   const focusClass = (set: Set<string> | undefined, id: string) => (set ? (set.has(id) ? 'stc-focus' : 'stc-dim') : '');
@@ -479,12 +494,13 @@ export function Canvas({ state, layer, onLayerChange, host, rejected, landscapeR
           const sel = selectedAttr && n.id === selected;
           const problems = counts.get(n.id);
           const adding = editable && addingTo.has(n.id);
+          const picked = selectedIds.includes(n.id);
           return {
             ...n,
             // nopan: a double-click on an object opens its properties instead of zooming.
-            className: `${focusClass(focus?.nodes, n.id)}${editable && n.type === 'object' ? ' nopan' : ''}`,
+            className: `${focusClass(focus?.nodes, n.id)}${editable && n.type === 'object' ? ' nopan' : ''}${several && picked ? ' selected' : ''}`,
             // With its size, an edit does not hide the box while it is measured again, which would take the focus off its rows.
-            ...(n.id === selected || adding || drag?.id === n.id ? { measured: sizes.current.get(n.id) } : {}),
+            ...(picked || adding || drag?.id === n.id ? { measured: sizes.current.get(n.id) } : {}),
             ...(drag?.id === n.id ? { position: drag.position } : {}),
             ...(sel || problems || adding ? { data: { ...n.data, ...(sel ? { selectedAttr } : {}), ...(problems ? { problems } : {}), ...(adding ? { adding } : {}) } } : {}),
             // Moving a ghost only changes this model's diagram, so ghosts drag like local objects.
@@ -492,10 +508,11 @@ export function Canvas({ state, layer, onLayerChange, host, rejected, landscapeR
             connectable: (editable && n.type === 'object') || (n.data.kind === 'table' && n.data.object !== undefined),
             deletable: false,
             selectable: true,
+            // Several are only drawn as selected (the class above): React Flow would drag them all together.
             selected: n.id === selected,
           };
         }),
-      [graph, drag, editable, layoutable, selected, selectedAttr, focus, counts, addingTo],
+      [graph, drag, editable, layoutable, selected, selectedIds, several, selectedAttr, focus, counts, addingTo],
     ),
   );
   // A box away from its place (being dragged) takes its edges along, unrouted.
@@ -512,8 +529,8 @@ export function Canvas({ state, layer, onLayerChange, host, rejected, landscapeR
       })),
     [graph, selection, focus, counts, routes, moving],
   );
-  // What the panel edits: the selected object, or a selected relationship's source object.
-  const anchor = selected ?? (selection?.kind === 'relationship' ? graph?.edges.find((e) => e.id === selection.id)?.source : undefined);
+  // What the panel edits: the selected object (the last of several), or a selected relationship's source object.
+  const anchor = selectedIds.at(-1) ?? (selection?.kind === 'relationship' ? graph?.edges.find((e) => e.id === selection.id)?.source : undefined);
   const docked = open && editable && anchor !== undefined;
   // Opening the panel narrows the diagram: shift it just enough that the box being edited is not cut off.
   // Only when it opens, not as the selection moves.
@@ -568,6 +585,25 @@ export function Canvas({ state, layer, onLayerChange, host, rejected, landscapeR
   const openFor = (target: EventTarget, id: string) => {
     const attr = (target as HTMLElement).closest<HTMLElement>('[data-attr]')?.dataset.attr;
     if (localObject(id)) choose(attr ? { kind: 'attribute', id: attr } : { kind: 'object', id }, 'focus');
+  };
+  /** Shift+click or Shift+Enter on a box: adds it to the selection, or takes it out. Boxes from other models cannot be changed here, so they stay out. */
+  const toggle = (id: string) => {
+    const own = (x: string) => graph!.nodes.some((n) => n.id === x && n.type !== 'ghost');
+    if (!own(id)) return;
+    const had = selectedIds.includes(id);
+    const ids = had ? selectedIds.filter((x) => x !== id) : [...selectedIds.filter(own), id];
+    select(selectObjects(ids));
+    setNotice(`${had ? 'Took out' : 'Added'} ${graph!.nodes.find((n) => n.id === id)!.data.name}: ${ids.length} selected.`);
+  };
+  /** Keys on a box that Shift or several selected boxes give another meaning; captured, so React Flow does not select the one box first. */
+  const onBoxKey = (e: KeyboardEvent) => {
+    const id = boxAt(e.target);
+    if (!id) return;
+    if (e.key === 'Enter' && e.shiftKey) toggle(id);
+    else if (e.key === 'Enter' && several && editable && selectedIds.includes(id) && !(e.target as Element).closest('.stc-vvl-pill, .stc-node-add')) choose(selection, 'focus');
+    else return;
+    e.preventDefault();
+    e.stopPropagation();
   };
   const queue = (ops: ModelOp[], done: (ok: boolean) => void) => {
     if (waiting.current.push({ ops, done }) === 1) post(ops);
@@ -664,7 +700,12 @@ export function Canvas({ state, layer, onLayerChange, host, rejected, landscapeR
     }
     // The VVL pill and + Add attribute are buttons of their own: Enter and Space press them, not the node's shortcuts.
     if (target.closest('input, textarea, select, .stc-panel, .stc-dock, .stc-vvl-pill, .stc-node-add')) return;
+    if (e.key === 'Escape' && several) return select(null);
     if (e.ctrlKey || e.metaKey || e.altKey) return;
+    if (several && editable && (['Delete', 'Backspace', 'F2'].includes(e.key) || e.key.toLowerCase() === 'a')) {
+      e.preventDefault();
+      return setNotice('Nothing changed: this key works on one object at a time. Click one first.');
+    }
     const obj = localObject(target.closest<HTMLElement>('.react-flow__node')?.dataset.id ?? selected);
     if (!obj) return;
     const attr = target.closest<HTMLElement>('[data-attr]')?.dataset.attr;
@@ -889,7 +930,19 @@ export function Canvas({ state, layer, onLayerChange, host, rejected, landscapeR
                   : `No ${LAYER_LABEL[layer].toLowerCase()} elements in this model.`}
               </div>
             )}
-            <div className="stc-flow" aria-describedby="stc-shortcuts">
+            <div
+              className="stc-flow"
+              aria-describedby="stc-shortcuts"
+              onPointerDownCapture={holdStill}
+              onMouseDownCapture={holdStill}
+              onClickCapture={(e) => {
+                const id = e.shiftKey && boxAt(e.target);
+                if (!id) return;
+                e.stopPropagation(); // the click must not also select this box alone
+                toggle(id);
+              }}
+              onKeyDownCapture={onBoxKey}
+            >
               <p id="stc-shortcuts" className="stc-sr-only">
                 {SHORTCUTS}
               </p>
@@ -922,12 +975,14 @@ export function Canvas({ state, layer, onLayerChange, host, rejected, landscapeR
                 }}
                 onNodeClick={(_e, n) => n.type === 'object' && choose({ kind: 'object', id: n.id })}
                 // In the row for a new attribute a double-click selects a word.
-                onNodeDoubleClick={(e, n) => !(e.target as HTMLElement).closest('.stc-add-row, .stc-node-add, .stc-vvl-pill') && openFor(e.target, n.id)}
+                onNodeDoubleClick={(e, n) => !e.shiftKey && !(e.target as HTMLElement).closest('.stc-add-row, .stc-node-add, .stc-vvl-pill') && openFor(e.target, n.id)}
                 onEdgeClick={(_e, ed) => editable && doc!.relationships.some((r) => r.id === ed.id) && select({ kind: 'relationship', id: ed.id })}
                 onEdgeDoubleClick={(_e, ed) => editable && doc!.relationships.some((r) => r.id === ed.id) && choose({ kind: 'relationship', id: ed.id }, 'focus')}
                 onPaneClick={() => select(null)}
                 edgesReconnectable={false}
                 deleteKeyCode={null}
+                // Shift adds boxes to the selection; React Flow would start a selection rectangle.
+                selectionKeyCode={null}
                 snapToGrid
                 snapGrid={[GRID, GRID]}
                 fitView
@@ -950,7 +1005,11 @@ export function Canvas({ state, layer, onLayerChange, host, rejected, landscapeR
                   Close
                 </button>
                 {/* A link inside the panel replaces its content, so focus goes back to the panel rather than being lost. */}
-                <PropertiesPanel key={cancels} doc={doc!} selection={selection} select={(s) => choose(s, s ? 'focus' : undefined)} emit={emit} diagnostics={state.diagnostics} layer={layer} />
+                {selection?.kind === 'objects' ? (
+                  <ObjectsPanel doc={doc!} ids={selection.ids} emit={emit} layer={layer} />
+                ) : (
+                  <PropertiesPanel key={cancels} doc={doc!} selection={selection} select={(s) => choose(s, s ? 'focus' : undefined)} emit={emit} diagnostics={state.diagnostics} layer={layer} />
+                )}
               </div>
             )}
             </BoxEditsContext.Provider>
@@ -975,6 +1034,16 @@ export function Canvas({ state, layer, onLayerChange, host, rejected, landscapeR
       {/* Below the diagram, so it covers no box (#301), and always there, so nothing shifts as the selection comes and goes. */}
       {doc && mode === 'diagram' && (
         <div className="stc-depth">
+          {several && (
+            <span>
+              {selectedIds.length} selected{' '}
+              {editable && !docked && (
+                <button type="button" className="stc-link" title="Change settings for all of them (Enter)" onClick={() => choose(selection, 'focus')}>
+                  Change together
+                </button>
+              )}
+            </span>
+          )}
           {selected && (
             <label title="How many hops of connections stay highlighted">
               Connection depth{' '}

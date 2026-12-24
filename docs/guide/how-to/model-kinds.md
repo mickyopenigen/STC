@@ -7,7 +7,7 @@ Add an object for each kind, such as Savings account, and set its **Is a kind of
 1. Choose **Logical** and make sure the general object has a [key](../concepts/keys.md). Put the shared attributes on it.
 2. Press **Add object** and add a kind, such as `Savings account`. Give it only its extra attributes, such as `Notice days: integer`. Do not give it a key.
 3. Open the kind and set **Is a kind of** to **Account**. A line with a triangle joins the two.
-4. Repeat for the other kinds.
+4. Repeat for the other kinds. To set several at once, hold Shift and click each kind, press **Change together**, and set **Is a kind of** there.
 5. Each kind now has its own table. To use one table instead, open Account, then **Advanced**, then **Physicalization**, and set **Pattern** to **Store kinds as: one table for all kinds**.
 
 You make this choice on the general object. A kind only shows where it is stored.

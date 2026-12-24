@@ -720,6 +720,11 @@
         "id": "sub-tree",
         "t": "Add Term Loan (attribute Term Months, integer). Term Loan panel → Is a kind of: Loan Account. Then open Account's panel, and switch to Physical.",
         "e": "Term Loan says Stored with Account (a table per kind). Its table links to Loan Account's., and offers Keep history. Account's settings are unchanged (still a table per kind), and its Is a kind of list offers neither Loan Account nor Term Loan. Physical shows a term_loan table keyed by account_number, with a foreign key to loan_account."
+      },
+      {
+        "id": "sel-several",
+        "t": "Shift+click Loan Account and Term Loan, press Change together, and set Keep history. Then press Ctrl+Z on the canvas once.",
+        "e": "The panel lists both and shows Different values for both settings (only Loan Account keeps history). One change turns history on for both, and one undo puts both back."
       }
     ]
   },

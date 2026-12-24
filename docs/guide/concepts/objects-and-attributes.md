@@ -6,7 +6,7 @@ An object (entity) is a thing you keep data about, such as a Loan. Its attribute
 
 Press **Add object**, type the name and press Enter. Use the singular, everyday name: `Loan`, not `loans` or `tbl_loan`. STC makes the table name from it.
 
-Double-click the object to open its properties. You can also select it and press Enter, or press its **⋯** button. A single click only selects it. In a terminal:
+Double-click the object to open its properties. You can also select it and press Enter, or press its **⋯** button. A single click only selects it. Hold Shift and click to select several, then press **Change together** to change what kind of thing they are, or whether they keep history, for all of them. In a terminal:
 
 <!-- run: sample -->
 ```console
