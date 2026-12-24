@@ -1,14 +1,15 @@
 // Properties and physicalization side panel for the selected object, attribute or relationship. It reads
 // the model from props and emits one op batch per commit; it never changes the model itself.
-import { useId, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react';
+import { useId, useMemo, useRef, useState, type ReactNode } from 'react';
 import { fkMappings, identifyingBlocked, keepIdentifying, kindEffect, patternOf, rootOf, setIdentifying, type FkMapping } from '@stc/core/query';
 import type { Layer, LogicalType, ModelDoc, ModelObject, ModelOpBatch, ObjectPhysicalization, Relationship, RelationshipPhysicalization } from '@stc/schema';
 import type { Diagnostic } from '@stc/core';
 import * as edit from '../edit/ops.js';
 import { holderText, objectName, pairLine, pairText } from '../view/keys.js';
 import { attributeFields, identifyingHelp, KEY_KINDS, objectFields, objectParams, opts, PATTERN_LABELS, relationshipFields, relationshipParams, type FieldDef, type FieldKind, type Options, type ParamMeta } from '../view/fields.js';
-import { modelTags, type ViewLayer } from '../view/graph.js';
+import { modelTags, typeLabel, type ViewLayer } from '../view/graph.js';
 import { problemText } from '../view/problems.js';
+import { AddAttributeForm } from './AddAttributeForm.js';
 import { AddRelationship } from './AddRelationship.js';
 import type { Selection } from './context.js';
 import { LearnMore } from './LearnMore.js';
@@ -634,72 +635,6 @@ function Breadcrumb({ object, kind, name, select }: { object: ModelObject; kind:
   );
 }
 
-/** Names (one per line, with the #215 shorthand) and type of new attributes. The draft is its own, so it never carries over to another object. */
-function AddAttributeForm({ objectId, emit }: { objectId: string; emit(ops: ModelOpBatch): void }) {
-  const helpId = useId();
-  const [problems, setProblems] = useState<string[]>([]);
-  const [name, setName] = useState('');
-  const [type, setType] = useState<LogicalType>('string');
-  const [precision, setPrecision] = useState(String(edit.DECIMAL_DEFAULT.precision));
-  const [scale, setScale] = useState(String(edit.DECIMAL_DEFAULT.scale));
-  const add = (e: FormEvent) => {
-    e.preventDefault();
-    const typed = edit.parseAttributes(name);
-    setProblems(typed.problems);
-    if (typed.problems.length || !typed.attributes.length) return; // keep the text to correct
-    // The dropdown's type and size are for the lines that give no type.
-    const size = type === 'decimal' ? { precision: Number(precision), scale: Number(scale) } : {};
-    emit(typed.attributes.flatMap((a) => edit.addAttribute(objectId, a.name, a.logicalType ?? type, a.logicalType ? a.fields : { ...size, ...a.fields })) as ModelOpBatch);
-    setName('');
-    setType('string');
-    setPrecision(String(edit.DECIMAL_DEFAULT.precision));
-    setScale(String(edit.DECIMAL_DEFAULT.scale));
-  };
-  return (
-    <form className="stc-inline-form stc-add-attribute" onSubmit={add}>
-      <textarea
-        aria-label="New attribute name"
-        aria-describedby={helpId}
-        aria-invalid={problems.length > 0}
-        placeholder="Attribute name (Shift+Enter: another line)"
-        rows={1}
-        value={name}
-        onChange={(e) => {
-          setName(e.target.value);
-          setProblems([]);
-        }}
-        onKeyDown={(e) => {
-          if (e.key !== 'Enter' || e.shiftKey || e.nativeEvent.isComposing) return;
-          e.preventDefault();
-          e.currentTarget.form!.requestSubmit();
-        }}
-      />
-      <select aria-label="New attribute type" value={type} onChange={(e) => setType(e.target.value as LogicalType)}>
-        {edit.LOGICAL_TYPES.map((t) => (
-          <option key={t}>{t}</option>
-        ))}
-      </select>
-      {type === 'decimal' && (
-        <>
-          <input aria-label="New attribute precision" type="number" min={1} required value={precision} onChange={(e) => setPrecision(e.target.value)} />
-          <input aria-label="New attribute scale" type="number" min={0} required value={scale} onChange={(e) => setScale(e.target.value)} />
-        </>
-      )}
-      <button type="submit">Add attribute</button>
-      <p id={helpId} className="stc-muted">
-        <code>due_date: date</code> sets the type, <code>loan_number*</code> a key.
-      </p>
-      {problems.length > 0 && (
-        <div className="stc-field-error" role="alert">
-          {problems.map((p) => (
-            <p key={p}>{p}</p>
-          ))}
-        </div>
-      )}
-    </form>
-  );
-}
-
 export interface PropertiesPanelProps {
   doc: ModelDoc;
   selection: Selection;
@@ -753,7 +688,6 @@ export function PropertiesPanel({ doc, selection, select, emit, diagnostics = []
       const layers = (['conceptual', 'logical'] as const).filter((x) => (x === l ? on : object.layers.includes(x)));
       if (layers.length) emit(edit.setLayers(object.id, layers as [Layer, ...Layer[]]));
     };
-    const n = object.attributes.length;
     const phys = object.physicalization;
     /**
      * D70: the root of the kind tree decides how every level is stored. Subtype patterns are offered only on a root
@@ -822,17 +756,12 @@ export function PropertiesPanel({ doc, selection, select, emit, diagnostics = []
             Key: {object.attributes.filter((a) => a.keyRole === 'primary').map((a) => a.name).join(', ') || '(none: set Key to Primary on an attribute)'}
           </p>
           <ol className="stc-panel-list">
-            {object.attributes.map((a, i) => (
+            {object.attributes.map((a) => (
               <li key={a.id}>
                 <button type="button" className="stc-link" onClick={() => select({ kind: 'attribute', id: a.id })}>
                   {a.name}
                 </button>
-                <button type="button" aria-label={`Move ${a.name} up`} disabled={i === 0} onClick={() => emit(edit.moveAttribute(a.id, object.id, i - 1))}>
-                  Up
-                </button>
-                <button type="button" aria-label={`Move ${a.name} down`} disabled={i === n - 1} onClick={() => emit(edit.moveAttribute(a.id, object.id, i + 1))}>
-                  Down
-                </button>
+                <span className="stc-row-type">{typeLabel(a)}</span>
                 <button type="button" aria-label={`Delete ${a.name}`} onClick={() => emit(edit.removeAttribute(doc, a.id))}>
                   Delete
                 </button>

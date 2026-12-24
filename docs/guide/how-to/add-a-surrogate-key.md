@@ -6,7 +6,7 @@ You do not need this for an object that [keeps history](../concepts/history.md).
 
 ## On the canvas
 
-1. Click the object's name bar.
+1. Double-click the object.
 2. Open **Advanced**, then **Physicalization**.
 3. Set **Pattern** to **1:1**. The other options appear.
 4. Under **Surrogate key**, choose a **Key kind**. Fill in **Column name** if you do not want the default, such as `account_sk`.

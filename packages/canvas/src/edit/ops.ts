@@ -3,7 +3,7 @@
 // model to name targets; core validates and applies. There are deliberately no builders for physical
 // elements (D23): nothing here takes a tbl_/col_ id or writes the `physical` section.
 import { fkMappings, physicalName, uniqueId } from '@stc/core/query';
-import type { Attribute, Diagram, DiagramNode, Layer, LogicalType, ModelDoc, ModelObject, ModelOp, ModelOpBatch, ObjectPhysicalization, Relationship, RelationshipPhysicalization, Vvl } from '@stc/schema';
+import type { Attribute, Diagram, DiagramNode, Layer, LogicalType, ModelDoc, ModelOp, ModelOpBatch, ObjectPhysicalization, Relationship, RelationshipPhysicalization, Vvl } from '@stc/schema';
 
 export type ElementKind = 'object' | 'attribute' | 'relationship';
 
@@ -32,8 +32,6 @@ function unusedName(base: string, names: readonly string[]): string {
 
 /** "New object", or "New object 2", 3, … when taken. */
 export const newObjectName = (doc: ModelDoc): string => unusedName('New object', doc.objects.map((o) => o.name));
-/** "New attribute", or "New attribute 2", 3, … when the object already has one. */
-export const newAttributeName = (o: Pick<ModelObject, 'attributes'>): string => unusedName('New attribute', o.attributes.map((a) => a.name));
 
 /** Still the name it was added with, so not a name anyone uses yet. */
 export const isPlaceholder = (name: string): boolean => /^New (object|attribute)( \d+)?$/.test(name);

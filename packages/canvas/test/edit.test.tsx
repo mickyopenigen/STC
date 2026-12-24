@@ -47,7 +47,7 @@ const type = (label: string, value: string) => {
   fireEvent.change(el, { target: { value } });
   fireEvent.blur(el);
 };
-const selectObject = (name: string) => fireEvent.click([...document.querySelectorAll('.stc-node-header')].find((e) => e.textContent === name)!);
+const selectObject = (name: string) => fireEvent.doubleClick([...document.querySelectorAll('.stc-node-header')].find((e) => e.textContent === name)!);
 
 describe('canvas actions emit one op batch each', () => {
   it('adds an object on the current layer', () => {
@@ -141,16 +141,19 @@ describe('canvas actions emit one op batch each', () => {
     expect(apply(on, again.batch()).objects.find((o) => o.id === 'obj_customer')).toEqual({ ...customer, physicalization: { pattern: '1:1' } });
   });
 
-  it('adds, reorders and deletes attributes', () => {
+  it('adds and deletes attributes, and lists them with their types', () => {
     const { batch } = setup();
     selectObject('Customer');
     fireEvent.change(field('New attribute name'), { target: { value: 'Segment' } });
     fireEvent.change(field('New attribute type'), { target: { value: 'integer' } });
     fireEvent.click(button('Add attribute'));
     expect(batch()).toEqual([{ op: 'addAttribute', objectId: 'obj_customer', name: 'Segment', logicalType: 'integer' }]);
-    fireEvent.click(button('Move Customer number down'));
-    expect(batch()).toEqual([{ op: 'moveAttribute', id: 'att_customer_number', toObjectId: 'obj_customer', index: 1 }]);
-    expect((button('Move Customer number up') as HTMLButtonElement).disabled).toBe(true);
+    const list = screen.getByRole('region', { name: 'Attributes' });
+    expect([...list.querySelectorAll('li')].slice(0, 2).map((li) => [li.querySelector('button')!.textContent, li.querySelector('.stc-row-type')!.textContent])).toEqual([
+      ['Customer number', 'string(12)'],
+      ['Full name', 'string'],
+    ]);
+    expect(screen.queryByRole('button', { name: /^Move / })).toBeNull(); // rows move on the box (#308)
     fireEvent.click(button('Delete Email'));
     expect(batch()).toEqual([{ op: 'removeAttribute', id: 'att_email' }]);
   });

@@ -217,8 +217,8 @@ const steps = {
   'node-header': async () => {
     await header('Customer').click();
     await settle();
-    const sel = (await node('Customer').getAttribute('class')).includes('selected');
-    return (sel ? PASS : FAIL)(sel ? 'Customer box has the selected style.' : 'Customer box not selected after clicking its name bar.');
+    const sel = (await node('Customer').getAttribute('class')).includes('selected') && !(await isOpen());
+    return (sel ? PASS : FAIL)(sel ? 'Customer box has the selected style; no panel opened.' : 'Customer box not selected, or a panel opened, after clicking its name bar.');
   },
   'node-dots': async () => {
     await page.getByRole('button', { name: 'Properties of Customer', exact: true }).click();
@@ -381,53 +381,42 @@ const steps = {
     return (ok ? PASS : FAIL)(o.join(', '));
   },
   'attr-a-key': async () => {
-    // Mike's report: the row showed in the properties popup but not on the box. Check both, after a click and with the panel opened from ⋯.
     await closeProps();
     await header('Loan').click();
     await settle();
-    const before = await node('Loan').locator('.stc-row').count();
-    const rej = await act(() => page.keyboard.press('a'));
-    const model = (await obj('Loan')).attributes.map((a) => `${a.name} (${a.logicalType})`);
-    const onBox = await node('Loan').locator('.stc-row').allInnerTexts();
-    const nb = await node('Loan').boundingBox();
-    const rowBox = await node('Loan').locator('.stc-row').first().boundingBox();
-    const clipped = rowBox && nb && rowBox.y + rowBox.height > nb.y + nb.height + 1;
-    const focus = await page.evaluate(() => document.activeElement?.className);
-    const rename = page.getByLabel('Rename New attribute', { exact: true });
-    const renaming = (await rename.isVisible()) && (await rename.inputValue()) === 'New attribute';
-    const pressed = await row('Loan', 'New attribute').getAttribute('aria-pressed');
-    if (renaming) await rename.press('Escape');
-    const ok = model.length === 1 && onBox.length === 1 && !clipped && renaming && pressed === 'true';
-    const obs = `Clicked Loan, pressed A: model has [${model.join(', ')}]; box rows before ${before}, after [${onBox.map((r) => r.replace(/\s+/g, ' ')).join(' | ')}]; row inside box: ${!clipped}; new row selected: ${pressed === 'true'}; rename bar on it: ${renaming} (Esc keeps the name); focus was on ${focus}.${rej ? ` Rejected: ${rej}` : ''}`;
-    // Second try with the panel open, as in Mike's report.
-    await openProps('Loan');
-    await header('Loan').click();
+    const closed = !(await isOpen());
+    await page.keyboard.press('a');
+    const box = page.getByLabel('New attribute of Loan: name');
+    const focused = await box.evaluate((e) => e === document.activeElement);
+    const none = (await obj('Loan')).attributes.length;
+    const rej = await act(async () => {
+      await page.keyboard.type('Draft note');
+      await page.keyboard.press('Tab');
+      await page.keyboard.type('da'); // picks date in the type list
+      await page.keyboard.press('Enter');
+    });
+    const added = (await obj('Loan')).attributes.map((x) => `${x.id}:${x.logicalType}`).join(', ');
+    const next = (await box.inputValue()) === '' && (await box.evaluate((e) => e === document.activeElement));
+    await page.keyboard.press('Escape');
+    const gone = !(await box.isVisible());
+    // Pressing ⋯ while an empty row is open: the box narrows as the row closes, and the press must still count.
+    await page.getByRole('button', { name: 'Add attribute to Loan' }).click();
+    await page.getByRole('button', { name: 'Properties of Loan', exact: true }).click();
     await settle();
-    const rej2 = await act(() => page.keyboard.press('a'));
-    const model2 = (await obj('Loan')).attributes.length;
-    const name2 = (await obj('Loan')).attributes.at(-1).name;
-    if (await page.getByLabel('Rename New attribute 2', { exact: true }).isVisible()) await page.getByLabel('Rename New attribute 2', { exact: true }).press('Escape');
-    const box2 = await node('Loan').locator('.stc-row').count();
-    const diags2 = await page.evaluate(() => window.stcLive.log.filter((m) => m.message.type === 'state').at(-1).message.diagnostics.map((d) => d.code).join(', '));
-    const shows2 = await pop().locator('h2').innerText().catch(() => '(closed)');
-    await page.screenshot({ path: `${out}/attr-a-key-panel-open.png` });
-    // Undo the second one with its Delete button so the walkthrough continues with one "New attribute".
-    // The panel follows the selection to the new row, so its Delete attribute removes it.
-    if (model2 > 1 && shows2 === name2) await act(() => pop().getByRole('button', { name: 'Delete attribute' }).click());
+    const dots = (await isOpen()) && !(await box.isVisible());
     await closeProps();
-    await header('Loan').click();
-    const ok2 = name2 === 'New attribute 2' && shows2 === name2 && !diags2.includes('NAMING_VIOLATION') && !rej2;
-    return (ok && ok2 ? PASS : FAIL)(
-      `${obs} With the panel open (clicked the Loan name bar, pressed A): added "${name2}", model ${model2} attributes, box rows ${box2}, panel shows "${shows2}", problems: ${diags2 || 'none'}${rej2 ? `, rejected ${rej2}` : ''} (screenshot attr-a-key-panel-open.png); removed the extra row.`,
-    );
+    const ok = closed && focused && none === 0 && added === 'att_draft_note:date' && next && gone && dots && !rej;
+    return (ok ? PASS : FAIL)(`Clicked Loan: panel closed ${closed}. A: row focused ${focused}, attributes before a name ${none}. Added ${added}; next row ready ${next}; Esc closed it ${gone}; ⋯ pressed with an empty row open closes it and opens the panel ${dots}${rej ? `; rejected ${rej}` : ''}.`);
   },
   'attr-row-click': async () => {
-    const r = row('Loan', 'New attribute');
+    const r = row('Loan', 'Draft note');
     await r.click();
     await settle();
-    const pressed = await r.getAttribute('aria-pressed');
+    const [pressed, open] = [await r.getAttribute('aria-pressed'), await isOpen()];
+    await r.dblclick();
+    await settle();
     const h = (await isOpen()) ? await pop().locator('h2').innerText() : '(no panel)';
-    return (pressed === 'true' && h === 'New attribute' ? PASS : FAIL)(`aria-pressed=${pressed}; panel shows "${h}".`);
+    return (pressed === 'true' && !open && h === 'Draft note' ? PASS : FAIL)(`Click: aria-pressed=${pressed}, panel open=${open}; double-click: panel shows "${h}".`);
   },
   'attr-up-down': async () => {
     await openProps('Loan');
@@ -438,20 +427,31 @@ const steps = {
     let status = !rej && p?.logicalType === 'decimal' && p.precision === 18 && p.scale === 2 ? PASS : FAIL;
     notes.push(`Principal via the form (Precision/Scale prefilled) -> ${p ? `${p.logicalType}(${p.precision},${p.scale})` : 'nothing added'}${rej ? `; rejected ${rej}` : ''}`);
     notes.push(await addAttr('Opened On', 'date'));
-    const before = (await obj('Loan')).attributes.map((a) => a.name).join(', ');
-    await act(() => pop().getByRole('button', { name: 'Move Loan Number up' }).click());
-    const after = (await obj('Loan')).attributes.map((a) => a.name);
-    if (after[0] !== 'Loan Number') status = FAIL;
-    return status(`${notes.filter(Boolean).join('; ')}. Order ${before} -> Up on Loan Number -> ${after.join(', ')}.`);
+    const order = async () => (await obj('Loan')).attributes.map((a) => a.name).join(', ');
+    const before = await order();
+    const [n, at] = [await log(), await node('Loan').boundingBox()];
+    const first = await row('Loan', 'Draft note').boundingBox();
+    await drag(await centre(row('Loan', 'Loan Number')), { x: first.x + first.width / 2, y: first.y + 3 });
+    const dragged = await order();
+    const batches = (await since(n)).filter((m) => m.dir === 'out' && m.message.type === 'ops').length;
+    const still = JSON.stringify(at) === JSON.stringify(await node('Loan').boundingBox());
+    await row('Loan', 'Loan Number').focus();
+    await act(() => page.keyboard.press('Alt+ArrowDown'));
+    const down = await order();
+    await act(() => page.keyboard.press('Alt+ArrowUp'));
+    const after = await order();
+    if (!dragged.startsWith('Loan Number') || batches !== 1 || !still || down !== before || after !== dragged) status = FAIL;
+    return status(`${notes.filter(Boolean).join('; ')}. Order ${before} -> drag Loan Number to the top (${batches} batch, box still ${still}) -> ${dragged} -> Alt+Down -> ${down} -> Alt+Up -> ${after}.`);
   },
   'attr-delete': async () => {
-    const rej = await act(() => pop().getByRole('button', { name: 'Delete New attribute' }).click());
+    await openProps('Loan');
+    const rej = await act(() => pop().getByRole('button', { name: 'Delete Draft note' }).click());
     const names = (await obj('Loan')).attributes.map((a) => a.name);
-    return (!names.includes('New attribute') ? PASS : FAIL)(`Loan attributes: ${names.join(', ')}${rej ? `; rejected ${rej}` : ''}. No confirmation.`);
+    return (!names.includes('Draft note') ? PASS : FAIL)(`Loan attributes: ${names.join(', ')}${rej ? `; rejected ${rej}` : ''}. No confirmation.`);
   },
   'attr-repay': async () => {
     await openProps('Repayment');
-    const notes = [await addAttr('Repayment Id', 'bigint')];
+    const notes = [await addAttr('Repayment Id*', 'bigint')];
     const rej = await addAttr('Amount', 'decimal');
     const am = await attr('Repayment', 'Amount');
     const status = !rej && am?.logicalType === 'decimal' ? PASS : FAIL;

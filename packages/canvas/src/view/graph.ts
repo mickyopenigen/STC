@@ -62,6 +62,8 @@ export interface ObjectNodeData {
   attributes: AttrRow[] | null;
   /** The attribute selected in the properties panel, if it is on this object (view state, set by the canvas). */
   selectedAttr?: string;
+  /** The row for a new attribute is open (view state, set by the canvas). */
+  adding?: boolean;
   /** Relationships to objects this diagram's tag filter leaves out, drawn as short stubs; absent when none. */
   stubs?: Stub[];
   [key: string]: unknown;

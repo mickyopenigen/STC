@@ -36,10 +36,10 @@ You will model customers and their loans, and end with two tables.
 
 1. Open the Command Palette (Ctrl+Shift+P, or Cmd+Shift+P on a Mac) and run **STC: New Model**. Type `Lending` as the model name. The file `lending.model.json` opens on the canvas.
 2. Check that **Logical** is chosen at the top. **Conceptual** is for sketching names only. See [the three layers](concepts/models-and-layers.md#the-three-layers).
-3. Press **Add object**, type `Customer` and press Enter. Do the same for `Loan`.
-4. Press **+ Add attribute** on the Customer box. Type `Customer number*: string` and press Enter. The `*` makes it the key.
-5. Add `Full name: string` the same way.
-6. On Loan, add `Loan number*: string` and `Principal: decimal`.
+3. Press **Add object**, type `Customer` and press Enter. The new box waits for its first attribute.
+4. Type `Customer number*: string` and press Enter. The `*` makes it the key.
+5. Type `Full name: string` and press Enter. Press Escape when you are done.
+6. Add the object `Loan` the same way, with `Loan number*: string` and `Principal: decimal`.
 7. Point at the Customer box. Drag from the dot on its right edge onto the Loan box. The object you start from is the "one" side; the object you drop on is the "many" side, and it gets the foreign key.
 8. Read the sentence in the box that appears: "Each Customer has zero or more Loan; each Loan belongs to exactly one Customer." If it is the wrong way round, press **Swap direction**.
 9. Choose **Physical**. You see the tables `customer` and `loan`. `loan` has a `customer_number` column that you did not add: STC generated the foreign key from the relationship.

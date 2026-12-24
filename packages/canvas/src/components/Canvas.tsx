@@ -3,13 +3,13 @@ import { Background, Controls, Panel, ReactFlow, useConnection, useOptionsStore,
 import type { Diagnostic } from '@stc/core';
 import { diagramView } from '@stc/core/query';
 import type { DiagramNode, ModelDoc, ModelOp } from '@stc/schema';
-import { addAttribute, addDiagram, addObject, connect, editDiagram, nameLink, newAttributeName, newObjectId, newObjectName, parseAttributes, parseTags, removeAttribute, removeObject } from '../edit/ops.js';
+import { addDiagram, addObject, connect, editDiagram, moveAttribute, nameLink, newObjectId, newObjectName, parseTags, removeAttribute, removeObject } from '../edit/ops.js';
 import type { HostPort, StateMessage } from '../protocol.js';
 import { buildGraph, connectEnd, GRID, modelTags, neighbourhood, pickDiagram, VIEW_LAYERS, type ViewEdge, type ViewLayer } from '../view/graph.js';
 import { opensProblems, plainText, problemCounts, problemTarget, where, withNames, type ProblemCounts, type ProblemTarget } from '../view/problems.js';
 import { autoLayoutNodes, movedNodes, nodeBoxes, onView, shownNodes, withNewNode } from '../view/layout.js';
 import { routeEdges } from '../view/route.js';
-import { AddAttributeContext, CanvasEnvContext, RevealContext, ShowObjectContext, SelectContext, ShowVvlContext, type CanvasEnv, type Selection } from './context.js';
+import { BoxEditsContext, CanvasEnvContext, RevealContext, ShowObjectContext, SelectContext, ShowVvlContext, type BoxEdits, type CanvasEnv, type Selection } from './context.js';
 import { FIELD_LABELS } from '../view/fields.js';
 import { PropertiesPanel } from './PropertiesPanel.js';
 import { LearnMore } from './LearnMore.js';
@@ -244,7 +244,7 @@ function NameForm(props: {
 const ALL = '';
 
 const SHORTCUTS =
-  'Clicking an object opens its properties and highlights its connections. Shortcuts on a selected object: Enter opens its properties (Escape closes them), A adds an attribute, F2 renames, Delete removes. / or Ctrl+F searches.';
+  'Clicking an object or attribute selects it; an object also highlights its connections. Double-clicking opens its properties. Shortcuts on a selected object: Enter opens its properties (Escape closes them), A adds attributes, F2 renames, Delete removes. On a focused attribute, Alt+Up and Alt+Down move it. / or Ctrl+F searches.';
 
 /**
  * Renders host state for one layer and turns user actions into op batches for the host. Holds no model
@@ -273,12 +273,13 @@ export function Canvas({ state, layer, onLayerChange, host, rejected, landscapeR
   // Focus mode: hops from the selected node that stay at full opacity.
   const [depth, setDepth] = useState(1);
   const dock = useRef<HTMLDivElement>(null);
-  // Set when the panel should take focus once shown. A plain click leaves it on the node, so A, F2 and Delete keep working.
+  // Set when the panel should take focus once shown.
   const focusDock = useRef(false);
-  const choose = useCallback((s: Selection, how?: 'open' | 'focus') => {
+  const choose = useCallback((s: Selection, how?: 'focus') => {
     select(s);
-    if (how) setOpen(true);
-    if (how === 'focus') focusDock.current = true;
+    if (!how) return;
+    setOpen(true);
+    focusDock.current = true;
   }, []);
   useEffect(() => {
     if (!focusDock.current || !dock.current) return;
@@ -304,9 +305,14 @@ export function Canvas({ state, layer, onLayerChange, host, rejected, landscapeR
   const [draft, setDraft] = useState<DiagramNode[]>([]);
   // Diagram ids before an addDiagram was posted, to switch to the one core adds (it assigns the id).
   const createdFrom = useRef<Set<string> | null>(null);
-  // Object (or, after A, attribute) ids before an add was posted, to select the one core adds; any next state or rejection clears it.
+  // Object ids before an add was posted, to select the one core adds; any next state or rejection clears it.
   const addedFrom = useRef<Set<string> | null>(null);
-  const attrFrom = useRef<{ objectId: string; ids: Set<string> } | null>(null);
+  // Boxes whose row for a new attribute is open. shortcut: a half-typed name is lost when its box is panned out of view; keep the drafts here if that bites.
+  const [addingTo, setAddingTo] = useState<ReadonlySet<string>>(new Set());
+  useEffect(() => setAddingTo(new Set()), [layer]);
+  // Attribute adds and moves made on the boxes. The host refuses a batch made before it answered the last one, so quick adds wait their turn.
+  const waiting = useRef<{ ops: ModelOp[]; done(ok: boolean): void }[]>([]);
+  const answered = useRef(state);
   // Whether the "New object name" bar is open (Add object names first, so the id slug comes from the real name).
   const [adding, setAdding] = useState(false);
   const [query, setQuery] = useState('');
@@ -353,23 +359,22 @@ export function Canvas({ state, layer, onLayerChange, host, rejected, landscapeR
     const obj = objectsBefore && state?.doc?.objects.find((o) => !objectsBefore.has(o.id));
     if (obj) {
       select({ kind: 'object', id: obj.id });
+      if (layer === 'logical') setAddingTo((s) => new Set(s).add(obj.id));
       // Fit the new box together with the boxes in view (only those are rendered), never zooming in.
       const inView = [...document.querySelectorAll<HTMLElement>('.react-flow__node')].map((e) => ({ id: e.dataset.id! }));
       if (flow) void flow.fitView({ nodes: [...inView, { id: obj.id }], maxZoom: Math.min(1, flow.getZoom()), duration: 200 });
     }
-    const attrsBefore = attrFrom.current;
-    attrFrom.current = null;
-    const attr = attrsBefore && state?.doc?.objects.find((o) => o.id === attrsBefore.objectId)?.attributes.find((a) => !attrsBefore.ids.has(a.id));
-    if (attr) {
-      select({ kind: 'attribute', id: attr.id });
-      setRenaming(attr.id);
-    }
   }, [state]);
   useEffect(() => {
     addedFrom.current = null;
-    attrFrom.current = null;
     if (rejected?.length) setDrawn(null);
   }, [rejected]);
+  useEffect(() => {
+    const ok = answered.current !== state;
+    answered.current = state;
+    waiting.current.shift()?.done(ok);
+    if (waiting.current[0] && state) host.post({ type: 'ops', baseVersion: state.version, ops: waiting.current[0].ops });
+  }, [state, rejected]);
   // / and Ctrl+F reach search from anywhere, including the body after a click on empty canvas; typing in a field keeps them.
   useEffect(() => {
     const onKey = (e: globalThis.KeyboardEvent) => {
@@ -435,9 +440,17 @@ export function Canvas({ state, layer, onLayerChange, host, rejected, landscapeR
     setNotice(target ? `Showing ${name} on diagram ${target.name}.` : `Showing ${name} among all objects: no diagram's tags include it.`);
   };
   const showObject = useCallback((id: string) => showObjectNow.current(id), []);
-  // The + button in a node, and A: core names the id; the state that brings the new attribute selects it for renaming.
-  const addAttributeNow = useRef<(objectId: string) => void>(() => {});
-  const addAttributeTo = useCallback((objectId: string) => addAttributeNow.current(objectId), []);
+  // Behind a ref so nodes see one stable object.
+  const boxEditsNow = useRef<BoxEdits>(null);
+  const boxEdits = useMemo<BoxEdits>(
+    () => ({
+      openRow: (id) => boxEditsNow.current!.openRow(id),
+      closeRow: (id, refocus) => boxEditsNow.current!.closeRow(id, refocus),
+      add: (ops) => boxEditsNow.current!.add(ops),
+      move: (id, index) => boxEditsNow.current!.move(id, index),
+    }),
+    [],
+  );
   useEffect(() => {
     if (!revealing || !flow || !graph?.nodes.some((n) => n.id === revealing)) return;
     void flow.fitView({ nodes: [{ id: revealing }], maxZoom: 1, duration: 200 });
@@ -465,12 +478,15 @@ export function Canvas({ state, layer, onLayerChange, host, rejected, landscapeR
         (graph?.nodes ?? []).map((n) => {
           const sel = selectedAttr && n.id === selected;
           const problems = counts.get(n.id);
+          const adding = editable && addingTo.has(n.id);
           return {
             ...n,
             // nopan: a double-click on an object opens its properties instead of zooming.
             className: `${focusClass(focus?.nodes, n.id)}${editable && n.type === 'object' ? ' nopan' : ''}`,
-            ...(drag?.id === n.id ? { position: drag.position, measured: sizes.current.get(n.id) } : {}),
-            ...(sel || problems ? { data: { ...n.data, ...(sel ? { selectedAttr } : {}), ...(problems ? { problems } : {}) } } : {}),
+            // With its size, an edit does not hide the box while it is measured again, which would take the focus off its rows.
+            ...(n.id === selected || adding || drag?.id === n.id ? { measured: sizes.current.get(n.id) } : {}),
+            ...(drag?.id === n.id ? { position: drag.position } : {}),
+            ...(sel || problems || adding ? { data: { ...n.data, ...(sel ? { selectedAttr } : {}), ...(problems ? { problems } : {}), ...(adding ? { adding } : {}) } } : {}),
             // Moving a ghost only changes this model's diagram, so ghosts drag like local objects.
             draggable: layoutable,
             connectable: (editable && n.type === 'object') || (n.data.kind === 'table' && n.data.object !== undefined),
@@ -479,7 +495,7 @@ export function Canvas({ state, layer, onLayerChange, host, rejected, landscapeR
             selected: n.id === selected,
           };
         }),
-      [graph, drag, editable, layoutable, selected, selectedAttr, focus, counts],
+      [graph, drag, editable, layoutable, selected, selectedAttr, focus, counts, addingTo],
     ),
   );
   // A box away from its place (being dragged) takes its edges along, unrouted.
@@ -531,7 +547,6 @@ export function Canvas({ state, layer, onLayerChange, host, rejected, landscapeR
   // Ghost (qualified) and physical ids never match: only this model's objects can be edited.
   const localObject = (id: string | null | undefined) => (editable && id ? doc!.objects.find((o) => o.id === id) : undefined);
   const renamingObject = localObject(renaming);
-  const renamingAttr = editable && renaming ? doc!.objects.flatMap((o) => o.attributes).find((a) => a.id === renaming) : undefined;
   const renamingDiagram = layoutable && renaming && renaming === diagram?.id ? diagram : undefined;
   /** Saves layout positions in the shown diagram, or offers to create one when the model has none. */
   const place = (nodes: DiagramNode[] | null) => {
@@ -554,11 +569,31 @@ export function Canvas({ state, layer, onLayerChange, host, rejected, landscapeR
     const attr = (target as HTMLElement).closest<HTMLElement>('[data-attr]')?.dataset.attr;
     if (localObject(id)) choose(attr ? { kind: 'attribute', id: attr } : { kind: 'object', id }, 'focus');
   };
-  addAttributeNow.current = (id) => {
-    const obj = localObject(id);
-    if (!obj || layer !== 'logical') return;
-    attrFrom.current = { objectId: obj.id, ids: new Set(obj.attributes.map((a) => a.id)) };
-    emit(addAttribute(obj.id, newAttributeName(obj), 'string'));
+  const queue = (ops: ModelOp[], done: (ok: boolean) => void) => {
+    if (waiting.current.push({ ops, done }) === 1) post(ops);
+  };
+  boxEditsNow.current = {
+    openRow: (id) => {
+      if (!localObject(id) || layer !== 'logical') return;
+      setAddingTo(new Set(addingTo).add(id));
+      document.querySelector<HTMLElement>(`.react-flow__node[data-id="${id}"] .stc-add-row textarea`)?.focus(); // already open
+    },
+    closeRow: (id, refocus) => {
+      setAddingTo((s) => new Set([...s].filter((x) => x !== id)));
+      if (refocus) document.querySelector<HTMLElement>(`.react-flow__node[data-id="${id}"]`)?.focus();
+    },
+    add: (ops) => new Promise((done) => queue(ops, done)),
+    move: (id, index) => {
+      const obj = editable ? doc!.objects.find((o) => o.attributes.some((a) => a.id === id)) : undefined;
+      const from = obj?.attributes.findIndex((a) => a.id === id);
+      // Until the host answers, the rows on screen are not the ones to count from.
+      if (!obj || index === from || waiting.current.length) return;
+      const [{ name }, count] = [obj.attributes[from!]!, obj.attributes.length];
+      if (index < 0 || index >= count) return setNotice(`${name} is already ${index < 0 ? 'first' : 'last'}.`);
+      select({ kind: 'attribute', id });
+      setNotice(`Moved ${name} to place ${index + 1} of ${count}.`);
+      queue(moveAttribute(id, obj.id, index), (ok) => ok || setNotice(`${name} was not moved.`));
+    },
   };
 
   /**
@@ -633,7 +668,7 @@ export function Canvas({ state, layer, onLayerChange, host, rejected, landscapeR
     else if (e.key === 'F2') setRenaming(obj.id);
     // preventDefault below stops Enter from also clicking the focused header button.
     else if (e.key === 'Enter' && target.closest('.react-flow__node')) openFor(target, obj.id);
-    else if (e.key.toLowerCase() === 'a' && layer === 'logical') addAttributeTo(obj.id);
+    else if (e.key.toLowerCase() === 'a' && layer === 'logical') boxEdits.openRow(obj.id);
     else return;
     e.preventDefault();
   };
@@ -733,22 +768,16 @@ export function Canvas({ state, layer, onLayerChange, host, rejected, landscapeR
           }}
         />
       )}
-      {(renamingObject ?? renamingAttr ?? renamingDiagram) && (
+      {(renamingObject ?? renamingDiagram) && (
         <NameForm
           key={renaming}
-          label={renamingDiagram ? `Name of diagram ${renamingDiagram.name}` : `Rename ${(renamingObject ?? renamingAttr)!.name}`}
-          initial={(renamingObject ?? renamingAttr ?? renamingDiagram)!.name}
+          label={renamingDiagram ? `Name of diagram ${renamingDiagram.name}` : `Rename ${renamingObject!.name}`}
+          initial={(renamingObject ?? renamingDiagram)!.name}
           submit={renamingDiagram ? 'Save' : 'Rename'}
           {...(renamingDiagram ? { tags: (renamingDiagram.tags ?? []).join(', '), known: modelTags(doc!) } : {})}
-          {...(renamingAttr
-            ? { hint: <><code>due_date: date</code> sets the type, <code>loan_number*</code> a key.</>, check: (name: string) => parseAttributes(name).problems[0] }
-            : {})}
           onCancel={() => setRenaming(null)}
           onSubmit={(name, tags) => {
             if (renamingObject && name !== renamingObject.name) emit([{ op: 'updateObject', id: renamingObject.id, set: { name } }]);
-            // Only an attribute just added is named here, so it takes the same shorthand as the panel's box (#215).
-            const typed = renamingAttr && name !== renamingAttr.name ? parseAttributes(name).attributes[0] : undefined;
-            if (typed) emit([{ op: 'updateAttribute', id: renamingAttr!.id, set: { name: typed.name, ...(typed.logicalType ? { logicalType: typed.logicalType } : {}), ...typed.fields } }]);
             const ops = renamingDiagram ? editDiagram(renamingDiagram, name, tags) : [];
             if (ops.length) emit(ops);
             setRenaming(null);
@@ -814,7 +843,7 @@ export function Canvas({ state, layer, onLayerChange, host, rejected, landscapeR
         </NameForm>
       )}
       {!doc && <DiagnosticsBanner title="The model cannot be shown until these problems are fixed." diagnostics={state.diagnostics} />}
-      {/* While the panel appears (theme.css stc-dock-arm) presses land here: a double-click must not take focus off the node. */}
+      {/* While the panel appears (theme.css stc-dock-arm) presses land here: a double-click on ⋯ must not take focus off the node. */}
       <div className="stc-body" onMouseDown={(e) => e.target === e.currentTarget && e.preventDefault()}>
         <div className="stc-overlays">
           {doc && (
@@ -846,7 +875,7 @@ export function Canvas({ state, layer, onLayerChange, host, rejected, landscapeR
             <ShowVvlContext.Provider value={showVvl}>
             <RevealContext.Provider value={revealNode}>
             <ShowObjectContext.Provider value={showObject}>
-            <AddAttributeContext.Provider value={addAttributeTo}>
+            <BoxEditsContext.Provider value={boxEdits}>
             <CrowsFootMarkers />
             {nodes.length === 0 && (
               <div className="stc-empty">
@@ -886,8 +915,9 @@ export function Canvas({ state, layer, onLayerChange, host, rejected, landscapeR
                   link(s.fromHandle.type === 'source' ? { source: s.fromNode.id, sourceHandle: from, target: to, targetHandle: null } : { source: to, sourceHandle: null, target: s.fromNode.id, targetHandle: from });
                   showDrawn(e);
                 }}
-                onNodeClick={(_e, n) => n.type === 'object' && choose({ kind: 'object', id: n.id }, 'open')}
-                onNodeDoubleClick={(e, n) => openFor(e.target, n.id)}
+                onNodeClick={(_e, n) => n.type === 'object' && choose({ kind: 'object', id: n.id })}
+                // In the row for a new attribute a double-click selects a word.
+                onNodeDoubleClick={(e, n) => !(e.target as HTMLElement).closest('.stc-add-row, .stc-node-add, .stc-vvl-pill') && openFor(e.target, n.id)}
                 onEdgeClick={(_e, ed) => editable && doc!.relationships.some((r) => r.id === ed.id) && select({ kind: 'relationship', id: ed.id })}
                 onEdgeDoubleClick={(_e, ed) => editable && doc!.relationships.some((r) => r.id === ed.id) && choose({ kind: 'relationship', id: ed.id }, 'focus')}
                 onPaneClick={() => select(null)}
@@ -937,7 +967,7 @@ export function Canvas({ state, layer, onLayerChange, host, rejected, landscapeR
                 <PropertiesPanel key={cancels} doc={doc!} selection={selection} select={(s) => choose(s, s ? 'focus' : undefined)} emit={emit} diagnostics={state.diagnostics} layer={layer} />
               </div>
             )}
-            </AddAttributeContext.Provider>
+            </BoxEditsContext.Provider>
             </ShowObjectContext.Provider>
             </RevealContext.Provider>
             </ShowVvlContext.Provider>

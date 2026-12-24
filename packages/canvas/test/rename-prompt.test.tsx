@@ -36,7 +36,7 @@ function setup(doc: ModelDoc) {
     fireEvent.change(input, { target: { value: to } });
     fireEvent.submit(input.form!);
   };
-  const openPanel = (id: string) => fireEvent.click(node(id).querySelector('.stc-node-header')!);
+  const openPanel = (id: string) => fireEvent.doubleClick(node(id).querySelector('.stc-node-header')!);
   const panelName = () => screen.getByLabelText('Name') as HTMLInputElement;
   return { posted, node, f2, openPanel, panelName };
 }
@@ -74,7 +74,7 @@ describe('renaming a pinned name', () => {
 
   it('the panel Name field asks for an attribute; Keep posts the rename alone', () => {
     const { posted, node, panelName } = setup(legacy());
-    fireEvent.click(node('obj_loan').querySelector('[data-attr="att_principal"]')!);
+    fireEvent.doubleClick(node('obj_loan').querySelector('[data-attr="att_principal"]')!);
     fireEvent.change(panelName(), { target: { value: 'Amount lent' } });
     fireEvent.blur(panelName());
     expect(prompt()!.textContent).toContain('Its column name is pinned as PRN_AMT. Rename the column to amount_lent too?');
@@ -100,7 +100,7 @@ describe('renaming a pinned name', () => {
     const { posted, f2, openPanel, node, panelName } = setup(legacy());
     f2('obj_loan', 'Loan', 'Credit');
     openPanel('obj_loan');
-    fireEvent.click(node('obj_loan').querySelector('[data-attr="att_principal"]')!);
+    fireEvent.doubleClick(node('obj_loan').querySelector('[data-attr="att_principal"]')!);
     fireEvent.change(panelName(), { target: { value: 'Amount lent' } });
     fireEvent.blur(panelName());
     expect(posted).toEqual([{ type: 'ops', baseVersion: 7, ops: [rename('obj_loan', 'Credit')] }]);
@@ -143,7 +143,7 @@ describe('renaming a name that is not pinned', () => {
     const doc = product();
     const key = doc.objects.find((o) => o.id === 'obj_account')!.attributes.find((a) => a.keyRole === 'primary')!;
     const { posted, node, panelName } = setup(doc);
-    fireEvent.click(node('obj_account').querySelector(`[data-attr="${key.id}"]`)!);
+    fireEvent.doubleClick(node('obj_account').querySelector(`[data-attr="${key.id}"]`)!);
     fireEvent.change(panelName(), { target: { value: 'Ledger number' } });
     fireEvent.blur(panelName());
     const old = names(doc).find((t) => t[0] === 'tbl_loan')![2]!;
@@ -182,7 +182,7 @@ describe('renaming a name that is not pinned', () => {
     const { posted, f2, node, panelName } = setup(doc);
     f2('obj_loan', 'New object 2', 'Credit');
     f2('obj_account', 'Account', 'Ledger account');
-    fireEvent.click(node('obj_loan').querySelector('[data-attr="att_principal"]')!);
+    fireEvent.doubleClick(node('obj_loan').querySelector('[data-attr="att_principal"]')!);
     fireEvent.change(panelName(), { target: { value: 'Amount lent' } });
     fireEvent.blur(panelName());
     expect(prompt()).toBeNull();

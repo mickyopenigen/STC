@@ -54,7 +54,7 @@
       {
         "id": "node-header",
         "t": "Click the name bar of Customer.",
-        "e": "The box is selected and its properties panel opens beside the diagram."
+        "e": "The box is selected and its connections stand out. No panel opens."
       },
       {
         "id": "node-dots",
@@ -162,27 +162,28 @@
       },
       {
         "id": "attr-a-key",
-        "t": "Click Loan, press A. Press Esc in the rename bar, then press A again.",
-        "e": "A row “New attribute” (string) is added, selected, and the rename bar opens on it (Esc keeps the name). The second A adds “New attribute 2”, so no naming problem.",
+        "t": "Click Loan, press A. Type Draft note, press Tab, type da to pick date, press Enter. Then press Esc.",
+        "e": "A row for the name opens on the box with the cursor in it. Nothing is added until Enter; then “Draft note” is there with its type, and an empty row waits for the next one. Esc closes it.",
         "s": "Only on the Logical layer."
       },
       {
         "id": "attr-row-click",
-        "t": "Click the “New attribute” row.",
-        "e": "The row is highlighted and the panel shows the attribute."
+        "t": "Click the “Draft note” row, then double-click it.",
+        "e": "The click highlights the row. The double-click opens the panel on the attribute."
       },
       {
         "id": "attr-up-down",
-        "t": "In Loan's panel add Loan Number, Principal (decimal) and Opened On (date). Use Up / Down to put Loan Number first."
+        "t": "In Loan's panel add Loan Number, Principal (decimal) and Opened On (date). On the box, drag Loan Number to the top. Press Alt+Down and Alt+Up on it.",
+        "e": "A line shows where the row will land. The box stays where it is, and each move is one undo step."
       },
       {
         "id": "attr-delete",
-        "t": "Delete “New attribute” with its Delete button in the list.",
+        "t": "Delete “Draft note” with its Delete button in the list.",
         "s": "Also possible with Delete/Backspace on a focused row. No confirmation either way."
       },
       {
         "id": "attr-repay",
-        "t": "Repayment: add Repayment Id (bigint), Amount (decimal), Paid On (date)."
+        "t": "Repayment: add Repayment Id* (bigint, the primary key), Amount (decimal), Paid On (date)."
       },
       {
         "id": "obj-bk-fill",

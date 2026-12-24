@@ -50,6 +50,12 @@ const commit = (label: string, value: string) => {
 const header = (name: string) => [...document.querySelectorAll<HTMLElement>('.stc-node-header')].find((e) => e.textContent === name)!;
 const node = (id: string) => document.querySelector<HTMLElement>(`.react-flow__node[data-id="${id}"]`)!;
 const row = (name: string) => screen.getByText(name, { selector: '.stc-row-name' }).closest('button')!;
+/** Names an attribute in the row on the box, which A opens. */
+const addInRow = (object: string, name: string) => {
+  const box = field(`New attribute of ${object}: name`);
+  fireEvent.change(box, { target: { value: name } });
+  fireEvent.keyDown(box, { key: 'Enter' });
+};
 const lastState = (received: { type: string }[]) => received.filter((m): m is StateMessage => m.type === 'state').at(-1)!;
 
 /** The customer example with one diagram placing both objects, serialized canonically. */
@@ -106,7 +112,10 @@ describe('P1 acceptance criteria (canvas + host against examples/retail-lending)
     expect(await ops(() => (fireEvent.change(field('New object name'), { target: { value: 'Branch' } }), fireEvent.submit(field('New object name').form!)))).toEqual([
       { op: 'addObject', name: 'Branch', layers: ['logical'] },
     ]);
-    expect(await ops(() => fireEvent.keyDown(node('obj_customer'), { key: 'a' }))).toMatchObject([{ op: 'addAttribute', objectId: 'obj_customer' }]);
+    fireEvent.keyDown(node('obj_customer'), { key: 'a' });
+    expect(await ops(() => addInRow('Customer', 'Segment: integer'))).toEqual([{ op: 'addAttribute', objectId: 'obj_customer', name: 'Segment', logicalType: 'integer' }]);
+    // The view is still moving to fit Branch, and jsdom's small window leaves Customer out until it arrives.
+    await waitFor(() => expect(node('obj_customer')).not.toBeNull());
     fireEvent.keyDown(node('obj_customer'), { key: 'F2' });
     fireEvent.change(field('Rename Customer'), { target: { value: 'Client' } });
     fireEvent.submit(field('Rename Customer').form!);
@@ -118,15 +127,18 @@ describe('P1 acceptance criteria (canvas + host against examples/retail-lending)
     ]);
 
     // Attributes: reorder, delete, type, key, VVL.
-    await ops(() => fireEvent.click(button('Move Customer number down')));
+    expect(await ops(() => fireEvent.keyDown(row('Customer number'), { key: 'ArrowDown', altKey: true }))).toEqual([
+      { op: 'moveAttribute', id: 'att_customer_number', toObjectId: 'obj_customer', index: 1 },
+    ]);
+    fireEvent.doubleClick(header('Client'));
     await ops(() => fireEvent.click(button('Delete Email')));
-    fireEvent.click(row('Birth date'));
+    fireEvent.doubleClick(row('Birth date'));
     await ops(() => fireEvent.change(field('Type'), { target: { value: 'timestamp' } }));
     await ops(() => fireEvent.change(field('Key'), { target: { value: 'alternate' } }));
     await ops(() => fireEvent.change(field('Code list'), { target: { value: 'reference:vvl_country' } }));
 
     // Relationship: cardinality, optionality, physicalization params.
-    fireEvent.click(header('Client'));
+    fireEvent.doubleClick(header('Client'));
     fireEvent.click(button('Customer address'));
     await ops(() => fireEvent.change(field('How many Client each Address belongs to'), { target: { value: 'exactly one' } }));
     await ops(() => fireEvent.change(field('How many Address each Client has'), { target: { value: 'zero or more' } }));
@@ -143,7 +155,7 @@ describe('P1 acceptance criteria (canvas + host against examples/retail-lending)
     fireEvent.click(button('Code lists'));
 
     // Delete an object together with the relationship that would block it; Delete shortcut on an attribute row.
-    fireEvent.click(header('Address'));
+    fireEvent.doubleClick(header('Address'));
     expect(await ops(() => fireEvent.click(button('Delete object')))).toEqual([
       { op: 'removeRelationship', id: 'rel_customer_address' },
       { op: 'removeObject', id: 'obj_address' },
@@ -229,7 +241,9 @@ describe('P1 acceptance criteria (canvas + host against examples/retail-lending)
     fireEvent.doubleClick(header('Address'));
     await action(() => fireEvent.click(button('Delete object')));
     snapshots.push(doc.text);
-    await action(() => fireEvent.keyDown(node('obj_customer'), { key: 'a' }));
+    await waitFor(() => expect(node('obj_customer')).not.toBeNull()); // as in AC2
+    fireEvent.keyDown(node('obj_customer'), { key: 'a' });
+    await action(() => addInRow('Customer', 'Segment'));
     snapshots.push(doc.text);
     expect(doc.undoStack).toHaveLength(3);
     for (let i = snapshots.length - 2; i >= 0; i--) {
