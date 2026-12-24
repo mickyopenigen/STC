@@ -8,6 +8,7 @@ Drag from the parent (the "one" side) onto the child (the "many" side). STC adds
 2. Point at the parent, such as Account. Drag from the dot on its right edge onto the child, such as Loan.
 3. Read the sentence in the box that appears: "Each Account has zero or more Loan; each Loan belongs to exactly one Account."
 4. If it is the wrong way round, press **Swap direction**.
+5. If the child is only identified together with its parent, such as an instalment of a loan, tick [**Part of Instalment's key**](../concepts/relationships.md#part-of-the-childs-key). The box names your own child object.
 
 Without dragging: open the child, type the parent's name under **Relationships** ("Loan references") and press **Add relationship**.
 

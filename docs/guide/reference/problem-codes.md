@@ -6,7 +6,7 @@ Every problem STC reports has a code. This page says what each one means and how
 
 | Code | Severity | Problem |
 | --- | --- | --- |
-| [ALTER_NEEDS_BACKFILL](#alter_needs_backfill) | warning | An alter-mode DDL compile adds NOT NULL columns to existing tables; alter.contract.sql sets them NOT NULL, so fill them after alter.expand.sql. |
+| [ALTER_NEEDS_BACKFILL](#alter_needs_backfill) | warning | An alter-mode DDL compile needs data work from you: alter.contract.sql drops data that new columns or tables take over, sets columns NOT NULL, or drops and recreates a table. |
 | [BUSINESS_KEY_CONFLICT](#business_key_conflict) | error | A file from before formatVersion 1.8 has an object businessKey that differs from its primary-key attributes, or names an attribute the object does not have. |
 | [DDL_DESTRUCTIVE_CHANGE](#ddl_destructive_change) | error | An alter-mode DDL compile would drop a table or column, change a column type other than by widening, re-partition a table, or move it to another catalog or schema; refused unless allowDestructive. |
 | [FK_ATTRIBUTE_INVALID](#fk_attribute_invalid) | error | An attribute declared as a relationship FK (fkOf) is on the wrong side, does not match a key the relationship references, has a different physical type, or is declared or pinned twice. |
@@ -53,11 +53,11 @@ Every problem STC reports has a code. This page says what each one means and how
 
 ## ALTER_NEEDS_BACKFILL
 
-An alter-mode DDL compile adds NOT NULL columns to existing tables; alter.contract.sql sets them NOT NULL, so fill them after alter.expand.sql.
+An alter-mode DDL compile needs data work from you: alter.contract.sql drops data that new columns or tables take over, sets columns NOT NULL, or drops and recreates a table.
 
-**Fix:** Fill the listed columns with your own UPDATE or MERGE between alter.expand.sql and alter.contract.sql, or set settings.diagnostics.ALTER_NEEDS_BACKFILL to off.
+**Fix:** Fill what is listed with your own UPDATE, INSERT or MERGE between alter.expand.sql and alter.contract.sql, or set settings.diagnostics.ALTER_NEEDS_BACKFILL to off.
 
-Alter mode writes two files. alter.expand.sql adds every new column as nullable, because Delta rejects NOT NULL in ADD COLUMN and existing rows read a new column as NULL. alter.contract.sql then sets NOT NULL on the columns the model has as NOT NULL. Between the two, existing rows need values in those columns, and only your team knows the business rules for them, so STC never generates the fill. Run alter.expand.sql, fill the listed columns (details.columns in --json) with your own UPDATE or MERGE, then run alter.contract.sql. Set the code to off once your deploy handles it, or to error to stop the compile.
+Alter mode writes two files. alter.expand.sql adds every new column as nullable, because Delta rejects NOT NULL in ADD COLUMN and existing rows read a new column as NULL. alter.contract.sql then sets NOT NULL on the columns the model has as NOT NULL. It also drops the columns and tables that the new version replaces, so what is not copied by then is lost. Only your team knows the business rules for the data, so STC never generates the fill. The warning lists, and the header of alter.contract.sql repeats: the columns and new tables that take over from something dropped, whether or not they may be empty (details.replacements in --json); the new NOT NULL columns (details.columns); existing columns that become NOT NULL, which fails while a row has no value (details.tightened); and tables that are dropped and created again empty, whose rows you save first and load afterwards (details.recreated). A dropped column that nothing replaces is not listed here: DDL_DESTRUCTIVE_CHANGE names it. Run alter.expand.sql, fill what is listed with your own UPDATE, INSERT or MERGE, then run alter.contract.sql. Set the code to off once your deploy handles it, or to error to stop the compile.
 
 This is a warning. To hide it for one model, set the code to `off` in [`settings.diagnostics`](../concepts/models-and-layers.md#model-settings).
 

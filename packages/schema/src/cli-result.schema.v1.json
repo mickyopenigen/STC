@@ -113,7 +113,7 @@
           "type": "string"
         },
         "details": {
-          "description": "Code-specific data for tools, e.g. ALTER_NEEDS_BACKFILL columns: [{ table, column }].",
+          "description": "Code-specific data for tools, e.g. ALTER_NEEDS_BACKFILL columns: [{ table, column }], and when there are any: replacements: [{ table, column?, existing?, replaces: [{ table, column? }] }], tightened: [{ table, column }], recreated: [{ table, replaces }].",
           "type": "object"
         }
       },

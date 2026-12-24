@@ -538,7 +538,7 @@ function KeysSection({ doc, rel, fk, select, emit }: { doc: ModelDoc; rel: Relat
 }
 
 /** Whether the foreign key is part of the child's key (D75), or why it cannot be. Partly on: a click completes it, or clears it when it cannot be completed. */
-function IdentifyingToggle({ doc, rel, state, emit }: { doc: ModelDoc; rel: Relationship; state: FkMapping['identifying']; emit(ops: ModelOpBatch): void }) {
+export function IdentifyingToggle({ doc, rel, state, emit }: { doc: ModelDoc; rel: Relationship; state: FkMapping['identifying']; emit(ops: ModelOpBatch): void }) {
   const noteId = useId();
   const blocked = useMemo(() => identifyingBlocked(doc, rel.id), [doc, rel.id]);
   const [parent, child] = [objectName(doc, rel.from), objectName(doc, rel.to)];

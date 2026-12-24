@@ -1216,8 +1216,20 @@ A changed catalog or schema means the tables would be dropped and recreated, so 
 `--allow-destructive`. If the tables are already there (you deployed with a flag and then saved it in the model), pass
 `--catalog` / `--schema` and they are altered in place.
 
-When the contract file sets `NOT NULL` on new columns, the compile warns `ALTER_NEEDS_BACKFILL` (exit 0, both files
-written), naming each `table.column`; `--json` lists them in `details.columns` so a pipeline can build a checklist.
+When the contract file needs data work from you, the compile warns `ALTER_NEEDS_BACKFILL` (exit 0, both files written).
+The header of `alter.contract.sql` repeats the list, for whoever runs that file. `--json` has it in `details`, so a
+pipeline can build a checklist:
+
+| `details` | What it lists |
+| --- | --- |
+| `columns` | New columns that become `NOT NULL`. |
+| `replacements` | Columns and new tables that take over from something the contract file drops, and what they replace (`replaces`), also when they may be empty. What you do not copy is lost. An entry without `column` is a whole table; `existing: true` marks a column that is not new and already holds values. |
+| `tightened` | Existing columns that become `NOT NULL`. `SET NOT NULL` fails while a row has no value. |
+| `recreated` | Tables that are dropped and created again empty: save their rows first and load them afterwards. |
+
+Only `columns` is always there. A column can be in both `columns` and `replacements`; the message and the header name it
+once. A dropped column that nothing takes over from is not listed: only `DDL_DESTRUCTIVE_CHANGE` names it.
+
 Set `settings.diagnostics.ALTER_NEEDS_BACKFILL` to `off` to silence it, or to `error` to make the compile exit 1 and
 write nothing. The setting changes only the diagnostic: the SQL is byte-identical either way.
 
@@ -1237,7 +1249,7 @@ $ stc compile ddl-databricks product/product.model.json --mode alter --from main
       "code": "ALTER_NEEDS_BACKFILL",
       "details": { "columns": [{ "column": "term_months", "table": "loan" }] },
       "file": "product/product.model.json",
-      "hint": "Run alter.expand.sql, fill the columns with your own UPDATE or MERGE, then run alter.contract.sql.",
+      "hint": "Run alter.expand.sql, fill what is listed with your own UPDATE, INSERT or MERGE, then run alter.contract.sql.",
       "message": "Fill loan.term_months before running alter.contract.sql: it sets them NOT NULL, and existing rows have no value in them.",
       "objectId": null,
       "path": "/physical",
@@ -1257,7 +1269,7 @@ dropped and recreated) is refused with `DDL_DESTRUCTIVE_CHANGE` (exit 1, nothing
 column (nullable) in the expand file and keeps the old one, so your fill can convert the old values by your own
 rules; the contract file drops the old column, renames the new one, then sets `NOT NULL`. While the old column still
 holds the name, the new one gets a temporary name: `<name>_new` (then `_new2`, `_new3`, ...), cut to fit
-`namingStandard.maxLength` and never a reserved word or another column's name. A `NOT NULL` one is listed by that
+`namingStandard.maxLength` and never a reserved word or another column's name. It is listed by that
 temporary name in `ALTER_NEEDS_BACKFILL`, since that is the column you fill. A `--from` that is neither a file nor a
 known ref exits 3.
 
