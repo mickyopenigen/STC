@@ -60,6 +60,7 @@ The line under the file name gives the severity, the code and where the problem 
 | You see | Do this |
 | --- | --- |
 | Two columns with the same name ([NAMING_VIOLATION](../reference/problem-codes.md#naming_violation)) | Rename one attribute, or [pin another column name](rename.md#pin-a-name). If one is a foreign key, set **Foreign key column names** on the relationship |
+| A table with no primary key ([TABLE_NO_PRIMARY_KEY](../reference/problem-codes.md#table_no_primary_key)) | Set **Key** to **Primary (business key)** on the attributes that identify a row, or [add a surrogate key](add-a-surrogate-key.md) |
 | The tables are out of date ([PHYSICAL_DRIFT](../reference/problem-codes.md#physical_drift)) | Press **Regenerate the tables**, or run `stc physicalize` |
 | A reference to another model could not be checked ([REF_CROSS_UNCHECKED](../reference/problem-codes.md#ref_cross_unchecked)) | Add `--registry` to the command |
 | A list from another model is not imported ([REF_CROSS_NOT_IMPORTED](../reference/problem-codes.md#ref_cross_not_imported)) | [Import the code list](../concepts/multiple-models.md#import-a-code-list) |

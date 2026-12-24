@@ -6,13 +6,29 @@ import { BoxEditsContext, SelectContext, ShowObjectContext, ShowVvlContext } fro
 import type { ProblemCounts } from '../view/problems.js';
 import { ProblemBadge } from './Problems.js';
 
-export function KeyIcon({ kind }: { kind: 'primary' | 'alternate' | 'foreign' }) {
+/** One shape per kind, so colour is not needed to tell them apart: a solid key, a ringed 1 (unique), an arrow to another table. */
+const KEY_SHAPES = {
+  primary: (
+    <>
+      <circle cx="4.5" cy="8" r="4" fill="currentColor" />
+      <path d="M8 8H16M11.5 8v4M14.8 8v3" fill="none" stroke="currentColor" strokeWidth="2.2" />
+    </>
+  ),
+  alternate: (
+    <>
+      <circle cx="8" cy="8" r="6.8" fill="none" stroke="currentColor" strokeWidth="1.5" />
+      <path d="M6 6.2L8.4 4.6V11.6" fill="none" stroke="currentColor" strokeWidth="1.7" />
+    </>
+  ),
+  foreign: <path d="M1 8H14M9 3l5 5-5 5" fill="none" stroke="currentColor" strokeWidth="2" />,
+} as const;
+
+export function KeyIcon({ kind }: { kind: keyof typeof KEY_SHAPES }) {
   const label = `${kind} key`;
   return (
     <svg className={`stc-key stc-key-${kind}`} viewBox="0 0 16 16" width="12" height="12" role="img" aria-label={label}>
       <title>{label}</title>
-      <circle cx="5" cy="8" r="3.5" fill="none" stroke="currentColor" strokeWidth="1.6" />
-      <path d="M8.5 8H15M12 8v3M14.5 8v2.5" fill="none" stroke="currentColor" strokeWidth="1.6" />
+      {KEY_SHAPES[kind]}
     </svg>
   );
 }
@@ -132,10 +148,13 @@ export function AttrList({
     <ul className="stc-rows" ref={list}>
       {rows.map((a, i) => {
         // Key rows are emphasised in focus mode (theme.css).
-        const cls = `stc-row${a.key ? ' stc-row-iskey' : ''}${onMove ? ' nodrag' : ''}${drag?.id === a.id ? ' stc-row-dragged' : ''}`;
+        const cls = `stc-row${a.key || a.fk ? ' stc-row-iskey' : ''}${onMove ? ' nodrag' : ''}${drag?.id === a.id ? ' stc-row-dragged' : ''}`;
         const cells = (
           <>
-            <span className="stc-row-key">{a.key && <KeyIcon kind={a.key} />}</span>
+            <span className="stc-row-key">
+              {a.key && <KeyIcon kind={a.key} />}
+              {a.fk && <KeyIcon kind="foreign" />}
+            </span>
             <span className="stc-row-name">
               {a.name}
               {!a.nullable && <span aria-label="required"> *</span>}
